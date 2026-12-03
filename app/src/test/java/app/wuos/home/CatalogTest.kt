@@ -36,7 +36,7 @@ class CatalogTest {
     fun theRepositoryCatalogParses() {
         val apps = Catalog.parse(File("../catalog.json").readText())!!
         assertTrue(apps.any { it.pkg == "com.memocat.messenger" && it.tag == "messenger-v" })
-        assertNull(apps.first { it.pkg == "com.alex.rpsls" }.tag)
+        assertEquals("v", apps.first { it.pkg == "com.alex.rpsls" }.tag)
         val nyx = apps.first { it.pkg == "io.nyx.browser" }
         assertEquals("nyx-releases" to "v", nyx.repo to nyx.tag)
         assertTrue(Regex(nyx.asset).containsMatchIn("Nyx.apk"))
