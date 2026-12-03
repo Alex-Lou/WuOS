@@ -66,6 +66,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var installing by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
 
+    /** GitHub is being asked (the button "Vérifier" turns). */
+    var checking by mutableStateOf(false)
+        private set
+
     private var checkedAt = 0L
 
     /** False until the apps, layout and settings are read (the splash covers that moment). */
@@ -142,15 +146,19 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Reads the online list of our apps and their newest APKs on GitHub (at
-     * most every 6 hours unless [force]): new apps of ours show up, and
-     * those installed with a newer APK are marked to update.
+     * most every hour unless [force]: GitHub answers 60 times an hour per
+     * connection, a check asks about 7 times): new apps of ours show up, and
+     * those installed with a newer APK are marked to update. [onDone] gets
+     * the number of updates, or null when GitHub could not be reached.
      */
-    fun checkOurApps(force: Boolean = false) {
+    fun checkOurApps(force: Boolean = false, onDone: ((Int?) -> Unit)? = null) {
         val now = System.currentTimeMillis()
-        if (!force && now - checkedAt < 6 * 3_600_000L) return
+        if (checking || (!force && now - checkedAt < 3_600_000L)) return
         checkedAt = now
+        checking = true
         val app = getApplication<Application>()
         viewModelScope.launch {
+            var reached = false
             Catalog.fetch(app)?.let { online ->
                 val merged = Catalog.merge(Family.apps, online)
                 merged.filter { it.iconUrl != null }.forEach { Catalog.downloadIcon(app, it) } // before showing them
@@ -159,10 +167,13 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             val found = mutableMapOf<String, Release>()
             for ((repo, list) in ours.filter { it.tag != null }.groupBy { it.repo }) {
                 val text = Catalog.releases(repo) ?: continue
+                reached = true
                 list.forEach { a -> Catalog.latest(text, a.tag!!, a.asset)?.let { found[a.pkg] = it } }
             }
-            releases = found
+            if (reached) releases = found // unreachable: keep what we knew
             findUpdates()
+            checking = false
+            onDone?.invoke(if (reached) updates.size else null)
         }
     }
 

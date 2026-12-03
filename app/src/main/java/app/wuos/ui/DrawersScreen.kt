@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -279,6 +281,34 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                         .clickable(role = Role.Button) { behind.forEach { model.install(context, it) } }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
+            }
+            // Ask GitHub now, whatever the last check.
+            Box(
+                Modifier
+                    .padding(start = 6.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Wu.elev2)
+                    .clickable(enabled = !model.checking, onClickLabel = "Vérifier les mises à jour", role = Role.Button) {
+                        model.checkOurApps(force = true) { n ->
+                            toast(
+                                context,
+                                when (n) {
+                                    null -> "GitHub ne répond pas, réessaie plus tard"
+                                    0 -> "Tout est à jour"
+                                    1 -> "1 mise à jour"
+                                    else -> "$n mises à jour"
+                                },
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (model.checking) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Wu.teal, strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Vérifier les mises à jour", tint = Wu.text2, modifier = Modifier.size(18.dp))
+                }
             }
         }
         ReorderTiles(
