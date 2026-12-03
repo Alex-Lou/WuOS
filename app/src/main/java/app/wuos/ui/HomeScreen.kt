@@ -3,6 +3,7 @@ package app.wuos.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
+import app.wuos.apps.Installed
 import app.wuos.apps.Web
 import app.wuos.home.FAVORITES_MAX
 import app.wuos.home.Prefs
@@ -95,7 +97,9 @@ fun HomeScreen(
                     onVerticalDrag = { _, dy -> total += dy },
                     onDragEnd = { if (total < -60.dp.toPx()) onOpenDrawers() },
                 )
-            },
+            }
+            // A double tap on the background: the camera.
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { openCamera(context) }) },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
             Clock(model, Modifier.weight(1f))
@@ -295,12 +299,13 @@ private fun Widgets(model: WuModel, resumed: Int) {
         }
     }
 
-    // Shortcuts to our apps, only those installed.
+    // Shortcuts to our apps (those installed), and the camera.
+    val camera = remember(model.apps) { Device.camera(context) }
     val shortcuts = listOf(
         Triple("+  Note", Family.NOTES, "Kit-nNote"),
         Triple("Réveils", Family.CLOCK, "MemoClock"),
         Triple("Fichiers", Family.FILES, "Fold-Up"),
-    ).filter { model.isInstalled(it.second) }
+    ).filter { model.isInstalled(it.second) } + listOfNotNull(camera?.let { Triple("Photo", it, "l'appareil photo") })
     if (prefs.showShortcuts && shortcuts.isNotEmpty()) {
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shortcuts.forEach { (label, pkg, name) ->
@@ -314,13 +319,20 @@ private fun Widgets(model: WuModel, resumed: Int) {
                         .clip(RoundedCornerShape(12.dp))
                         .background(Wu.elev2)
                         .border(1.dp, Wu.line, RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button) { model.open(context, pkg) }
+                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button) {
+                            if (pkg == camera) openCamera(context) else model.open(context, pkg)
+                        }
                         .padding(vertical = 11.dp),
                     textAlign = TextAlign.Center,
                 )
             }
         }
     }
+}
+
+/** The phone's camera, ready to take a photo; its app if that fails. */
+private fun openCamera(context: android.content.Context) {
+    if (!Installed.start(context, Device.cameraIntent)) Device.camera(context)?.let { Installed.launch(context, it) }
 }
 
 /** "aujourd'hui", "demain", or the weekday. */

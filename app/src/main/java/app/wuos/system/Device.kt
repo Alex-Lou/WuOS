@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
@@ -55,6 +56,14 @@ object Device {
         runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
 
     fun defaultSms(context: Context): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+
+    /** The phone's camera app (whatever the brand), or null if there is none. */
+    fun camera(context: Context): String? = runCatching {
+        context.packageManager.resolveActivity(cameraIntent, 0)?.activityInfo?.packageName?.takeIf { it != "android" }
+    }.getOrNull()
+
+    /** Opens the camera, ready to take a photo (the phone's own camera, or the one chosen). */
+    val cameraIntent get() = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
 
     /** Android's home settings: where to go back to the phone's original home screen. */
     val homeSettings get() = Intent(Settings.ACTION_HOME_SETTINGS)

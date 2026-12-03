@@ -170,6 +170,15 @@ class LayoutTest {
         assertEquals(listOf("com.google.android.dialer", "com.memocat.app", "app.kitnnote.notes"), layout.dock)
     }
 
+    @Test fun theCameraIsAFavouriteOnTheFirstRunOnly() {
+        val camera = installed.first { it.pkg !in ours }.pkg
+        val first = placeNew(Layout(), installed, ours, 4, ours, listOf(camera, "absent.camera"))
+        assertEquals(listOf(camera), first.favorites)
+        // Taken out of the favourites later: it stays out.
+        val later = placeNew(first.copy(favorites = emptyList()), installed, ours, 4, ours, listOf(camera))
+        assertTrue(later.favorites.isEmpty())
+    }
+
     @Test fun appsInstalledAfterTheFirstRunAreFresh() {
         val first = seed()
         assertTrue(first.fresh.isEmpty())

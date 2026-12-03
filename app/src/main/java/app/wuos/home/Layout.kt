@@ -108,7 +108,14 @@ private fun suggestionFor(app: AppInfo): Suggestion? {
  * drawer only get marked as seen. Apps installed after the first run are
  * also added to [Layout.fresh], ours included.
  */
-fun placeNew(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int, firstDock: List<String> = ours): Layout {
+fun placeNew(
+    layout: Layout,
+    installed: List<AppInfo>,
+    ours: List<String>,
+    dockSize: Int,
+    firstDock: List<String> = ours,
+    firstFavorites: List<String> = emptyList(),
+): Layout {
     val firstRun = layout.seen.isEmpty()
     val placed = layout.drawers.flatMap { it.apps }.toSet()
     val fresh = installed.filter { it.pkg !in layout.seen && it.pkg !in placed && it.pkg !in ours }
@@ -125,11 +132,17 @@ fun placeNew(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockS
         }
     }
     val installedPkgs = installed.map { it.pkg }.toSet()
+    val dock = if (firstRun && layout.dock.isEmpty()) firstDock.filter { it in installedPkgs }.distinct().take(dockSize) else layout.dock
     val arrived = if (firstRun) emptyList() else installed.map { it.pkg }.filter { it !in layout.seen && it !in layout.fresh }
     return layout.copy(
         fresh = (layout.fresh + arrived).filter { it in installedPkgs },
         drawers = drawers,
-        dock = if (firstRun && layout.dock.isEmpty()) firstDock.filter { it in installedPkgs }.distinct().take(dockSize) else layout.dock,
+        dock = dock,
+        favorites = if (firstRun && layout.favorites.isEmpty()) {
+            firstFavorites.filter { it in installedPkgs && it !in dock }.distinct().take(FAVORITES_MAX)
+        } else {
+            layout.favorites
+        },
         seen = layout.seen + installedPkgs,
     )
 }

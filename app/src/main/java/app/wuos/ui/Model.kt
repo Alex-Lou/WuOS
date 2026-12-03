@@ -114,7 +114,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             apps = installed
-            update(placeNew(layout, installed, ourPackages, prefs.dockSize, firstDock()))
+            update(placeNew(layout, installed, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             ready = true
             findUpdates()
         }

@@ -11,7 +11,9 @@ téléphone.
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
   sur l'heure ouvre MemoClock), la batterie, le prochain réveil (celui de MemoClock ou de
-  n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps,
+  n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps
+  et « Photo » (l'appareil photo du téléphone ; un double appui sur le fond
+  de l'accueil l'ouvre aussi, et il est en Favoris au premier démarrage),
   les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »
   (les apps qu'on ouvre le plus depuis WuOS), la
   barre de recherche (un appui ouvre toutes les apps) et la barre du bas :
@@ -56,7 +58,7 @@ téléphone.
 ## Ce que WuOS ne fait pas
 
 Il ne lit les données d'aucune autre app : il voit seulement la liste des apps
-qui ont une icône. Ses seules connexions : GitHub, pour la liste de nos apps,
+qui ont une icône (et laquelle est l'appareil photo). Ses seules connexions : GitHub, pour la liste de nos apps,
 leurs nouvelles versions et leurs APK. Installer passe toujours par Android
 (qui demande une fois d'autoriser WuOS à installer des apps). Le rangement et les réglages sont enregistrés dans son dossier privé
 (`layout.json`, `prefs.json`).
