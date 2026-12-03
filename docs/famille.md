@@ -1,6 +1,6 @@
 # Nos apps et WuOS : le contrat (v1)
 
-Ce que WuOS offre à nos autres apps (MemoClock, Fold-Up, Kit-nNote, MemoCat,
+Ce que WuOS offre à nos autres apps (MemoClock, Fold-Up, Lumo, Kit-nNote, MemoCat,
 MemoChat…) : **les mettre à jour** proprement et **leur prêter son thème**.
 Seules les apps de `Family` (dans `apps/Family.kt`) y ont accès, d'après leur
 nom de paquet. Rien de privé n'est partagé : un thème et deux polices.

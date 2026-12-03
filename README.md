@@ -76,7 +76,7 @@ téléphone.
   l'accueil, avec son tiroir ; on la met en Favoris, sur la barre du bas, dans
   un autre tiroir, ou OK.
 - **Toutes les apps, la commode** (la croix ✕ revient à l'accueil) : « Nos
-  apps » (MemoChat, MemoCat, Kit-nNote, MemoClock, Fold-Up, Patotube, RPSLS,
+  apps » (MemoChat, MemoCat, Kit-nNote, MemoClock, Fold-Up, Lumo, Patotube, RPSLS,
   Nyx ; un appui sur une app pas encore installée la télécharge et
   l'installe ; un point rose : une nouvelle version est sortie, « Tout mettre
   à jour » les installe),
