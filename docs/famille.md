@@ -98,3 +98,15 @@ nuit → papier → WuOS → nuit.
   version disponible ».
 - Kit-nNote : le module Tauri `src-tauri/plugins/wuos` et `src/app/wuos.ts`.
 - Pas encore fait : MemoCat, MemoChat et Nyx.
+
+## Ce que MemoClock offre à WuOS : le rappel en cours
+
+Quand une alarme est répétée (10 min), la carte « Prochain réveil » de WuOS
+le montre avec un anneau qui décompte. Android ne dit pas si le prochain
+réveil est un rappel, donc MemoClock le partage, à WuOS seul :
+
+- `content://app.memoclock.snooze/snooze` : aucune ligne s'il n'y a pas de
+  rappel, sinon une ligne : `version` (1), `until` (heure où ça sonne, en ms),
+  `length` (durée totale du rappel, en ms), `label` (nom de l'alarme).
+- WuOS la relit à chaque retour sur l'accueil.
+- Code : `wu/SnoozeProvider.kt` dans MemoClock, `Device.snooze` dans WuOS.

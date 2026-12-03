@@ -30,6 +30,17 @@ object Device {
         return Alarm(next.triggerTime, next.showIntent)
     }
 
+    /** An alarm of MemoClock snoozed: when it rings again, how long the snooze lasts in total. */
+    data class Snooze(val untilMillis: Long, val lengthMillis: Long)
+
+    /** MemoClock's running snooze, or null (none, no MemoClock, or an older one). Slow-ish: off the main thread. */
+    fun snooze(context: Context): Snooze? = runCatching {
+        context.contentResolver.query(android.net.Uri.parse("content://app.memoclock.snooze/snooze"), null, null, null, null)?.use { c ->
+            if (!c.moveToFirst() || c.getInt(c.getColumnIndexOrThrow("version")) != 1) return@use null
+            Snooze(c.getLong(c.getColumnIndexOrThrow("until")), c.getLong(c.getColumnIndexOrThrow("length")))
+        }
+    }.getOrNull()
+
     /** Internal storage: used share, 0..1. */
     fun storageUsed(): Float {
         val s = StatFs(Environment.getDataDirectory().path)

@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -399,6 +400,12 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
     val context = LocalContext.current
     val prefs = model.prefs
     val alarm = remember(resumed) { Device.nextAlarm(context) }
+    // MemoClock's snooze, if one runs: the alarm card counts it down.
+    var snooze by remember { mutableStateOf<Device.Snooze?>(null) }
+    LaunchedEffect(resumed) { snooze = withContext(Dispatchers.IO) { Device.snooze(context) } }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(snooze) { while (snooze != null) { now = System.currentTimeMillis(); delay(1_000) } }
+    val snoozing = snooze?.takeIf { it.untilMillis > now }
     val used = remember(resumed) { Device.storageUsed() }
     val h24 = is24h()
 
@@ -418,7 +425,7 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
     if (prefs.showSecurity) SecurityWidget(model.security, onSecurity)
 
     // No alarm set: no alarm card (nothing to show).
-    val showAlarm = prefs.showAlarm && alarm != null
+    val showAlarm = prefs.showAlarm && (alarm != null || snoozing != null)
     if (showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (showAlarm) WuCard(
             Modifier.weight(1f),
@@ -427,7 +434,7 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
                 if (show != null) runCatching { show.send() } else model.open(context, Family.CLOCK)
             },
         ) {
-            Column {
+            if (snoozing != null) SnoozeCard(snoozing, now, h24) else Column {
                 MonoLabel("Prochain réveil")
                 Text(
                     alarm?.let { timeOf(it.atMillis, h24) + if (h24) "" else " " + amPm(it.atMillis) } ?: "—",
@@ -446,6 +453,37 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** A snooze running in MemoClock: when it rings, and a ring emptying over its length. */
+@Composable
+private fun SnoozeCard(snooze: Device.Snooze, now: Long, h24: Boolean) {
+    val left = snooze.untilMillis - now
+    val part = if (snooze.lengthMillis > 0) (left.toFloat() / snooze.lengthMillis).coerceIn(0f, 1f) else 0f
+    val minutes = ((left + 59_999) / 60_000).coerceAtLeast(1)
+    Column {
+        MonoLabel("Rappel en cours")
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                timeOf(snooze.untilMillis, h24) + if (h24) "" else " " + amPm(snooze.untilMillis),
+                color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Box(Modifier.padding(start = 8.dp).size(28.dp), contentAlignment = Alignment.Center) {
+                val track = Wu.elev3
+                val arc = Wu.teal
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    val inset = stroke.width / 2
+                    val box = androidx.compose.ui.geometry.Size(size.width - stroke.width, size.height - stroke.width)
+                    drawArc(track, 0f, 360f, false, Offset(inset, inset), box, style = stroke)
+                    drawArc(arc, -90f, 360f * part, false, Offset(inset, inset), box, style = stroke)
+                }
+                Text("$minutes", color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+        }
+        Text("dans $minutes min", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
     }
 }
 
