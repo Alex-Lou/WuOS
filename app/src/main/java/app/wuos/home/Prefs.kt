@@ -14,6 +14,8 @@ data class Prefs(
     val showStorage: Boolean = false,
     /** The word of the day ([Words]) on the home. */
     val showWord: Boolean = true,
+    /** The time on the home (the date stays): Android already shows it at the top. */
+    val showClock: Boolean = true,
     /** The next events of the phone's agenda on the home (asks Android's permission when switched on). */
     val showAgenda: Boolean = false,
     /** The camera was put in the dock once (taken out afterwards, it stays out). */

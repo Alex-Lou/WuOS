@@ -35,7 +35,7 @@ téléphone.
   - grandes icônes, dessins des apps aux couleurs du thème, 5 apps dans la
     barre du bas ;
   - **widgets** de l'accueil, chacun avec son interrupteur : mot du jour,
-    agenda (éteint par défaut), prochain réveil, souvent
+    horloge (la date reste si on l'éteint), agenda (éteint par défaut), prochain réveil, souvent
     utilisées, stockage (éteint par défaut). Bientôt : météo.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).

@@ -82,7 +82,7 @@ fun Clock(model: WuModel, modifier: Modifier) {
     }
 
     Column(modifier) {
-        Box(
+        if (prefs.showClock) Box(
             Modifier
                 .clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
@@ -101,7 +101,7 @@ fun Clock(model: WuModel, modifier: Modifier) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(date, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
-            SwapButton(if (prefs.analogClock) "Heure en chiffres" else "Heure à aiguilles") {
+            if (prefs.showClock) SwapButton(if (prefs.analogClock) "Heure en chiffres" else "Heure à aiguilles") {
                 model.updatePrefs(prefs.copy(analogClock = !prefs.analogClock))
             }
         }

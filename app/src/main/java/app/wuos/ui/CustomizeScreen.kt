@@ -146,6 +146,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             }
 
             Title("Widgets")
+            Widget("🕒", "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
             Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
             AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
             Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
