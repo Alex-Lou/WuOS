@@ -5,9 +5,11 @@ et tout est là, rangé dans des tiroirs. Pas de pub, pas de compte, rien
 n'est changé dans le téléphone.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
-- **Accueil vivant** : l'heure, le prochain réveil (celui de MemoClock ou de
+- **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
+  sur l'heure ouvre MemoClock), la batterie, le prochain réveil (celui de MemoClock ou de
   n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps,
-  « Souvent utilisées » (les apps qu'on ouvre le plus depuis WuOS), la
+  les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »
+  (les apps qu'on ouvre le plus depuis WuOS), la
   recherche et un dock de 4 ou 5 apps.
 - **La commode** : « Nos apps » (Kit-nNote, MemoCat, MemoClock, Fold-Up,
   Patotube, RPSLS, Nyx ; celles pas encore installées ouvrent leur page de
@@ -24,7 +26,8 @@ n'est changé dans le téléphone.
 - **Réglages** (le loup en haut à droite) : écran d'accueil et rangement
   (tout ranger à nouveau, oublier les apps souvent utilisées), ce qu'affiche
   l'accueil (réveil, stockage, raccourcis, souvent utilisées, heure 24 h /
-  12 h), dock de 4 ou 5 apps, grandes icônes, apps masquées.
+  12 h), dock de 4 ou 5 apps, grandes icônes, icônes « WuOS » (turquoise sur
+  nuit), apps masquées.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).

@@ -38,6 +38,7 @@ data class Drawer(val id: String, val name: String, val color: Int, val apps: Li
  * [seen]: apps already put away once; only apps never seen are sorted
  * automatically, so an app you moved yourself stays where you put it.
  * [uses]: how many times each app was opened from WuOS.
+ * [favorites]: the apps you pinned on the home, in your order.
  */
 @Serializable
 data class Layout(
@@ -46,7 +47,11 @@ data class Layout(
     val seen: Set<String> = emptySet(),
     val hidden: Set<String> = emptySet(),
     val uses: Map<String, Int> = emptyMap(),
+    val favorites: List<String> = emptyList(),
 )
+
+/** At most two rows of favourites on the home. */
+const val FAVORITES_MAX = 8
 
 /** A drawer ready to show: its installed, visible apps, in its order. */
 data class Shelf(val drawer: Drawer, val apps: List<AppInfo>)
@@ -77,7 +82,7 @@ private val suggestions = listOf(
         ),
     ),
     Suggestion("media", "Photo & musique", 3, setOf(Category.AUDIO, Category.VIDEO, Category.IMAGE), listOf("camera", "gallery", "photos", "music", "spotify", "deezer")),
-    Suggestion("games", "Jeux", 4, setOf(Category.GAME)),
+    Suggestion("games", "Jeux", 4, setOf(Category.GAME), listOf("steam", "valvesoftware", "epicgames")),
     Suggestion("info", "Infos & cartes", 5, setOf(Category.NEWS, Category.MAPS), listOf("weather", "meteo", "maps")),
     Suggestion("tools", "Outils", 6, setOf(Category.PRODUCTIVITY), listOf("calculator", "calendar", "clock", "settings", "files")),
 )
@@ -142,9 +147,14 @@ fun rest(layout: Layout, installed: List<AppInfo>, ours: List<String>): List<App
     return installed.filter { it.pkg !in placed && it.pkg !in ours && it.pkg !in layout.hidden }.sortedBy { sortKey(it.label) }
 }
 
-/** The most opened visible apps (at least once), most opened first, at most [count]. */
+/**
+ * The most opened visible apps (at least once), most opened first, at most
+ * [count]. Apps already on the home (favourites, dock) are left out.
+ */
 fun frequent(layout: Layout, installed: List<AppInfo>, count: Int): List<AppInfo> =
-    installed.filter { (layout.uses[it.pkg] ?: 0) > 0 && it.pkg !in layout.hidden }
+    installed.filter {
+        (layout.uses[it.pkg] ?: 0) > 0 && it.pkg !in layout.hidden && it.pkg !in layout.favorites && it.pkg !in layout.dock
+    }
         .sortedWith(compareByDescending<AppInfo> { layout.uses[it.pkg] }.thenBy { sortKey(it.label) })
         .take(count)
 
@@ -172,6 +182,23 @@ fun moveApp(layout: Layout, pkg: String, drawerId: String?): Layout = layout.cop
 fun reorderDrawer(layout: Layout, drawerId: String, shown: List<String>): Layout = layout.copy(
     drawers = layout.drawers.map { d -> if (d.id == drawerId) d.copy(apps = shown + (d.apps - shown.toSet())) else d },
 )
+
+/** The favourites still installed, in your order. */
+fun favorites(layout: Layout, installed: List<AppInfo>): List<AppInfo> {
+    val byPkg = installed.associateBy { it.pkg }
+    return layout.favorites.mapNotNull { byPkg[it] }
+}
+
+/** Pins [pkg] on the home (at the end), or unpins it. A full row refuses (returns the same layout). */
+fun toggleFavorite(layout: Layout, pkg: String): Layout = when {
+    pkg in layout.favorites -> layout.copy(favorites = layout.favorites - pkg)
+    layout.favorites.size >= FAVORITES_MAX -> layout
+    else -> layout.copy(favorites = layout.favorites + pkg)
+}
+
+/** The favourites' new order, as dragged on screen. */
+fun reorderFavorites(layout: Layout, shown: List<String>): Layout =
+    layout.copy(favorites = shown + (layout.favorites - shown.toSet()))
 
 /** The dock's new order, as dragged on screen. */
 fun reorderDock(layout: Layout, shown: List<String>): Layout = layout.copy(dock = shown + (layout.dock - shown.toSet()))

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
+import app.wuos.home.FAVORITES_MAX
 import app.wuos.home.addDrawer
 import app.wuos.home.deleteDrawer
 import app.wuos.home.drawerOf
@@ -52,6 +53,7 @@ import app.wuos.home.editDrawer
 import app.wuos.home.moveApp
 import app.wuos.home.shiftDrawer
 import app.wuos.home.toggleDock
+import app.wuos.home.toggleFavorite
 import app.wuos.home.toggleHidden
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,6 +127,15 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             },
             enabled = inDock || layout.dock.size < dockSize,
         ) { model.update(toggleDock(layout, pkg, dockSize)); onDismiss() }
+        val favorite = pkg in layout.favorites
+        Action(
+            when {
+                favorite -> "Retirer des favoris"
+                layout.favorites.size >= FAVORITES_MAX -> "Favoris pleins ($FAVORITES_MAX apps) : retires-en une d'abord"
+                else -> "Ajouter aux favoris"
+            },
+            enabled = favorite || layout.favorites.size < FAVORITES_MAX,
+        ) { model.update(toggleFavorite(layout, pkg)); onDismiss() }
         Action(if (pkg in layout.hidden) "Ne plus masquer" else "Masquer (reste trouvable par la recherche)") {
             model.update(toggleHidden(layout, pkg)); onDismiss()
         }

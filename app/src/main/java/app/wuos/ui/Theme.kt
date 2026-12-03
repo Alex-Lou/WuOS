@@ -77,7 +77,7 @@ fun WuTheme(content: @Composable () -> Unit) {
     )
 }
 
-/** Night with a turquoise halo at the top and a faint grid of lines, as on cybwu.com. */
+/** Night with a turquoise halo at the top and a cyan one lower right, as on cybwu.com. */
 @Composable
 fun WuBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
@@ -85,13 +85,6 @@ fun WuBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.()
             .fillMaxSize()
             .background(Wu.bg)
             .drawBehind {
-                val line = Wu.teal.copy(alpha = 0.035f)
-                val step = 22 * density
-                var y = 0f
-                while (y < size.height) {
-                    drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = density)
-                    y += step
-                }
                 drawRect(Brush.radialGradient(listOf(Wu.teal.copy(alpha = 0.15f), Color.Transparent), Offset(size.width / 2, -size.height * 0.05f), size.width * 0.95f))
                 drawRect(Brush.radialGradient(listOf(Wu.cyan.copy(alpha = 0.08f), Color.Transparent), Offset(size.width * 1.05f, size.height * 0.7f), size.width * 0.8f))
             },

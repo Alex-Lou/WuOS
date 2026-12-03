@@ -82,6 +82,9 @@ data class TileSizes(val tile: Dp, val icon: Dp) {
 /** Set once at the top from the settings ("Grandes icônes"). */
 val LocalTileSizes = staticCompositionLocalOf { TileSizes.Normal }
 
+/** Set once at the top from the settings ("Icônes WuOS"). */
+val LocalWuIcons = staticCompositionLocalOf { false }
+
 private val iconShape = RoundedCornerShape(14.dp)
 
 /** An installed app's own icon, loaded off the main thread. */
@@ -89,8 +92,9 @@ private val iconShape = RoundedCornerShape(14.dp)
 fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
-    val icon by produceState<ImageBitmap?>(null, pkg) {
-        value = withContext(Dispatchers.IO) { Installed.icon(context, pkg, px) }
+    val wuStyle = LocalWuIcons.current
+    val icon by produceState<ImageBitmap?>(null, pkg, px, wuStyle) {
+        value = withContext(Dispatchers.IO) { Installed.icon(context, pkg, px, wuStyle) }
     }
     Box(Modifier.size(size).clip(iconShape)) {
         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(size)) }

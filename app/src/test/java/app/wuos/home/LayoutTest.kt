@@ -20,6 +20,7 @@ class LayoutTest {
         AppInfo("com.revolut.revolut", "Revolut"),
         AppInfo("com.spotify.music", "Spotify", Category.AUDIO),
         AppInfo("com.supercell.clash", "Clash", Category.GAME),
+        AppInfo("com.valvesoftware.android.steam.community", "Steam"),
         AppInfo("org.example.thing", "Truc"),
     )
 
@@ -32,7 +33,7 @@ class LayoutTest {
         assertEquals(listOf("com.google.android.gm", "ch.protonmail.android"), layout.named("Mails").apps)
         assertEquals(listOf("com.bbva.bbvacontigo", "com.revolut.revolut", "es.bancosantander.apps"), layout.named("Argent").apps)
         assertEquals(listOf("com.spotify.music"), layout.named("Photo & musique").apps)
-        assertEquals(listOf("com.supercell.clash"), layout.named("Jeux").apps)
+        assertEquals(listOf("com.supercell.clash", "com.valvesoftware.android.steam.community"), layout.named("Jeux").apps)
         assertEquals(listOf("Truc"), rest(layout, installed, ours).map { it.label })
     }
 
@@ -105,6 +106,25 @@ class LayoutTest {
         val apps = listOf(AppInfo("a", "Alpha"), AppInfo("b", "Bravo"), AppInfo("c", "Charlie"), AppInfo("d", "Delta"))
         assertEquals(listOf("Bravo", "Alpha"), frequent(layout, apps, 8).map { it.label })
         assertTrue(frequent(forgetUses(layout), apps, 8).isEmpty())
+    }
+
+    @Test fun frequentLeavesOutWhatIsAlreadyOnTheHome() {
+        var layout = Layout(dock = listOf("a"), favorites = listOf("b"))
+        listOf("a", "b", "c").forEach { layout = recordLaunch(layout, it) }
+        val apps = listOf(AppInfo("a", "Alpha"), AppInfo("b", "Bravo"), AppInfo("c", "Charlie"))
+        assertEquals(listOf("Charlie"), frequent(layout, apps, 8).map { it.label })
+    }
+
+    @Test fun favoritesPinUnpinReorderAndStopAtEight() {
+        var layout = Layout()
+        (1..8).forEach { layout = toggleFavorite(layout, "p$it") }
+        assertSame(layout, toggleFavorite(layout, "p9"))
+        layout = toggleFavorite(layout, "p1")
+        assertEquals((2..8).map { "p$it" }, layout.favorites)
+        layout = reorderFavorites(layout, listOf("p8", "p2"))
+        assertEquals(listOf("p8", "p2", "p3", "p4", "p5", "p6", "p7"), layout.favorites)
+        val apps = listOf(AppInfo("p2", "Deux"), AppInfo("p8", "Huit"))
+        assertEquals(listOf("Huit", "Deux"), favorites(layout, apps).map { it.label })
     }
 
     @Test fun moveAppTakesItOutOfItsOldDrawer() {

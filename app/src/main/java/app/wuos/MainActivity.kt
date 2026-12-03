@@ -33,6 +33,7 @@ import app.wuos.ui.DrawerSheet
 import app.wuos.ui.DrawersScreen
 import app.wuos.ui.HomeScreen
 import app.wuos.ui.LocalTileSizes
+import app.wuos.ui.LocalWuIcons
 import app.wuos.ui.SettingsScreen
 import app.wuos.ui.Splash
 import app.wuos.ui.TileSizes
@@ -108,7 +109,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
-                    CompositionLocalProvider(LocalTileSizes provides sizes) {
+                    CompositionLocalProvider(LocalTileSizes provides sizes, LocalWuIcons provides model.prefs.wuIcons) {
                         AnimatedContent(
                             targetState = screen,
                             transitionSpec = {

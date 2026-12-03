@@ -75,7 +75,9 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
                 Toggle("Prochain réveil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
                 Toggle("Stockage", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
                 Toggle("Raccourcis (Note, Réveils, Fichiers)", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
+                Toggle("Favoris", prefs.showFavorites) { set(prefs.copy(showFavorites = it)) }
                 Toggle("Souvent utilisées", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
+                Choice("Horloge", listOf(false to "Chiffres", true to "Aiguilles"), prefs.analogClock) { set(prefs.copy(analogClock = it)) }
                 Choice(
                     "Heure",
                     listOf(Prefs.Clock.SYSTEM to "Système", Prefs.Clock.H24 to "24 h", Prefs.Clock.H12 to "12 h"),
@@ -89,7 +91,9 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
                     // A smaller dock: the apps beyond it leave the dock (they stay in their drawer).
                     if (model.layout.dock.size > size) model.update(model.layout.copy(dock = model.layout.dock.take(size)))
                 }
-                Choice("Icônes", listOf(false to "Normales", true to "Grandes"), prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
+                Choice("Taille des icônes", listOf(false to "Normales", true to "Grandes"), prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
+                Choice("Style des icônes", listOf(false to "D'origine", true to "WuOS"), prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
+                Note("WuOS : les apps qui ont un dessin monochrome (Android 13 et plus) passent en turquoise sur nuit ; les autres gardent leur icône, posée sur la même tuile.")
             }
 
             HiddenApps(model)

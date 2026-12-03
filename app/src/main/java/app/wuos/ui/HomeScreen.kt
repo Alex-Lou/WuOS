@@ -1,6 +1,5 @@
 package app.wuos.ui
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,11 +43,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
 import app.wuos.apps.Web
 import app.wuos.home.Prefs
+import app.wuos.home.favorites
 import app.wuos.home.frequent
+import app.wuos.home.reorderFavorites
 import app.wuos.home.reorderDock
 import app.wuos.home.search
 import app.wuos.system.Device
-import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.util.Locale
 
@@ -89,17 +88,20 @@ fun HomeScreen(
             },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
-            Clock(model.prefs.clock, Modifier.weight(1f))
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Réglages", role = Role.Button, onClick = onSettings),
-                contentAlignment = Alignment.Center,
-            ) {
-                WolfMark(Modifier.size(34.dp))
-                // A small gear on the wolf: it is where the settings are.
-                Icon(
-                    Icons.Filled.Settings, contentDescription = null, tint = Wu.text2,
-                    modifier = Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Wu.bg).padding(1.dp),
-                )
+            Clock(model, Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End) {
+                Battery(Modifier.padding(end = 6.dp, top = 4.dp, bottom = 6.dp))
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Réglages", role = Role.Button, onClick = onSettings),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WolfMark(Modifier.size(34.dp))
+                    // A small gear on the wolf: it is where the settings are.
+                    Icon(
+                        Icons.Filled.Settings, contentDescription = null, tint = Wu.text2,
+                        modifier = Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Wu.bg).padding(1.dp),
+                    )
+                }
             }
         }
         UpdatePill(Modifier.padding(start = 20.dp, top = 8.dp))
@@ -114,6 +116,7 @@ fun HomeScreen(
         } else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
                 Widgets(model, resumed)
+                if (model.prefs.showFavorites) Favorites(model, onAppMenu)
                 if (model.prefs.showFrequent) Frequent(model, onAppMenu)
             }
             Text(
@@ -129,43 +132,6 @@ fun HomeScreen(
             )
             Dock(model, onAppMenu)
         }
-    }
-}
-
-/** 24 h or 12 h, as set in the settings ("Système": as the phone). */
-@Composable
-private fun is24h(clock: Prefs.Clock): Boolean {
-    val context = LocalContext.current
-    return when (clock) {
-        Prefs.Clock.SYSTEM -> DateFormat.is24HourFormat(context)
-        Prefs.Clock.H24 -> true
-        Prefs.Clock.H12 -> false
-    }
-}
-
-private fun timeOf(millis: Long, h24: Boolean): String =
-    java.text.SimpleDateFormat(if (h24) "HH:mm" else "h:mm", Locale.FRENCH).format(millis)
-
-private fun amPm(millis: Long): String =
-    if (Calendar.getInstance().apply { timeInMillis = millis }.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
-
-/** Big time and the date; moves on each minute. */
-@Composable
-private fun Clock(clock: Prefs.Clock, modifier: Modifier) {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(60_000 - value % 60_000 + 50)
-        }
-    }
-    val h24 = is24h(clock)
-    val date = java.text.SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(now).replaceFirstChar { it.titlecase(Locale.FRENCH) }
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(timeOf(now, h24), color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 60.sp, letterSpacing = (-2).sp, lineHeight = 62.sp)
-            if (!h24) Text(amPm(now), color = Wu.text2, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
-        }
-        Text(date, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
     }
 }
 
@@ -247,7 +213,29 @@ private fun dayOf(millis: Long): String {
     }
 }
 
-/** "Souvent utilisées": the apps you open most from WuOS. */
+/** "Favoris": the apps you pinned (long-press an app → Favori). Long-press and slide to reorder. */
+@Composable
+private fun Favorites(model: WuModel, onAppMenu: (String) -> Unit) {
+    val context = LocalContext.current
+    val apps = remember(model.layout, model.apps) { favorites(model.layout, model.apps) }
+    MonoLabel("Favoris", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
+    if (apps.isEmpty()) {
+        Text(
+            "Appui long sur une app, puis « Ajouter aux favoris » : elle restera ici, à portée de main.",
+            color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        return
+    }
+    ReorderTiles(
+        apps, key = { it.pkg }, label = { it.label },
+        onOpen = { model.open(context, it.pkg) },
+        onMenu = { onAppMenu(it.pkg) },
+        onReorder = { model.update(reorderFavorites(model.layout, it)) },
+        arrange = { list, cell -> TileGrid(list) { cell(it) } },
+    ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
+}
+
+/** "Souvent utilisées": the apps you open most from WuOS (those not already in the favourites or the dock). */
 @Composable
 private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current

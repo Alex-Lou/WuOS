@@ -101,10 +101,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(saving) { prefsStore.save(next) }
     }
 
-    /** Opens the app and counts it for "Souvent utilisées". */
-    fun open(context: Context, pkg: String) {
-        if (Installed.launch(context, pkg)) update(recordLaunch(layout, pkg))
-    }
+    /** Opens the app and counts it for "Souvent utilisées". False if it could not be opened. */
+    fun open(context: Context, pkg: String): Boolean =
+        Installed.launch(context, pkg).also { if (it) update(recordLaunch(layout, pkg)) }
 
     fun isInstalled(pkg: String?) = pkg != null && apps.any { it.pkg == pkg }
 }
