@@ -1,0 +1,86 @@
+name: Android APK
+
+# Tests, builds and signs the APK on every push. From the default branch it
+# is published as the latest release (the app's "Nouvelle version" button
+# points there); from another branch, as a
+# pre-release to test.
+#
+# Always signed with the same key (repository secrets), so each APK installs
+# over the previous one and nothing is lost. Without the key, no APK.
+on:
+  push:
+    paths-ignore:
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the signing secrets
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Signing secrets missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS). See README."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The run number is the build number: versionCode, and what the app
+      # compares with the latest release to offer updates.
+      - name: Test and build the release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          WUOS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WUOS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          export WUOS_KEYSTORE="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$WUOS_KEYSTORE"
+          # Maven Central sometimes answers 429 (too many requests): retry.
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon testDebugUnitTest assembleRelease -PbuildNumber=${{ github.run_number }} && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Attempt $attempt failed, retrying in 30 s"; sleep 30
+          done
+          rm -f "$WUOS_KEYSTORE"
+
+      - name: Check the APK
+        id: apk
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "::error::signed release APK not found"; exit 1; }
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk"
+          cp "$apk" WuOS.apk
+          echo "tag=v0.1.${{ github.run_number }}-build.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: WuOS ${{ steps.apk.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref_name != github.event.repository.default_branch }}
+          make_latest: ${{ github.ref_name == github.event.repository.default_branch }}
+          files: WuOS.apk
+          body: |
+            Build ${{ github.run_number }} depuis `${{ github.ref_name }}` @ `${{ github.sha }}`.
+            S'installe par-dessus la version existante ; tes tiroirs sont gardés.

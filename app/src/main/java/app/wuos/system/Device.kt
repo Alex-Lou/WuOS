@@ -1,0 +1,53 @@
+package app.wuos.system
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.provider.Settings
+
+/** What the home screen reads from Android. Read only: WuOS changes nothing on the phone. */
+object Device {
+    /** The next alarm set by any alarm app (MemoClock included): when, and what opens it. */
+    data class Alarm(val atMillis: Long, val show: PendingIntent?)
+
+    fun nextAlarm(context: Context): Alarm? {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return null
+        val next = am.nextAlarmClock ?: return null
+        return Alarm(next.triggerTime, next.showIntent)
+    }
+
+    /** Internal storage: used share, 0..1. */
+    fun storageUsed(): Float {
+        val s = StatFs(Environment.getDataDirectory().path)
+        if (s.totalBytes <= 0) return 0f
+        return 1f - s.availableBytes.toFloat() / s.totalBytes
+    }
+
+    /** Is WuOS the home screen right now? */
+    fun isHome(context: Context): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return context.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == context.packageName
+    }
+
+    /**
+     * What to open to make WuOS the home screen: Android's own question
+     * (Android 10+), or its home settings. Null when WuOS already is.
+     */
+    fun becomeHomeIntent(context: Context): Intent? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = context.getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                return roles.createRequestRoleIntent(RoleManager.ROLE_HOME)
+            }
+        }
+        return if (isHome(context)) null else Intent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    /** Android's home settings: where to go back to the phone's original home screen. */
+    val homeSettings get() = Intent(Settings.ACTION_HOME_SETTINGS)
+}

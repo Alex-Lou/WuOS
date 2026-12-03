@@ -1,0 +1,251 @@
+package app.wuos.ui
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wuos.apps.Family
+import app.wuos.apps.FamilyApp
+import app.wuos.apps.Installed
+import app.wuos.home.AppInfo
+import app.wuos.home.rest
+import app.wuos.home.shelves
+
+private const val OURS = "ours"
+private const val REST = "rest"
+
+/** One drawer front of the commode, whatever its kind. */
+private data class Front(val id: String, val name: String, val color: Color, val count: Int, val editable: Boolean)
+
+/**
+ * The commode: "Nos apps", the drawers you made, then "Tout le reste".
+ * Tap a drawer to pull it open (one at a time); long-press a drawer to
+ * rename, recolour, move or remove it; long-press an app to put it away.
+ */
+@Composable
+fun DrawersScreen(
+    model: WuModel,
+    query: String,
+    onQuery: (String) -> Unit,
+    onBack: () -> Unit,
+    onAppMenu: (String) -> Unit,
+    onEditDrawer: (String?) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf<String?>(OURS) }
+    val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
+    val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, Family.packages) }
+
+    val rows = buildList {
+        add(Front(OURS, "Nos apps", Wu.teal, Family.apps.count { model.isInstalled(it.pkg) }, editable = false))
+        shelves.forEach { add(Front(it.drawer.id, it.drawer.name, Wu.drawerColor(it.drawer.color), it.apps.size, editable = true)) }
+        add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour à l'accueil", onClick = onBack), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
+            }
+            Text("Tiroirs", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            WordMark(16)
+        }
+        SearchField(query, onQuery, "Chercher une app", Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
+
+        if (query.isNotBlank()) {
+            SearchResults(model, query, onAppMenu, Modifier.weight(1f))
+            return@Column
+        }
+
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(rows, key = { it.id }) { row ->
+                Drawer(
+                    row,
+                    isOpen = open == row.id,
+                    onToggle = { open = if (open == row.id) null else row.id },
+                    onLongPress = if (row.editable) ({ onEditDrawer(row.id) }) else null,
+                ) {
+                    when (row.id) {
+                        OURS -> OurApps(model, onAppMenu)
+                        REST -> AppsGrid(rest, onAppMenu)
+                        else -> AppsGrid(shelves.first { it.drawer.id == row.id }.apps, onAppMenu, empty = "Vide pour l'instant : appui long sur une app pour la ranger ici.")
+                    }
+                }
+            }
+            item(key = "new") {
+                Text(
+                    "＋  nouveau tiroir",
+                    color = Wu.text2,
+                    fontFamily = Fonts.body,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .dashedBorder()
+                        .clickable(role = Role.Button) { onEditDrawer(null) }
+                        .padding(vertical = 14.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** A drawer front: colour edge, name, count, handle. Pulled open, it shows its apps. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPress: (() -> Unit)?, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(if (isOpen) Modifier.shadow(18.dp, shape, ambientColor = row.color, spotColor = row.color) else Modifier)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF19212D), Color(0xFF121922))))
+            .border(1.dp, if (isOpen) row.color.copy(alpha = 0.45f) else Wu.elev3, shape),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .combinedClickable(
+                    onClick = onToggle,
+                    onLongClick = onLongPress,
+                    onClickLabel = if (isOpen) "Fermer ${row.name}" else "Ouvrir ${row.name}",
+                    onLongClickLabel = onLongPress?.let { "Modifier ${row.name}" },
+                    role = Role.Button,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(5.dp).fillMaxHeight().background(row.color))
+            Row(Modifier.weight(1f).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.name,
+                    color = Wu.text,
+                    fontFamily = Fonts.display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(row.count.toString(), color = Wu.muted, fontFamily = Fonts.mono, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            // The handle, as on a real drawer.
+            Box(Modifier.padding(end = 16.dp).width(34.dp).height(5.dp).clip(CircleShape).background(if (isOpen) row.color else Wu.elev3))
+        }
+        AnimatedVisibility(isOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp, top = 2.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun AppsGrid(apps: List<AppInfo>, onAppMenu: (String) -> Unit, empty: String = "Rien ici.") {
+    val context = LocalContext.current
+    if (apps.isEmpty()) {
+        Text(empty, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
+        return
+    }
+    TileGrid(apps) { app ->
+        Tile(app.label, onClick = { Installed.launch(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
+    }
+}
+
+/** A tile of "Nos apps": one of our apps, or one still to build. */
+private sealed interface Ours {
+    data class App(val app: FamilyApp) : Ours
+    data class Soon(val name: String) : Ours
+}
+
+/** Our apps: installed ones open; the others show dimmed and open their download page. Then what is coming. */
+@Composable
+private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
+    val context = LocalContext.current
+    val tiles = Family.apps.map { Ours.App(it) } + Family.upcoming.map { Ours.Soon(it) }
+    Column {
+        MonoLabel("made by Lou", Modifier.offset(x = 4.dp).padding(bottom = 10.dp))
+        TileGrid(tiles) { tile ->
+            when (tile) {
+                is Ours.Soon -> Tile(tile.name, onClick = { toast(context, "${tile.name} : bientôt, on la construit !") }, dashed = true) {
+                    UpcomingIcon(upcomingIcon(tile.name))
+                }
+                is Ours.App -> {
+                    val app = tile.app
+                    val pkg = app.pkg
+                    if (pkg != null && model.isInstalled(pkg)) {
+                        Tile(app.name, onClick = { Installed.launch(context, pkg) }, onLongClick = { onAppMenu(pkg) }) { AppIcon(pkg) }
+                    } else {
+                        Tile(app.name, onClick = {
+                            toast(context, "${app.name} n'est pas installée : voici sa page de téléchargement")
+                            Installed.openUrl(context, Family.releasesUrl(app))
+                        }, dashed = true) { FamilyIcon(app) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+private fun upcomingIcon(name: String) = when (name) {
+    "Téléphone" -> Icons.Filled.Phone
+    "SMS" -> Icons.Filled.Email
+    else -> Icons.Filled.Person
+}

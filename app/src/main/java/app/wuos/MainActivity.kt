@@ -1,0 +1,155 @@
+package app.wuos
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.wuos.apps.Family
+import app.wuos.apps.Installed
+import app.wuos.system.Device
+import app.wuos.ui.AppSheet
+import app.wuos.ui.DrawerSheet
+import app.wuos.ui.DrawersScreen
+import app.wuos.ui.HomeScreen
+import app.wuos.ui.SettingsSheet
+import app.wuos.ui.Splash
+import app.wuos.ui.WuBackground
+import app.wuos.ui.WuModel
+import app.wuos.ui.WuTheme
+
+/** What is on screen: the home, or the drawers. */
+private enum class Screen { Home, Drawers }
+
+/** The sheet open over it, if any. */
+private sealed interface Sheet {
+    data class App(val pkg: String) : Sheet
+    data class Drawer(val id: String?) : Sheet
+    data object Settings : Sheet
+}
+
+class MainActivity : ComponentActivity() {
+    private val model: WuModel by viewModels()
+
+    /** Bumped each time the Home button brings WuOS back: the screen goes back to the home. */
+    private var homePresses by mutableIntStateOf(0)
+
+    /** The boot screen shows once per start of the app, not each time it comes back. */
+    private companion object {
+        var booted = false
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            WuTheme {
+                WuBackground {
+                    var splash by rememberSaveable { mutableStateOf(!booted) }
+                    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+                    var query by rememberSaveable { mutableStateOf("") }
+                    // Sheets are not kept across a rotation: one less state to restore.
+                    var sheet by remember { mutableStateOf<Sheet?>(null) }
+                    val context = LocalContext.current
+
+                    // Whether WuOS is the phone's home screen: then Back on the home does nothing.
+                    var isHome by rememberSaveable { mutableStateOf(false) }
+                    LifecycleResumeEffect(Unit) {
+                        isHome = Device.isHome(context)
+                        model.refresh()
+                        onPauseOrDispose { }
+                    }
+                    LaunchedEffect(homePresses) {
+                        if (homePresses == 0) return@LaunchedEffect
+                        screen = Screen.Home
+                        query = ""
+                        sheet = null
+                    }
+
+                    val becomeHome = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                        isHome = Device.isHome(context)
+                    }
+
+                    BackHandler(enabled = !splash && (screen == Screen.Drawers || query.isNotEmpty() || isHome)) {
+                        when {
+                            query.isNotEmpty() -> query = ""
+                            screen == Screen.Drawers -> screen = Screen.Home
+                            // On the home screen of the phone, Back stays here.
+                        }
+                    }
+
+                    if (splash || !model.ready) {
+                        Splash(Family.apps.count { model.isInstalled(it.pkg) }) {
+                            booted = true
+                            splash = false
+                        }
+                        return@WuBackground
+                    }
+
+                    AnimatedContent(
+                        targetState = screen,
+                        transitionSpec = {
+                            if (targetState == Screen.Drawers) {
+                                (slideInVertically { it / 3 } + fadeIn()) togetherWith fadeOut()
+                            } else {
+                                fadeIn() togetherWith (slideOutVertically { it / 3 } + fadeOut())
+                            }
+                        },
+                        label = "screen",
+                    ) { current ->
+                        when (current) {
+                            Screen.Home -> HomeScreen(
+                                model, query, { query = it },
+                                onOpenDrawers = { query = ""; screen = Screen.Drawers },
+                                onSettings = { sheet = Sheet.Settings },
+                                onAppMenu = { sheet = Sheet.App(it) },
+                            )
+                            Screen.Drawers -> DrawersScreen(
+                                model, query, { query = it },
+                                onBack = { query = ""; screen = Screen.Home },
+                                onAppMenu = { sheet = Sheet.App(it) },
+                                onEditDrawer = { sheet = Sheet.Drawer(it) },
+                            )
+                        }
+                    }
+
+                    when (val s = sheet) {
+                        is Sheet.App -> AppSheet(model, s.pkg) { sheet = null }
+                        is Sheet.Drawer -> DrawerSheet(model, s.id) { sheet = null }
+                        Sheet.Settings -> SettingsSheet({ sheet = null }) {
+                            Device.becomeHomeIntent(context)?.let { intent ->
+                                runCatching { becomeHome.launch(intent) }.onFailure { Installed.start(context, Device.homeSettings) }
+                            }
+                        }
+                        null -> {}
+                    }
+                }
+            }
+        }
+    }
+
+    /** The Home button, while WuOS is the home screen. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
+    }
+}

@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.kotlin/
+# Signing material: never committed, lives in GitHub secrets.
+*.jks
+*.keystore
+keystore.properties

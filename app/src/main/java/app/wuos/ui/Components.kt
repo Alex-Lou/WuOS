@@ -1,0 +1,246 @@
+package app.wuos.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wuos.apps.FamilyApp
+import app.wuos.apps.Installed
+import app.wuos.update.UpdateCheck
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// ------------------------------------------------------------ App tiles --
+
+/** Width of one tile: four per row on any phone, labels cut with "…" so nothing overlaps. */
+val TILE_WIDTH = 68.dp
+private val ICON_SIZE = 50.dp
+private val iconShape = RoundedCornerShape(14.dp)
+
+/** An installed app's own icon, loaded off the main thread. */
+@Composable
+fun AppIcon(pkg: String, size: Dp = ICON_SIZE) {
+    val context = LocalContext.current
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val icon by produceState<ImageBitmap?>(null, pkg) {
+        value = withContext(Dispatchers.IO) { Installed.icon(context, pkg, px) }
+    }
+    Box(Modifier.size(size).clip(iconShape)) {
+        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(size)) }
+    }
+}
+
+/** One of our apps that is not installed: its bundled icon (or its initial), dimmed. */
+@Composable
+fun FamilyIcon(app: FamilyApp, size: Dp = ICON_SIZE) {
+    Box(Modifier.size(size).clip(iconShape).background(Wu.elev3), contentAlignment = Alignment.Center) {
+        if (app.icon != null) {
+            Image(painterResource(app.icon), contentDescription = null, modifier = Modifier.size(size))
+        } else {
+            Text(app.name.take(1), color = Wu.cyan, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        }
+    }
+}
+
+/** A tile: an icon and its name under it. [dashed]: an app not there yet. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Tile(
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    dashed: Boolean = false,
+    icon: @Composable () -> Unit,
+) {
+    Column(
+        Modifier
+            .width(TILE_WIDTH)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = label, role = Role.Button)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.alpha(if (dashed) 0.55f else 1f).then(if (dashed) Modifier.dashedBorder() else Modifier)) { icon() }
+        Text(
+            label,
+            color = if (dashed) Wu.muted else Wu.text,
+            fontFamily = Fonts.body,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 2.dp, end = 2.dp),
+        )
+    }
+}
+
+/** An empty dashed square with an icon: an app still to build. */
+@Composable
+fun UpcomingIcon(icon: ImageVector, size: Dp = ICON_SIZE) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = Wu.muted, modifier = Modifier.size(22.dp))
+    }
+}
+
+fun Modifier.dashedBorder(): Modifier = drawBehind {
+    drawRoundRect(
+        Wu.muted,
+        cornerRadius = CornerRadius(14.dp.toPx()),
+        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+    )
+}
+
+/** Tiles four per row, rows spaced evenly. */
+@Composable
+fun <T> TileGrid(items: List<T>, modifier: Modifier = Modifier, tile: @Composable (T) -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                row.forEach { tile(it) }
+                repeat(4 - row.size) { Spacer(Modifier.width(TILE_WIDTH)) }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------- Search --
+
+@Composable
+fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onGo: () -> Unit = {}) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Wu.elev2)
+            .border(1.dp, Wu.elev3, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = Wu.muted, modifier = Modifier.size(18.dp))
+        Box(Modifier.weight(1f).padding(start = 10.dp)) {
+            if (value.isEmpty()) Text(placeholder, color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, maxLines = 1)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp),
+                cursorBrush = SolidColor(Wu.teal),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onGo() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Icon(
+                Icons.Filled.Close, contentDescription = "Effacer", tint = Wu.text2,
+                modifier = Modifier.size(20.dp).clip(CircleShape).clickable { onChange("") },
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Bits --
+
+/** A small uppercase monospace label, as on cybwu.com. */
+@Composable
+fun MonoLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), color = Wu.teal, fontFamily = Fonts.mono, fontSize = 10.sp, letterSpacing = 1.sp, modifier = modifier)
+}
+
+/** A rounded card on night. */
+@Composable
+fun WuCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Wu.surface)
+            .border(1.dp, Wu.elev3, RoundedCornerShape(16.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(12.dp),
+    ) { content() }
+}
+
+/** The wordmark: "Wu" in white, "OS" in turquoise. */
+@Composable
+fun WordMark(size: Int) {
+    Row {
+        Text("Wu", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = size.sp)
+        Text("OS", color = Wu.teal, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = size.sp)
+    }
+}
+
+/** "Nouvelle version disponible": downloads the new APK (same as in our other apps). */
+@Composable
+fun UpdatePill(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var available by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { available = UpdateCheck.isUpdateAvailable() }
+    if (!available) return
+    Text(
+        "↓  Nouvelle version disponible",
+        color = Wu.onTeal,
+        fontFamily = Fonts.body,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Wu.teal)
+            .clickable(role = Role.Button) { Installed.start(context, Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCheck.APK_URL))) }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
