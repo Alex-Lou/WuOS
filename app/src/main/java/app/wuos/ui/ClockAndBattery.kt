@@ -92,8 +92,9 @@ fun Clock(model: WuModel, modifier: Modifier) {
         ) {
             ClockScene(prefs.clockScene, rememberClockMillis(), rememberTilt(prefs.tilt), h24, Modifier.fillMaxWidth().height(170.dp))
         } else if (prefs.showClock) Box(
+            // A living dial melts into the background around it: nothing cuts it.
             Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .then(if (prefs.analogClock && prefs.dialStyle.live) Modifier else Modifier.clip(RoundedCornerShape(16.dp)))
                 .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
                 .semantics { contentDescription = timeOf(now, h24) + if (h24) "" else " " + amPm(now) },
         ) {

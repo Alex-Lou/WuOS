@@ -93,6 +93,26 @@
                 android:resource="@xml/keyboard" />
         </service>
 
+        <!-- « Mettre à jour » in one of our apps: WuOS downloads that app's newest APK from its
+             own GitHub releases and Android asks to confirm. Only our apps (checked inside). -->
+        <activity
+            android:name=".apps.UpdateActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WuOS.Card">
+            <intent-filter>
+                <action android:name="app.wuos.action.UPDATE_APP" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- WuOS's look (theme colours, fonts) for our own apps, read only; anyone else gets nothing. -->
+        <provider
+            android:name=".look.LookProvider"
+            android:authorities="app.wuos.look"
+            android:exported="true" />
+
         <!-- Android's answer after an install: asks to confirm, or says how it went. -->
         <receiver
             android:name=".apps.InstallResult"

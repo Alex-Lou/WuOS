@@ -60,8 +60,10 @@ fun rememberClockMillis(): State<Long> {
 
 /** A living dial at [millis] (moving if [millis] moves). */
 @Composable
-internal fun LiveDial(millis: State<Long>, style: DialStyle, color: Long?, modifier: Modifier) {
+internal fun LiveDial(millis: State<Long>, style: DialStyle, color: Long?, modifier: Modifier, aura: Boolean = true) {
     val liquid = rememberLiquid()
+    val auraShader = rememberAura()
+    val light = Wu.palette.light
     val measurer = rememberTextMeasurer()
     val family = Fonts.digits
     val accent = Wu.teal
@@ -78,6 +80,8 @@ internal fun LiveDial(millis: State<Long>, style: DialStyle, color: Long?, modif
         // A slow time for the matter's flow (seconds, kept small for the shader's precision).
         val t = (ms % 3_600_000L) / 1000f
         val clock = Time(hour, min, sec, t)
+        // Around the dial: it melts into the home's background (drawn outside its square, under it).
+        if (aura) aura(t, auraShader, accent, accent2, light)
         when (style) {
             DialStyle.LIQUID -> liquidDial(clock, liquid, accent, accent2, text, hand)
             DialStyle.ORBITS -> orbitsDial(clock, accent, accent2, text, hand)
@@ -104,7 +108,103 @@ internal fun LiveDialStill(hours: Float, minutes: Int, style: DialStyle, color: 
         cal.set(Calendar.SECOND, 38)
         mutableLongStateOf(cal.timeInMillis)
     }
-    LiveDial(millis, style, color, modifier)
+    LiveDial(millis, style, color, modifier, aura = false)
+}
+
+// ------------------------------------------------------------------ Aura
+
+/** The aura's reach, in dial radii: it fades out before that. */
+private const val AURA_REACH = 1.6f
+
+/** The aura's shader (Android 13+), or null: then only a soft glow and the particles. */
+@Composable
+private fun rememberAura(): RuntimeShader? = remember {
+    if (Build.VERSION.SDK_INT < 33) null else runCatching { RuntimeShader(AURA) }.getOrNull()
+}
+
+/**
+ * Sand and ink dissolving: from under the dial's edge outwards, the colours
+ * thin out in grains and slow wisps that drift away, until only the
+ * background is left. Premultiplied output.
+ */
+private const val AURA = """
+uniform float2 center;
+uniform float radius;
+uniform float reach;
+uniform float t;
+uniform float strength;
+uniform float4 c1;
+uniform float4 c2;
+
+float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float noise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), u.x), mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int k = 0; k < 4; k++) { v += a * noise(p); p *= 2.0; a *= 0.5; }
+    return v;
+}
+half4 main(float2 xy) {
+    float2 uv = (xy - center) / radius;
+    float d = length(uv);
+    if (d > reach) { return half4(0.0); }
+    float2 dir = uv / max(d, 0.001);
+    // Wisps flowing slowly outwards, and turning a little.
+    float2 flow = uv * 1.6 - dir * t * 0.12 + float2(t * 0.02, 0.0);
+    float w = fbm(flow + fbm(uv * 2.3 + t * 0.03));
+    // Where the colour still holds: from under the edge to the reach, torn by the wisps.
+    float edge = 0.86 + (reach - 0.86) * (0.35 + 0.65 * w);
+    float body = smoothstep(edge, 0.86, d);
+    // Grains of sand: past the edge the colour breaks into specks that thin out.
+    float grain = hash(floor(xy / 2.0));
+    float sand = step(grain, body * 1.15) * smoothstep(reach, 0.9, d);
+    float a = (body * 0.55 + sand * 0.25) * strength * (0.6 + 0.4 * w);
+    float3 col = mix(c1.rgb, c2.rgb, smoothstep(0.35, 0.7, w));
+    return half4(half3(col * a), half(a));
+}
+"""
+
+private fun DrawScope.aura(t: Float, shader: RuntimeShader?, accent: Color, accent2: Color, light: Boolean) {
+    val r = size.minDimension / 2
+    val reach = r * AURA_REACH
+    val strength = if (light) 0.5f else 0.8f
+    val hardware = drawContext.canvas.nativeCanvas.isHardwareAccelerated
+    val box = Offset(center.x - reach, center.y - reach)
+    if (shader != null && hardware && Build.VERSION.SDK_INT >= 33) {
+        shader.setFloatUniform("center", center.x, center.y)
+        shader.setFloatUniform("radius", r)
+        shader.setFloatUniform("reach", AURA_REACH)
+        shader.setFloatUniform("t", t)
+        shader.setFloatUniform("strength", strength)
+        shader.setFloatUniform("c1", accent.red, accent.green, accent.blue, 1f)
+        shader.setFloatUniform("c2", accent2.red, accent2.green, accent2.blue, 1f)
+        drawRect(ShaderBrush(shader), box, Size(reach * 2, reach * 2))
+    } else {
+        // Without the shader: a soft glow fading into the background.
+        drawCircle(
+            Brush.radialGradient(
+                0.5f to accent.copy(alpha = 0.22f * strength), 0.75f to accent2.copy(alpha = 0.08f * strength), 1f to Color.Transparent,
+                center = center, radius = reach,
+            ),
+            reach,
+        )
+    }
+    // Particles leaving the dial: each one drifts out, slows and goes out, then starts again.
+    for (i in 0 until 46) {
+        val seed = i * 7.31f
+        val speed = 0.05f + 0.06f * rand(seed + 1f)
+        val life = (t * speed + rand(seed + 2f)) % 1f
+        val angle = rand(seed) * 360f + t * (if (i % 2 == 0) 2.5f else -2f)
+        val dist = r * (0.88f + (AURA_REACH - 0.88f) * life)
+        val fade = (1f - life) * (1f - life) * minOf(1f, life * 8f)
+        val c = if (i % 3 == 0) accent2 else accent
+        drawCircle(c.copy(alpha = 0.75f * fade * strength), (0.7f + 1.1f * rand(seed + 3f)).dp.toPx() * (1f - 0.5f * life), at(angle, dist))
+    }
 }
 
 private class Time(val hour: Float, val min: Float, val sec: Float, val t: Float)

@@ -24,6 +24,7 @@ import app.wuos.home.Prefs
 import app.wuos.home.dockCamera
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
+import app.wuos.look.LookProvider
 import app.wuos.phone.PhoneStore
 import app.wuos.security.SecurityStore
 import app.wuos.system.Device
@@ -270,9 +271,15 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     fun updatePrefs(next: Prefs) {
         if (next == prefs) return
+        val before = prefs
         prefs = next
         applyLook(next)
-        viewModelScope.launch(saving) { prefsStore.save(next) }
+        val lookChanged = before.theme != next.theme || before.accent != next.accent || before.font != next.font || before.digits != next.digits || before.weight != next.weight
+        viewModelScope.launch(saving) {
+            prefsStore.save(next)
+            // Our other apps follow the look: told once it is saved (they read the file through LookProvider).
+            if (lookChanged) LookProvider.changed(getApplication())
+        }
     }
 
     /** Opens the app and counts it for "Souvent utilisées". False if it could not be opened. */

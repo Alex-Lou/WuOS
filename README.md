@@ -142,6 +142,11 @@ téléphone.
   chiffré par une clé du Keystore d'Android. En direct (STOMP sur
   WebSocket) seulement tant que l'écran ou le widget est visible ; sinon
   rafraîchi toutes les 10 s. Aucune notification en arrière-plan.
+- **Nos apps suivent WuOS** : leur bouton « Nouvelle version disponible »
+  passe par WuOS (une petite carte, puis Android demande « Mettre à
+  jour ? »), et elles prennent le thème, la couleur principale et les
+  polices de WuOS (réglable dans chaque app). Le contrat :
+  [docs/famille.md](docs/famille.md).
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).
