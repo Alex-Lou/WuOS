@@ -80,10 +80,30 @@ class MainActivity : ComponentActivity() {
     /** The boot screen shows once per start of the app, not each time it comes back. */
     private companion object {
         var booted = false
+
+        /** Moved into a home task already in this run of the app (once only: never a loop). */
+        var movedHome = false
+    }
+
+    /** Started by Android's Home (a home task), not from WuOS's icon or another app. */
+    private var startedAsHome = false
+
+    override fun onResume() {
+        super.onResume()
+        // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
+        // the Home button then only brings this app back, and Android doesn't treat it as
+        // going home (videos can't shrink into their little floating window). Start again as
+        // the home screen, once.
+        if (!startedAsHome && !movedHome && Device.isHome(this)) {
+            movedHome = true
+            finishAndRemoveTask()
+            Installed.start(applicationContext, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName))
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        startedAsHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
