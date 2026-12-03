@@ -217,4 +217,17 @@ class LayoutTest {
         // Already in the dock: it only moves.
         assertEquals(listOf("sms", "chat", "steam", "fold"), dropOnDock(layout, "steam", 2, 4).dock)
     }
+
+    @Test fun theCameraJoinsTheDockOnce() {
+        val full4 = Layout(dock = listOf("a", "b", "c", "d"), favorites = listOf("cam", "x"))
+        val (l1, size1) = dockCamera(full4, "cam", 4)
+        assertEquals(listOf("a", "b", "c", "d", "cam"), l1.dock)
+        assertEquals(listOf("x"), l1.favorites)
+        assertEquals(5, size1)
+        val roomy = Layout(dock = listOf("a", "b"))
+        assertEquals(listOf("a", "b", "cam") to 4, dockCamera(roomy, "cam", 4).let { it.first.dock to it.second })
+        val full5 = Layout(dock = listOf("a", "b", "c", "d", "e"))
+        assertEquals(full5 to 5, dockCamera(full5, "cam", 5))
+        assertEquals(l1 to 5, dockCamera(l1, "cam", 5))
+    }
 }

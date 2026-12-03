@@ -10,10 +10,20 @@ téléphone.
     Kit-nNote), Papier (clair, crème) et CybWu (turquoise sur nuit). Des
     halos doux, jamais de lignes ;
   - **police des chiffres** (l'heure, le réveil, les nombres) et **police
-    du texte** (tout le reste), chacune au choix : Ronde (par défaut), WuOS,
-    Douce, Bulle, Élégante, Manuscrite, Techno ; **épaisseur** (normal,
+    du texte** (tout le reste), chacune dans une liste déroulante où chaque
+    police s'écrit dans son propre style, rangée par famille : rondes et
+    douces (Nunito par défaut, Quicksand, Comfortaa, Fredoka, Baloo, Varela
+    Round), modernes et nettes (WuOS, Outfit, Sora, Lexend, Manrope),
+    élégantes (Playfair, Lora, Fraunces, DM Serif), manuscrites et fun
+    (Caveat, Dancing Script, Pacifico, Righteous, Bungee, Orbitron), avec un
+    aperçu de l'heure, des chiffres et d'une phrase ; **épaisseur** (normal,
     épais par défaut, très épais) et **taille du texte** (petit à très
     grand) ;
+  - **style de l'horloge** : Lumineux (dégradé et halo, par défaut), Néon
+    (chiffres en contour lumineux), Empilé (heures au-dessus des minutes),
+    Verre (carte translucide), Sobre (sans effet, plus calme pour la
+    batterie). Sauf Sobre : les chiffres roulent quand ils changent, les
+    deux-points respirent, un trait de lumière compte les secondes ;
   - **horloge à aiguilles** : chiffres du cadran (sans, 12 · 3 · 6 · 9, tous,
     romains), style (classique, halo, néon, pastel, épuré) et couleur des
     aiguilles ;
@@ -25,7 +35,7 @@ téléphone.
   - grandes icônes, dessins des apps aux couleurs du thème, 5 apps dans la
     barre du bas ;
   - **widgets** de l'accueil, chacun avec son interrupteur : mot du jour,
-    agenda (éteint par défaut), prochain réveil, raccourcis, souvent
+    agenda (éteint par défaut), prochain réveil, souvent
     utilisées, stockage (éteint par défaut). Bientôt : météo.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
@@ -36,14 +46,15 @@ téléphone.
   l'app, sans réseau), l'**agenda** si on l'allume (les 3 prochains
   rendez-vous de l'agenda du téléphone, anniversaires 🎂 et journées
   entières compris ; un appui ouvre le rendez-vous dans l'app agenda ;
-  lecture seule, rien ne quitte le téléphone), le stockage si on l'allume, des raccourcis vers nos apps
-  puis l'icône de l'appareil photo du téléphone (un double appui sur le fond de l'accueil
-  l'ouvre aussi, et il est en Favoris au premier démarrage),
+  lecture seule, rien ne quitte le téléphone), le stockage si on l'allume
+  (un double appui sur le fond de l'accueil ouvre l'appareil photo, qui
+  est aussi dans la barre du bas),
   les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »
   (les apps qu'on ouvre le plus depuis WuOS), la
   barre de recherche (un appui ouvre toutes les apps) et la barre du bas :
   Téléphone et Messages (ceux du téléphone, quelle que soit la marque),
-  MemoChat et MemoCat au premier démarrage, 4 ou 5 apps.
+  MemoChat et MemoCat au premier démarrage, puis l'appareil photo du
+  téléphone (ajouté une fois ; la barre passe à 5 si elle était pleine), 4 ou 5 apps.
 - **Nouvelle app** : une app installée depuis la dernière fois s'annonce sur
   l'accueil, avec son tiroir ; on la met en Favoris, sur la barre du bas, dans
   un autre tiroir, ou OK.
@@ -137,6 +148,8 @@ clé (`.jks`) en double : sans elle, plus de mise à jour par-dessus.
 
 ## Licences
 
-Polices Inter, Space Grotesk, Nunito, Quicksand, Comfortaa, Playfair Display,
-Caveat et Orbitron : SIL Open Font License (`FONTS-LICENSE.txt`).
+Polices Inter, Space Grotesk, Nunito, Quicksand, Comfortaa, Fredoka, Baloo 2,
+Varela Round, Outfit, Sora, Lexend, Manrope, Playfair Display, Lora,
+Fraunces, DM Serif Display, Caveat, Dancing Script, Pacifico, Righteous,
+Bungee et Orbitron : SIL Open Font License (`FONTS-LICENSE.txt`).
 Logo loup : celui de cybwu.com. Icônes de nos apps : celles de leurs dépôts.

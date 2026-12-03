@@ -16,7 +16,8 @@ data class Prefs(
     val showWord: Boolean = true,
     /** The next events of the phone's agenda on the home (asks Android's permission when switched on). */
     val showAgenda: Boolean = false,
-    val showShortcuts: Boolean = true,
+    /** The camera was put in the dock once (taken out afterwards, it stays out). */
+    val cameraDocked: Boolean = false,
     val showFrequent: Boolean = true,
     /** Hands instead of digits (the ⇄ button on the home). */
     val analogClock: Boolean = false,
@@ -36,6 +37,8 @@ data class Prefs(
     val dialNumbers: DialNumbers = DialNumbers.NONE,
     val dialStyle: DialStyle = DialStyle.CLASSIC,
     val dialColor: Long? = null,
+    /** The clock in digits: its look (all but Sobre roll their digits, breathe and count the seconds). */
+    val clockStyle: ClockStyle = ClockStyle.GLOW,
     /** WuOS Clavier's letters: French AZERTY or Spanish QWERTY (with Ñ). Set in Réglages, never in the keyboard. */
     val keyboard: KeyboardLayout = KeyboardLayout.AZERTY,
     val textSize: TextSize = TextSize.NORMAL,
@@ -53,12 +56,18 @@ data class Prefs(
     /** Braise (warm rose and amber), Nébuleuse (Kit-nNote's night), Papier (light), CybWu (turquoise night). */
     enum class Theme { BRAISE, NEBULA, PAPER, CYBWU }
 
-    enum class FontChoice { WUOS, ROUND, SOFT, COMFY, ELEGANT, HANDWRITTEN, TECHNO }
+    enum class FontChoice {
+        WUOS, ROUND, SOFT, COMFY, ELEGANT, HANDWRITTEN, TECHNO,
+        FREDOKA, BALOO, VARELA, OUTFIT, SORA, LEXEND, MANROPE, LORA, FRAUNCES, DM_SERIF, DANCING, PACIFICO, RIGHTEOUS, BUNGEE,
+    }
 
     /** Added to every weight of the chosen fonts (variable fonts; Inter moves up one file). */
     enum class Weight(val boost: Int) { NORMAL(0), BOLD(150), EXTRA(300) }
 
     enum class KeyboardLayout { AZERTY, QWERTY_ES }
+
+    /** Lumineux (gradient and halo), Néon (glowing outline), Empilé (hours over minutes), Verre (glass card), Sobre. */
+    enum class ClockStyle { GLOW, NEON, STACKED, GLASS, PLAIN }
 
     /** None (marks), 12 · 3 · 6 · 9, all twelve, or XII · III · VI · IX. */
     enum class DialNumbers { NONE, FOUR, ALL, ROMAN }

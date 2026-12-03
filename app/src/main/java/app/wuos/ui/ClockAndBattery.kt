@@ -91,9 +91,11 @@ fun Clock(model: WuModel, modifier: Modifier) {
             if (prefs.analogClock) {
                 AnalogDial(now, prefs, Modifier.padding(4.dp).size(132.dp))
             } else {
+                val second = rememberSecond()
+                val (h, m) = timeOf(now, h24).split(":")
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(timeOf(now, h24), color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 60.sp, letterSpacing = (-2).sp, lineHeight = 62.sp)
-                    if (!h24) Text(amPm(now), color = Wu.text2, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
+                    DigitalClock(prefs.clockStyle, h, m, second, animate = true)
+                    if (!h24) Text(amPm(now), color = Wu.text2, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp, bottom = 14.dp))
                 }
             }
         }
@@ -194,6 +196,19 @@ internal fun Dial(hours: Float, minutes: Int, numbers: Prefs.DialNumbers, style:
         drawCircle(accent, 4.5.dp.toPx(), c)
         drawCircle(Wu.bg, 1.8.dp.toPx(), c)
     }
+}
+
+/** The second of the minute, ticking each second (for the colon and the seconds' arc). */
+@Composable
+fun rememberSecond(): Int {
+    val second by produceState(Calendar.getInstance().get(Calendar.SECOND)) {
+        while (true) {
+            val ms = System.currentTimeMillis()
+            value = ((ms / 1000) % 60).toInt()
+            delay(1000 - ms % 1000 + 5)
+        }
+    }
+    return second
 }
 
 /** A small round ⇄ button (two arrows, drawn: no font needed). */

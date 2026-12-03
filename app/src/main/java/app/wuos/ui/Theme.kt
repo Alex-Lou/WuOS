@@ -162,7 +162,24 @@ object Fonts {
         Prefs.FontChoice.ELEGANT -> variable(R.font.playfairdisplay, boost, 900)
         Prefs.FontChoice.HANDWRITTEN -> variable(R.font.caveat, boost, 700)
         Prefs.FontChoice.TECHNO -> variable(R.font.orbitron, boost, 900)
+        Prefs.FontChoice.FREDOKA -> variable(R.font.fredoka, boost, 700)
+        Prefs.FontChoice.BALOO -> variable(R.font.baloo, boost, 800)
+        Prefs.FontChoice.VARELA -> single(R.font.varelaround)
+        Prefs.FontChoice.OUTFIT -> variable(R.font.outfit, boost, 900)
+        Prefs.FontChoice.SORA -> variable(R.font.sora, boost, 800)
+        Prefs.FontChoice.LEXEND -> variable(R.font.lexend, boost, 900)
+        Prefs.FontChoice.MANROPE -> variable(R.font.manrope, boost, 800)
+        Prefs.FontChoice.LORA -> variable(R.font.lora, boost, 700)
+        Prefs.FontChoice.FRAUNCES -> variable(R.font.fraunces, boost, 900)
+        Prefs.FontChoice.DM_SERIF -> single(R.font.dmserifdisplay)
+        Prefs.FontChoice.DANCING -> variable(R.font.dancingscript, boost, 700)
+        Prefs.FontChoice.PACIFICO -> single(R.font.pacifico)
+        Prefs.FontChoice.RIGHTEOUS -> single(R.font.righteous)
+        Prefs.FontChoice.BUNGEE -> single(R.font.bungee)
     }
+
+    /** A font with one weight only (its bold is drawn by Android). */
+    private fun single(res: Int) = FontFamily(Font(res, FontWeight.Normal))
 }
 
 /** The theme, its main colour, its fonts and their thickness, as chosen: everything redraws. */

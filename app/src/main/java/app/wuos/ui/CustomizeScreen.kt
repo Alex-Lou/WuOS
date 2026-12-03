@@ -32,6 +32,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,10 +84,11 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
 
             Title("Police des chiffres")
-            FontPicker(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
+            FontDropdown(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
 
             Title("Police du texte")
-            FontPicker(prefs.font, "Bonjour", forText = true) { set(prefs.copy(font = it)) }
+            FontDropdown(prefs.font, "Bonjour", forText = true) { set(prefs.copy(font = it)) }
+            FontSample()
 
             Title("Épaisseur")
             WeightPicker(prefs.weight) { set(prefs.copy(weight = it)) }
@@ -97,6 +102,11 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             Section("Horloge") {
                 Toggle("Horloge à aiguilles", prefs.analogClock) { set(prefs.copy(analogClock = it)) }
             }
+            Title("Style de l'horloge")
+            DialPicker(clockStyleNames.map { it.first }, { it == prefs.clockStyle && !prefs.analogClock }, { st -> clockStyleNames.first { it.first == st }.second }, { set(prefs.copy(clockStyle = it, analogClock = false)) }) { st ->
+                Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { DigitalClock(st, "14", "57", 36, animate = false, scale = 0.36f) }
+            }
+            if (prefs.clockStyle != Prefs.ClockStyle.PLAIN) Hint("Les chiffres roulent, les deux-points respirent, un trait de lumière compte les secondes. « Sobre » : plus calme pour la batterie.")
             Title("Chiffres du cadran")
             DialPicker(dialNumberNames.map { it.first }, { it == prefs.dialNumbers }, { n -> dialNumberNames.first { it.first == n }.second }, { set(prefs.copy(dialNumbers = it, analogClock = true)) }) { n ->
                 Dial(10.17f, 10, n, prefs.dialStyle, prefs.dialColor, Modifier.size(64.dp))
@@ -139,7 +149,6 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
             AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
             Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
-            Widget("✨", "Raccourcis", "Nouvelle note, réveils, fichiers et appareil photo", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
             Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
             Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
             Hint("Bientôt : la météo.")
@@ -168,7 +177,7 @@ private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
         if (prefs.analogClock) {
             Dial(2.95f, 57, prefs.dialNumbers, prefs.dialStyle, prefs.dialColor, Modifier.size(84.dp))
         } else {
-            Text("14:57", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 40.sp)
+            DigitalClock(prefs.clockStyle, "14", "57", 36, animate = false, scale = 0.62f)
         }
         Text("Mercredi 3 décembre", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 14.sp)
         Text("Un petit mot doux pour toi.", color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
@@ -254,30 +263,86 @@ private fun Choice(on: Boolean, modifier: Modifier = Modifier, onClick: () -> Un
     ) { content() }
 }
 
-private val fontNames = listOf(
-    Prefs.FontChoice.WUOS to "WuOS",
-    Prefs.FontChoice.ROUND to "Ronde",
-    Prefs.FontChoice.SOFT to "Douce",
-    Prefs.FontChoice.COMFY to "Bulle",
-    Prefs.FontChoice.ELEGANT to "Élégante",
-    Prefs.FontChoice.HANDWRITTEN to "Manuscrite",
-    Prefs.FontChoice.TECHNO to "Techno",
+/** Every font, by family, with its name (the list of the drop-down). */
+private val fontFamilies = listOf(
+    "Rondes et douces" to listOf(
+        Prefs.FontChoice.ROUND to "Nunito", Prefs.FontChoice.SOFT to "Quicksand", Prefs.FontChoice.COMFY to "Comfortaa",
+        Prefs.FontChoice.FREDOKA to "Fredoka", Prefs.FontChoice.BALOO to "Baloo", Prefs.FontChoice.VARELA to "Varela Round",
+    ),
+    "Modernes et nettes" to listOf(
+        Prefs.FontChoice.WUOS to "WuOS", Prefs.FontChoice.OUTFIT to "Outfit", Prefs.FontChoice.SORA to "Sora",
+        Prefs.FontChoice.LEXEND to "Lexend", Prefs.FontChoice.MANROPE to "Manrope",
+    ),
+    "Élégantes" to listOf(
+        Prefs.FontChoice.ELEGANT to "Playfair", Prefs.FontChoice.LORA to "Lora", Prefs.FontChoice.FRAUNCES to "Fraunces",
+        Prefs.FontChoice.DM_SERIF to "DM Serif",
+    ),
+    "Manuscrites et fun" to listOf(
+        Prefs.FontChoice.HANDWRITTEN to "Caveat", Prefs.FontChoice.DANCING to "Dancing Script", Prefs.FontChoice.PACIFICO to "Pacifico",
+        Prefs.FontChoice.RIGHTEOUS to "Righteous", Prefs.FontChoice.BUNGEE to "Bungee", Prefs.FontChoice.TECHNO to "Orbitron",
+    ),
 )
 
-/** Each font shows itself: [sample] (the time, or a word), written in it at the chosen thickness. */
-@OptIn(ExperimentalLayoutApi::class)
+private fun nameOf(choice: Prefs.FontChoice) = fontFamilies.flatMap { it.second }.first { it.first == choice }.second
+
+/**
+ * A drop-down of fonts: closed, the chosen one written in itself; open,
+ * every font by family, each written in itself with [sample]. Touching one
+ * chooses it (the sample below and the preview at the top show it) and closes.
+ */
 @Composable
-private fun FontPicker(selected: Prefs.FontChoice, sample: String, forText: Boolean, onSelect: (Prefs.FontChoice) -> Unit) {
+private fun FontDropdown(selected: Prefs.FontChoice, sample: String, forText: Boolean, onSelect: (Prefs.FontChoice) -> Unit) {
     val boost = LocalLook.current.weight.boost
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        fontNames.forEach { (choice, name) ->
-            val family = remember(choice, boost, forText) { Fonts.of(choice, boost, forText) }
-            Choice(choice == selected, Modifier.width(104.dp), onClick = { onSelect(choice) }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(sample, color = Wu.text, fontFamily = family, fontWeight = if (forText) FontWeight.Normal else FontWeight.Bold, fontSize = if (forText) 20.sp else 24.sp, maxLines = 1)
-                    Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Wu.surface)
+            .border(if (open) 2.dp else 1.dp, if (open) Wu.teal else Wu.line, shape),
+    ) {
+        val family = remember(selected, boost, forText) { Fonts.of(selected, boost, forText) }
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Fermer la liste" else "Ouvrir la liste des polices") { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(nameOf(selected), color = Wu.text, fontFamily = family, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text(sample, color = Wu.text2, fontFamily = family, fontSize = 16.sp, modifier = Modifier.padding(end = 10.dp))
+            Text(if (open) "▴" else "▾", color = Wu.teal, fontSize = 18.sp)
+        }
+        if (open) fontFamilies.forEach { (group, fonts) ->
+            Text(group, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 2.dp))
+            fonts.forEach { (choice, name) ->
+                val f = remember(choice, boost, forText) { Fonts.of(choice, boost, forText) }
+                val on = choice == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (on) Wu.elev2 else Color.Transparent)
+                        .selectable(selected = on, role = Role.RadioButton) { onSelect(choice); open = false }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(name, color = Wu.text, fontFamily = f, fontSize = 19.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text(sample, color = Wu.text2, fontFamily = f, fontSize = 16.sp, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+                    if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Wu.teal, modifier = Modifier.padding(start = 8.dp).size(18.dp))
                 }
             }
+        }
+        if (open) Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** What the chosen fonts give: the time and the digits in one, a sentence in the other, at the chosen thickness and size. */
+@Composable
+private fun FontSample() {
+    WuCard(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Column {
+            Text("14:57", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 44.sp)
+            Text("0 1 2 3 4 5 6 7 8 9", color = Wu.text2, fontFamily = Fonts.digits, fontWeight = FontWeight.Medium, fontSize = 18.sp)
+            Text("Bonjour toi, belle journée ! Ça va très bien.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Mot du jour · Agenda · Favoris", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -310,6 +375,14 @@ private val dialNumberNames = listOf(
     Prefs.DialNumbers.FOUR to "12 · 3 · 6 · 9",
     Prefs.DialNumbers.ALL to "Tous",
     Prefs.DialNumbers.ROMAN to "Romains",
+)
+
+private val clockStyleNames = listOf(
+    Prefs.ClockStyle.GLOW to "Lumineux",
+    Prefs.ClockStyle.NEON to "Néon",
+    Prefs.ClockStyle.STACKED to "Empilé",
+    Prefs.ClockStyle.GLASS to "Verre",
+    Prefs.ClockStyle.PLAIN to "Sobre",
 )
 
 private val dialStyleNames = listOf(

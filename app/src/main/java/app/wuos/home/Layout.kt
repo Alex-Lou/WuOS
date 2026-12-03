@@ -147,6 +147,18 @@ fun placeNew(
     )
 }
 
+/**
+ * The camera joins the dock, once (the shortcuts' bar is gone): at the
+ * end if there is room, else the dock grows to 5; a dock of 5 already full
+ * stays as it is. It leaves the favourites. Gives the layout and the dock's size.
+ */
+fun dockCamera(layout: Layout, camera: String, dockSize: Int): Pair<Layout, Int> {
+    if (camera in layout.dock) return layout to dockSize
+    val size = if (layout.dock.size < dockSize) dockSize else Prefs.DOCK_SIZES.max()
+    if (layout.dock.size >= size) return layout to dockSize
+    return layout.copy(dock = layout.dock + camera, favorites = layout.favorites - camera) to size
+}
+
 /** Starts the sorting afresh (drawers rebuilt from the suggestions); dock, hidden apps and uses are kept. */
 fun resort(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int): Layout =
     placeNew(layout.copy(drawers = emptyList(), seen = emptySet()), installed, ours, dockSize).copy(dock = layout.dock)

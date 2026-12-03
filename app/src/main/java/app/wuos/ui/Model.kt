@@ -21,6 +21,7 @@ import app.wuos.home.AppInfo
 import app.wuos.home.JsonStore
 import app.wuos.home.Layout
 import app.wuos.home.Prefs
+import app.wuos.home.dockCamera
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
 import app.wuos.system.Device
@@ -137,6 +138,13 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             }
             apps = installed
             update(placeNew(layout, installed, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
+            // Once: the camera in the dock (it was a shortcut on the home).
+            val camera = Device.camera(getApplication())
+            if (!prefs.cameraDocked && camera != null && apps.any { it.pkg == camera }) {
+                val (next, size) = dockCamera(layout, camera, prefs.dockSize)
+                update(next)
+                updatePrefs(prefs.copy(cameraDocked = true, dockSize = size))
+            }
             ready = true
             findUpdates()
         }

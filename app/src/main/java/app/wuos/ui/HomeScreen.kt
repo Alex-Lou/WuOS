@@ -444,43 +444,6 @@ private fun Widgets(model: WuModel, resumed: Int) {
             }
         }
     }
-
-    // Shortcuts to our apps (those installed), then the camera's own icon.
-    val camera = remember(model.apps) { Device.camera(context) }
-    val shortcuts = listOfNotNull<Triple<String, String, () -> Unit>>(
-        Triple("+  Note", "Kit-nNote") { model.open(context, Family.NOTES); Unit }.takeIf { model.isInstalled(Family.NOTES) },
-        Triple("Réveils", "MemoClock") { model.open(context, Family.CLOCK); Unit }.takeIf { model.isInstalled(Family.CLOCK) },
-        Triple("Fichiers", "Fold-Up") { model.open(context, Family.FILES); Unit }.takeIf { model.isInstalled(Family.FILES) },
-    )
-    if (prefs.showShortcuts && (shortcuts.isNotEmpty() || camera != null)) {
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            shortcuts.forEach { (label, name, open) ->
-                Text(
-                    label,
-                    color = Wu.text,
-                    fontFamily = Fonts.body,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Wu.elev2)
-                        .border(1.dp, Wu.line, RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button, onClick = open)
-                        .padding(vertical = 11.dp),
-                    textAlign = TextAlign.Center,
-                )
-            }
-            if (camera != null) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "Ouvrir l'appareil photo", role = Role.Button) { openCamera(context) }
-                        .padding(2.dp),
-                ) { AppIcon(camera, 38.dp) }
-            }
-        }
-    }
 }
 
 /** The phone's camera, ready to take a photo; its app if that fails. */
