@@ -1,10 +1,6 @@
 package app.wuos.ui
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import android.provider.AlarmClock
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
@@ -18,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.home.Prefs
@@ -169,86 +163,6 @@ private fun SwapButton(label: String, onClick: () -> Unit) {
             drawLine(Wu.teal, Offset(w * 0.9f, h * 0.32f), Offset(w * 0.9f - head, h * 0.32f - head), s, StrokeCap.Round)
             drawLine(Wu.teal, Offset(w * 0.1f, h * 0.68f), Offset(w * 0.9f, h * 0.68f), s, StrokeCap.Round)
             drawLine(Wu.teal, Offset(w * 0.1f, h * 0.68f), Offset(w * 0.1f + head, h * 0.68f + head), s, StrokeCap.Round)
-        }
-    }
-}
-
-// ------------------------------------------------------------- Battery --
-
-private data class BatteryState(val percent: Int, val charging: Boolean)
-
-/** Level and charging, from Android's battery broadcast (kept up to date while shown). */
-@Composable
-private fun rememberBattery(): BatteryState? {
-    val context = LocalContext.current
-    var state by remember { mutableStateOf<BatteryState?>(null) }
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) {
-                state = read(intent)
-            }
-        }
-        val sticky = ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        sticky?.let { state = read(it) }
-        onDispose { context.unregisterReceiver(receiver) }
-    }
-    return state
-}
-
-private fun read(intent: Intent): BatteryState? {
-    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    if (level < 0 || scale <= 0) return null
-    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-    return BatteryState(level * 100 / scale, charging)
-}
-
-/** "87 %" and a small battery: turquoise, red under 15 %, a bolt while charging. */
-@Composable
-fun Battery(modifier: Modifier = Modifier) {
-    val battery = rememberBattery() ?: return
-    val low = battery.percent < 15 && !battery.charging
-    val fill = if (low) Wu.danger else Wu.teal
-    Row(
-        modifier.semantics(mergeDescendants = true) {
-            contentDescription = "Batterie ${battery.percent} %" + if (battery.charging) ", en charge" else ""
-        },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("${battery.percent} %", color = if (low) Wu.danger else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-        Canvas(Modifier.padding(start = 6.dp).size(width = 24.dp, height = 12.dp)) {
-            val stroke = 1.3.dp.toPx()
-            val body = Size(size.width - 3.dp.toPx(), size.height)
-            drawRoundRect(Wu.text2, size = body, cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(stroke))
-            drawRoundRect(
-                Wu.text2,
-                topLeft = Offset(body.width + 0.5.dp.toPx(), size.height * 0.3f),
-                size = Size(2.dp.toPx(), size.height * 0.4f),
-                cornerRadius = CornerRadius(1.dp.toPx()),
-            )
-            val inset = 2.5.dp.toPx()
-            drawRoundRect(
-                fill,
-                topLeft = Offset(inset, inset),
-                size = Size((body.width - 2 * inset) * battery.percent / 100f, body.height - 2 * inset),
-                cornerRadius = CornerRadius(1.5.dp.toPx()),
-            )
-            if (battery.charging) {
-                val w = body.width
-                val h = size.height
-                val bolt = Path().apply {
-                    moveTo(w * 0.56f, h * 0.08f)
-                    lineTo(w * 0.36f, h * 0.56f)
-                    lineTo(w * 0.5f, h * 0.56f)
-                    lineTo(w * 0.44f, h * 0.92f)
-                    lineTo(w * 0.66f, h * 0.42f)
-                    lineTo(w * 0.52f, h * 0.42f)
-                    close()
-                }
-                drawPath(bolt, Wu.bg, style = Stroke(2.dp.toPx()))
-                drawPath(bolt, Wu.text)
-            }
         }
     }
 }

@@ -104,7 +104,6 @@ fun HomeScreen(
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
             Clock(model, Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
-                Battery(Modifier.padding(end = 6.dp, top = 4.dp, bottom = 6.dp))
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Réglages", role = Role.Button, onClick = onSettings),
                     contentAlignment = Alignment.Center,

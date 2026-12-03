@@ -10,7 +10,7 @@ téléphone.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
-  sur l'heure ouvre MemoClock), la batterie, le prochain réveil (celui de MemoClock ou de
+  sur l'heure ouvre MemoClock), le prochain réveil (celui de MemoClock ou de
   n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps
   et « Photo » (l'appareil photo du téléphone ; un double appui sur le fond
   de l'accueil l'ouvre aussi, et il est en Favoris au premier démarrage),
