@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     LifecycleResumeEffect(Unit) {
                         isHome = Device.isHome(context)
                         model.refresh()
+                        model.checkOurApps()
                         onPauseOrDispose { }
                     }
                     LaunchedEffect(homePresses) {
@@ -124,7 +125,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (splash || !model.ready) {
-                        Splash(Family.apps.count { model.isInstalled(it.pkg) }) {
+                        Splash(model.ours.count { model.isInstalled(it.pkg) }) {
                             booted = true
                             splash = false
                         }

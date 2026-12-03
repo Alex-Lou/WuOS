@@ -1,7 +1,5 @@
 package app.wuos.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
+import app.wuos.apps.Catalog
 import app.wuos.apps.FamilyApp
 import app.wuos.apps.Installed
 import app.wuos.update.UpdateCheck
@@ -112,8 +113,14 @@ fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon) {
 @Composable
 fun FamilyIcon(app: FamilyApp, size: Dp = LocalTileSizes.current.icon) {
     Box(Modifier.size(size).clip(iconShape).background(Wu.elev3), contentAlignment = Alignment.Center) {
+        val context = LocalContext.current
+        val downloaded = remember(app.pkg) {
+            Catalog.iconFile(context, app.pkg).takeIf { it.exists() }?.let { f -> runCatching { BitmapFactory.decodeFile(f.path)?.asImageBitmap() }.getOrNull() }
+        }
         if (app.icon != null) {
             Image(painterResource(app.icon), contentDescription = null, modifier = Modifier.size(size))
+        } else if (downloaded != null) {
+            Image(downloaded, contentDescription = null, modifier = Modifier.size(size))
         } else {
             Text(app.name.take(1), color = Wu.cyan, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         }
@@ -259,9 +266,9 @@ fun WordMark(size: Int) {
     }
 }
 
-/** "Nouvelle version disponible": downloads the new APK (same as in our other apps). */
+/** "Nouvelle version disponible": WuOS downloads its new APK and installs it over itself. */
 @Composable
-fun UpdatePill(modifier: Modifier = Modifier) {
+fun UpdatePill(model: WuModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var available by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { available = UpdateCheck.isUpdateAvailable() }
@@ -275,7 +282,7 @@ fun UpdatePill(modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(CircleShape)
             .background(Wu.teal)
-            .clickable(role = Role.Button) { Installed.start(context, Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCheck.APK_URL))) }
+            .clickable(role = Role.Button) { model.install(context, context.packageName, UpdateCheck.APK_URL) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }

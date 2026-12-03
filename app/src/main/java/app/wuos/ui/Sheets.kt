@@ -108,7 +108,7 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             AppIcon(pkg)
             Text(app.label, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
         }
-        if (pkg !in Family.packages) {
+        if (pkg !in model.ourPackages) {
             MonoLabel("Ranger dans", Modifier.padding(start = 8.dp, bottom = 4.dp))
             val current = drawerOf(layout, pkg)?.id
             layout.drawers.forEach { d ->
@@ -116,6 +116,18 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             }
             Action("Tout le reste", selected = current == null, color = Wu.text2) { model.update(moveApp(layout, pkg, null)); onDismiss() }
             Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().size(1.dp).background(Wu.elev3))
+        }
+        if (pkg in model.updates) {
+            val progress = model.installing[pkg]
+            Action(
+                when {
+                    progress == null -> "Mettre à jour"
+                    progress >= 100 -> "Installation…"
+                    else -> "Téléchargement… ${progress.coerceAtLeast(0)} %"
+                },
+                enabled = progress == null || progress >= 100,
+                color = Wu.teal,
+            ) { model.install(context, pkg); onDismiss() }
         }
         val inDock = pkg in layout.dock
         val dockSize = model.prefs.dockSize

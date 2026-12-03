@@ -114,7 +114,24 @@ fun HomeScreen(
                 }
             }
         }
-        UpdatePill(Modifier.padding(start = 20.dp, top = 8.dp))
+        UpdatePill(model, Modifier.padding(start = 20.dp, top = 8.dp))
+        val behind = model.updates.count { it !in model.installing }
+        if (behind > 0) {
+            val n = behind
+            Text(
+                "↓  " + if (n == 1) "1 mise à jour de nos apps" else "$n mises à jour de nos apps",
+                color = Wu.teal,
+                fontFamily = Fonts.body,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .padding(start = 20.dp, top = 8.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, Wu.teal.copy(alpha = 0.5f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenDrawers)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
         SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onOpenDrawers)
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
@@ -168,7 +185,7 @@ private fun FreshApp(model: WuModel, onAppMenu: (String) -> Unit) {
     val pkg = app.pkg
     val done = { model.update(dismissFresh(model.layout, pkg)) }
     val where = when {
-        pkg in Family.packages -> "rangée dans Nos apps"
+        pkg in model.ourPackages -> "rangée dans Nos apps"
         else -> drawerOf(layout, pkg)?.let { "rangée dans ${it.name}" } ?: "rangée dans Tout le reste"
     }
     val more = layout.fresh.count { p -> p != pkg && model.isInstalled(p) }

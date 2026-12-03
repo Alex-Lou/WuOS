@@ -1,0 +1,12 @@
+{
+  "apps": [
+    { "name": "MemoChat", "pkg": "com.memocat.messenger", "repo": "Usy2", "tag": "messenger-v" },
+    { "name": "MemoCat", "pkg": "com.memocat.mobile", "repo": "Usy2", "tag": "memocat-v" },
+    { "name": "Kit-nNote", "pkg": "app.kitnnote.notes", "repo": "Kit-nNote" },
+    { "name": "MemoClock", "pkg": "app.memoclock", "repo": "MemoClock" },
+    { "name": "Fold-Up", "pkg": "app.foldup", "repo": "Fold-Up" },
+    { "name": "Patotube", "pkg": "io.patotube.app", "repo": "Patotube" },
+    { "name": "RPSLS", "pkg": "com.alex.rpsls", "repo": "RPSLS", "tag": null },
+    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "Nyx", "tag": null }
+  ]
+}

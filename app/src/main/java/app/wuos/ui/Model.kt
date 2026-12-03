@@ -11,7 +11,11 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.widget.Toast
+import app.wuos.apps.Catalog
 import app.wuos.apps.Family
+import app.wuos.apps.Installer
+import app.wuos.apps.Release
 import app.wuos.apps.Installed
 import app.wuos.home.AppInfo
 import app.wuos.home.JsonStore
@@ -24,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * The single source of truth: the installed apps (from Android), the layout
@@ -44,6 +49,24 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         private set
     var prefs by mutableStateOf(Prefs())
         private set
+
+    /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
+    var ours by mutableStateOf(Family.apps)
+        private set
+
+    /** The newest APK of each of our apps, by package, when GitHub told us. */
+    var releases by mutableStateOf<Map<String, Release>>(emptyMap())
+        private set
+
+    /** Our installed apps with a newer APK out. */
+    var updates by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Being downloaded (0..99 %, -1 unknown) or installed (100), by package. */
+    var installing by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+
+    private var checkedAt = 0L
 
     /** False until the apps, layout and settings are read (the splash covers that moment). */
     var ready by mutableStateOf(false)
@@ -66,11 +89,16 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(app, packages, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        Installer.onDone = { pkg, _ ->
+            installing = installing - pkg
+            findUpdates()
+        }
         refresh()
     }
 
     override fun onCleared() {
         getApplication<Application>().unregisterReceiver(packages)
+        Installer.onDone = null
     }
 
     /** Reads the app list again and puts away the apps never seen before (all of them, the very first time). */
@@ -86,15 +114,81 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             apps = installed
-            update(placeNew(layout, installed, Family.packages, prefs.dockSize, firstDock()))
+            update(placeNew(layout, installed, ourPackages, prefs.dockSize, firstDock()))
             ready = true
+            findUpdates()
+        }
+    }
+
+    val ourPackages get() = ours.map { it.pkg }
+
+    /**
+     * Reads the online list of our apps and their newest APKs on GitHub (at
+     * most every 6 hours unless [force]): new apps of ours show up, and
+     * those installed with a newer APK are marked to update.
+     */
+    fun checkOurApps(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - checkedAt < 6 * 3_600_000L) return
+        checkedAt = now
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            Catalog.fetch(app)?.let { online ->
+                val merged = Catalog.merge(Family.apps, online)
+                merged.filter { it.iconUrl != null }.forEach { Catalog.downloadIcon(app, it) } // before showing them
+                ours = merged
+            }
+            val found = mutableMapOf<String, Release>()
+            for ((repo, list) in ours.filter { it.tag != null }.groupBy { it.repo }) {
+                val text = Catalog.releases(repo) ?: continue
+                list.forEach { a -> Catalog.latest(text, a.tag!!, a.asset)?.let { found[a.pkg] = it } }
+            }
+            releases = found
+            findUpdates()
+        }
+    }
+
+    private fun findUpdates() {
+        val pm = getApplication<Application>().packageManager
+        updates = releases.filter { (pkg, release) ->
+            runCatching { Catalog.isNewer(release, pm.getPackageInfo(pkg, 0).lastUpdateTime) }.getOrDefault(false)
+        }.keys
+    }
+
+    /**
+     * Downloads the newest APK of [pkg] (or [url]) and hands it to Android's
+     * installer. The first time, Android must allow WuOS to install apps:
+     * its page opens, and the user taps again once allowed.
+     */
+    fun install(context: Context, pkg: String, url: String? = releases[pkg]?.apkUrl) {
+        if (url == null) return
+        if ((installing[pkg] ?: 100) < 100) return // already downloading
+        if (!Installer.allowed(context)) {
+            Toast.makeText(context, "Autorise WuOS à installer nos apps, puis reviens et touche à nouveau", Toast.LENGTH_LONG).show()
+            Installed.start(context, Installer.allowIntent(context))
+            return
+        }
+        installing = installing + (pkg to 0)
+        viewModelScope.launch {
+            val file = File(context.cacheDir, "apk/$pkg.apk")
+            val ok = Installer.download(url, file) { p -> viewModelScope.launch { if (pkg in installing) installing = installing + (pkg to p.coerceAtMost(99)) } }
+            if (!ok) {
+                installing = installing - pkg
+                Toast.makeText(context, "Téléchargement impossible : vérifie la connexion et réessaie", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            installing = installing + (pkg to 100)
+            runCatching { Installer.install(context, pkg, file) }.onFailure {
+                installing = installing - pkg
+                Toast.makeText(context, "Installation impossible", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     /** The dock of a first start: the phone's call and SMS apps, MemoChat, MemoCat, then our other apps. */
     private fun firstDock(): List<String> {
         val app = getApplication<Application>()
-        return listOfNotNull(Device.defaultDialer(app), Device.defaultSms(app), Family.MESSENGER, Family.SOCIAL) + Family.packages
+        return listOfNotNull(Device.defaultDialer(app), Device.defaultSms(app), Family.MESSENGER, Family.SOCIAL) + ourPackages
     }
 
     fun update(next: Layout) {

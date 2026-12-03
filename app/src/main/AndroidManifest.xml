@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only to check whether a newer version is out. -->
+    <!-- To check for newer versions and download our apps. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Install and update our own apps from their GitHub releases. Android still
+         asks first (and asks once to allow WuOS to install apps). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
@@ -39,5 +43,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Android's answer after an install: asks to confirm, or says how it went. -->
+        <receiver
+            android:name=".apps.InstallResult"
+            android:exported="false" />
     </application>
 </manifest>

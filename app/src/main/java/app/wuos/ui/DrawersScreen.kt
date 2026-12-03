@@ -89,10 +89,10 @@ fun DrawersScreen(
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(OURS) }
     val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
-    val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, Family.packages) }
+    val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
 
     val rows = buildList {
-        add(Front(OURS, "Nos apps", Wu.teal, Family.apps.count { model.isInstalled(it.pkg) }, editable = false))
+        add(Front(OURS, "Nos apps", Wu.teal, model.ours.count { model.isInstalled(it.pkg) }, editable = false))
         shelves.forEach { add(Front(it.drawer.id, it.drawer.name, Wu.drawerColor(it.drawer.color), it.apps.size, editable = true)) }
         add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
     }
@@ -247,11 +247,15 @@ private sealed interface Ours {
     data class Soon(val name: String) : Ours
 }
 
-/** Our apps: installed ones open; the others show dimmed and open their download page. Then what is coming. */
+/**
+ * Our apps. Installed ones open (a dot: a newer version is out). The
+ * others show dimmed: a tap downloads and installs them, or opens their
+ * page when no APK is published. Then what is coming.
+ */
 @Composable
 private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
-    val tiles = Family.apps.map { Ours.App(it) } + Family.upcoming.map { Ours.Soon(it) }
+    val tiles = model.ours.map { Ours.App(it) } + Family.upcoming.map { Ours.Soon(it) }
     val hand = carryFrom(null)
     fun installed(t: Ours) = t is Ours.App && model.isInstalled(t.app.pkg)
     fun name(t: Ours) = when (t) {
@@ -259,15 +263,37 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
         is Ours.Soon -> t.name
     }
     Column {
-        MonoLabel("made by Lou", Modifier.offset(x = 4.dp).padding(bottom = 10.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            MonoLabel("made by Lou", Modifier.offset(x = 4.dp).weight(1f))
+            val behind = model.updates.filter { it !in model.installing }
+            if (behind.isNotEmpty()) {
+                Text(
+                    if (behind.size == 1) "Mettre à jour" else "Tout mettre à jour (${behind.size})",
+                    color = Wu.onTeal,
+                    fontFamily = Fonts.body,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Wu.teal)
+                        .clickable(role = Role.Button) { behind.forEach { model.install(context, it) } }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
         ReorderTiles(
             tiles, key = ::name, label = ::name,
             onOpen = { t ->
                 when {
                     t is Ours.Soon -> toast(context, "${t.name} : bientôt, on la construit !")
                     t is Ours.App && installed(t) -> model.open(context, t.app.pkg)
+                    t is Ours.App && t.app.pkg in model.installing -> {}
+                    t is Ours.App && t.app.pkg in model.releases -> {
+                        toast(context, "Téléchargement de ${t.app.name}…")
+                        model.install(context, t.app.pkg)
+                    }
                     t is Ours.App -> {
-                        toast(context, "${t.app.name} n'est pas installée : voici sa page de téléchargement")
+                        toast(context, "${t.app.name} n'est pas installée : voici sa page")
                         Installed.openUrl(context, Family.releasesUrl(t.app))
                     }
                 }
@@ -279,11 +305,35 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
         ) { t ->
             when {
                 t is Ours.Soon -> TileFace(t.name, dashed = true) { UpcomingIcon(upcomingIcon(t.name)) }
-                t is Ours.App && installed(t) -> TileFace(t.app.name) { AppIcon(t.app.pkg) }
-                t is Ours.App -> TileFace(t.app.name, dashed = true) { FamilyIcon(t.app) }
+                t is Ours.App -> {
+                    val pkg = t.app.pkg
+                    val progress = model.installing[pkg]
+                    val label = when {
+                        progress == null -> t.app.name
+                        progress >= 100 -> "Installe…"
+                        progress < 0 -> "…"
+                        else -> "$progress %"
+                    }
+                    if (installed(t)) {
+                        TileFace(label) {
+                            Box {
+                                AppIcon(pkg)
+                                if (pkg in model.updates) UpdateDot(Modifier.align(Alignment.TopEnd))
+                            }
+                        }
+                    } else {
+                        TileFace(label, dashed = progress == null) { FamilyIcon(t.app) }
+                    }
+                }
             }
         }
     }
+}
+
+/** A small dot of the accent: a newer version is out. */
+@Composable
+private fun UpdateDot(modifier: Modifier) {
+    Box(modifier.offset(x = 3.dp, y = (-3).dp).size(13.dp).clip(CircleShape).background(Wu.bg).padding(2.dp).clip(CircleShape).background(Wu.teal))
 }
 
 private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()

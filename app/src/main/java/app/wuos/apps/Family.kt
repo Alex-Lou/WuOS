@@ -8,7 +8,8 @@ import app.wuos.R
  * identifier; [icon] a copy of its icon, shown while it is not installed.
  * Its APKs are published on GitHub in [repo]: the newest release whose tag
  * starts with [tag] and that holds an asset matching [asset]. [tag] null:
- * no APK published yet (the tile then opens the repository).
+ * no APK published yet (the tile then opens the repository). [iconUrl]:
+ * for an app only the online list knows ([Catalog]), where its icon is.
  */
 data class FamilyApp(
     val name: String,
@@ -17,6 +18,7 @@ data class FamilyApp(
     val repo: String,
     val tag: String? = "v",
     val asset: String = """\.apk$""",
+    val iconUrl: String? = null,
 )
 
 object Family {

@@ -1,0 +1,69 @@
+package app.wuos.home
+
+import app.wuos.apps.Catalog
+import app.wuos.apps.CatalogEntry
+import app.wuos.apps.FamilyApp
+import app.wuos.apps.Release
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class CatalogTest {
+    private val builtIn = listOf(
+        FamilyApp("Kit-nNote", "app.kitnnote.notes", 1, "Kit-nNote"),
+        FamilyApp("Nyx", "io.nyx.browser", 2, "Nyx", tag = null),
+    )
+
+    @Test
+    fun theOnlineListUpdatesKnownAppsAndAddsNewOnes() {
+        val online = listOf(
+            CatalogEntry("MemoCalc", "app.memocalc", "MemoCalc", icon = "https://x/icon.png"),
+            CatalogEntry("Nyx", "io.nyx.browser", "Nyx", tag = "v"),
+        )
+        val merged = Catalog.merge(builtIn, online)
+        assertEquals(listOf("app.kitnnote.notes", "io.nyx.browser", "app.memocalc"), merged.map { it.pkg })
+        assertEquals("v", merged[1].tag) // now published
+        assertEquals(2, merged[1].icon) // keeps its built-in icon
+        assertNull(merged[2].icon)
+        assertEquals("https://x/icon.png", merged[2].iconUrl)
+        assertEquals(builtIn, Catalog.merge(builtIn, emptyList()))
+    }
+
+    @Test
+    fun theRepositoryCatalogParses() {
+        val apps = Catalog.parse(File("../catalog.json").readText())!!
+        assertTrue(apps.any { it.pkg == "com.memocat.messenger" && it.tag == "messenger-v" })
+        assertNull(apps.first { it.pkg == "com.alex.rpsls" }.tag)
+        assertNull(Catalog.parse("not json"))
+    }
+
+    @Test
+    fun latestTakesTheNewestPublishedApkOfTheTag() {
+        val json = """[
+          {"tag_name":"messenger-v4","draft":false,"published_at":"2026-11-02T10:00:00Z",
+           "assets":[{"name":"MemoChat-messenger-v4.apk","browser_download_url":"https://g/m4.apk"}]},
+          {"tag_name":"memocat-v9","draft":false,"published_at":"2026-11-20T10:00:00Z",
+           "assets":[{"name":"MemoCat-memocat-v9.apk","browser_download_url":"https://g/c9.apk"}]},
+          {"tag_name":"messenger-v5","draft":true,"published_at":"2026-11-25T10:00:00Z",
+           "assets":[{"name":"MemoChat-messenger-v5.apk","browser_download_url":"https://g/m5.apk"}]},
+          {"tag_name":"messenger-v3","draft":false,"published_at":"2026-10-01T10:00:00Z",
+           "assets":[{"name":"notes.txt","browser_download_url":"https://g/n.txt"}]}
+        ]"""
+        val r = Catalog.latest(json, "messenger-v", """\.apk$""")!!
+        assertEquals("messenger-v4", r.tag)
+        assertEquals("https://g/m4.apk", r.apkUrl)
+        assertNull(Catalog.latest(json, "nothing-", """\.apk$"""))
+        assertNull(Catalog.latest("{oops", "v", """\.apk$"""))
+    }
+
+    @Test
+    fun aReleaseIsNewerOnlyWhenPublishedWellAfterTheInstall() {
+        val release = Release("v1", "u", publishedAt = 10_000_000L)
+        assertTrue(Catalog.isNewer(release, installedAt = 0L))
+        assertFalse(Catalog.isNewer(release, installedAt = 9_000_000L)) // within the hour
+        assertFalse(Catalog.isNewer(release, installedAt = 11_000_000L))
+    }
+}

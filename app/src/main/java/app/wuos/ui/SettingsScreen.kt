@@ -208,7 +208,7 @@ private fun HomeAndTidying(model: WuModel, onBecomeHome: () -> Unit) {
                     "Le dock, les apps masquées et « Souvent utilisées » ne bougent pas.",
             )
             Line("Oui, tout ranger à nouveau", color = Wu.danger) {
-                model.update(resort(model.layout, model.apps, Family.packages, model.prefs.dockSize))
+                model.update(resort(model.layout, model.apps, model.ourPackages, model.prefs.dockSize))
                 confirm = null
             }
             Line("Annuler", color = Wu.text2) { confirm = null }

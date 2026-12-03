@@ -22,7 +22,9 @@ téléphone.
   un autre tiroir, ou OK.
 - **Toutes les apps, la commode** (la croix ✕ revient à l'accueil) : « Nos
   apps » (MemoChat, MemoCat, Kit-nNote, MemoClock, Fold-Up, Patotube, RPSLS,
-  Nyx ; celles pas encore installées ouvrent leur page de téléchargement),
+  Nyx ; un appui sur une app pas encore installée la télécharge et
+  l'installe ; un point rose : une nouvelle version est sortie, « Tout mettre
+  à jour » les installe),
   puis nos tiroirs, puis « Tout le reste ». Chaque nouvelle
   app est rangée toute seule dans le tiroir de son genre : Appels & messages,
   Mails (Gmail, Proton…), Argent (BBVA, Santander, Revolut, CaixaBank…),
@@ -42,6 +44,11 @@ téléphone.
   l'accueil (réveil, stockage, raccourcis, souvent utilisées, heure 24 h /
   12 h), dock de 4 ou 5 apps, grandes icônes, icônes « WuOS » (aux couleurs
   du thème), apps masquées.
+- **Nos apps, sans republier WuOS** : la liste vient de `catalog.json`
+  (dans ce dépôt) et chaque APK de la dernière release GitHub de l'app. Pour
+  ajouter une app : une ligne dans `catalog.json` (nom, package, dépôt, début
+  du tag, et `icon` : l'adresse d'une image PNG), poussée sur `main`. WuOS la
+  voit au plus tard 6 h après, sans nouvelle version de WuOS.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).
@@ -49,8 +56,9 @@ téléphone.
 ## Ce que WuOS ne fait pas
 
 Il ne lit les données d'aucune autre app : il voit seulement la liste des apps
-qui ont une icône. Sa seule connexion : vérifier s'il existe une nouvelle
-version. Le rangement et les réglages sont enregistrés dans son dossier privé
+qui ont une icône. Ses seules connexions : GitHub, pour la liste de nos apps,
+leurs nouvelles versions et leurs APK. Installer passe toujours par Android
+(qui demande une fois d'autoriser WuOS à installer des apps). Le rangement et les réglages sont enregistrés dans son dossier privé
 (`layout.json`, `prefs.json`).
 
 ## Stack

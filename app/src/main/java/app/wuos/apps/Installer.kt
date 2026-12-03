@@ -1,0 +1,121 @@
+package app.wuos.apps
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Installs or updates one of our apps from its APK on GitHub, through
+ * Android's own installer. Android asks to confirm a first install (and,
+ * once, to allow WuOS to install apps). An update of an app WuOS installed
+ * itself may go through without a question (Android 12+); otherwise
+ * Android asks too.
+ */
+object Installer {
+    /** Told when Android has finished: installed (true) or not. */
+    var onDone: ((pkg: String, ok: Boolean) -> Unit)? = null
+
+    fun allowed(context: Context) = context.packageManager.canRequestPackageInstalls()
+
+    /** Android's page "Installer des applis inconnues" for WuOS. */
+    fun allowIntent(context: Context) =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+
+    /** Downloads [url] to [file], telling the progress (0..100, -1 if unknown). False if it failed. */
+    suspend fun download(url: String, file: File, onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            val c = URL(url).openConnection() as HttpURLConnection // GitHub redirects (https to https: followed)
+            c.connectTimeout = 10_000; c.readTimeout = 20_000
+            try {
+                if (c.responseCode != 200) return@runCatching false
+                val total = c.contentLengthLong
+                var done = 0L
+                var shown = -2
+                c.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            val p = if (total > 0) (done * 100 / total).toInt() else -1
+                            if (p != shown) { shown = p; onProgress(p) }
+                        }
+                    }
+                }
+                true
+            } finally {
+                c.disconnect()
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Hands [apk] to Android's installer; the answer comes to [InstallResult]. */
+    suspend fun install(context: Context, pkg: String, apk: File) = withContext(Dispatchers.IO) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(pkg)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val result = Intent(context, InstallResult::class.java).putExtra(EXTRA_PKG, pkg)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            session.commit(PendingIntent.getBroadcast(context, pkg.hashCode(), result, flags).intentSender)
+        }
+        apk.delete() // the session holds its own copy
+    }
+
+    const val EXTRA_PKG = "app.wuos.PKG"
+}
+
+/** Android's answer about an install: ask the user if needed, then say how it went. */
+class InstallResult : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pkg = intent.getStringExtra(Installer.EXTRA_PKG) ?: return
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                Installed.start(context, ask)
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                Installer.onDone?.invoke(pkg, true)
+                Toast.makeText(context, "C'est installé !", Toast.LENGTH_SHORT).show()
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.onDone?.invoke(pkg, false)
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                Installer.onDone?.invoke(pkg, false)
+                Toast.makeText(
+                    context,
+                    "Pas installé : la version du téléphone n'est pas signée pareil. Désinstalle-la d'abord, puis réessaie.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            else -> {
+                Installer.onDone?.invoke(pkg, false)
+                val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                Toast.makeText(context, "Pas installé. $why".trim(), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}
