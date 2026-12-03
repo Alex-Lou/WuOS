@@ -3,7 +3,9 @@ package app.wuos.system
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -104,4 +106,23 @@ object Device {
 
     /** Android's home settings: where to go back to the phone's original home screen. */
     val homeSettings get() = Intent(Settings.ACTION_HOME_SETTINGS)
+
+    /** WuOS Clavier, as Android names it. */
+    private fun keyboardId(context: Context) = ComponentName(context, app.wuos.keyboard.WuKeyboard::class.java).flattenToShortString()
+
+    /** Is "WuOS Clavier" switched on in Android's keyboards (it can then be chosen)? */
+    fun keyboardOn(context: Context): Boolean =
+        context.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList.orEmpty().any { it.id == keyboardId(context) }
+
+    /** Is it the keyboard in use? */
+    fun keyboardInUse(context: Context): Boolean =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) == keyboardId(context)
+
+    /** Android's list of keyboards, to switch WuOS Clavier on. */
+    val keyboardSettings get() = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+
+    /** Android's small "choose a keyboard" window. */
+    fun chooseKeyboard(context: Context) {
+        context.getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+    }
 }

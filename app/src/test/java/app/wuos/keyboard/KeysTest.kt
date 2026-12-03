@@ -1,0 +1,82 @@
+package app.wuos.keyboard
+
+import app.wuos.keyboard.Keys.Kind
+import app.wuos.keyboard.Keys.Page
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KeysTest {
+    private val width = 1000f
+    private val rowHeight = 100f
+
+    @Test fun everyRowFillsTheWholeWidth() {
+        for (page in Page.entries) {
+            val placed = Keys.place(Keys.rows(page), width, rowHeight)
+            placed.groupBy { it.top }.values.forEach { row ->
+                assertEquals(0f, row.first().left, 0.01f)
+                assertEquals(width, row.last().right, 0.01f)
+                row.zipWithNext().forEach { (a, b) -> assertEquals(a.right, b.left, 0.01f) }
+            }
+        }
+    }
+
+    @Test fun theLettersAreAzerty() {
+        val rows = Keys.rows(Page.LETTERS)
+        assertEquals("azertyuiop", rows[0].joinToString("") { it.text })
+        assertEquals("qsdfghjklm", rows[1].joinToString("") { it.text })
+        assertEquals(Kind.SHIFT, rows[2].first().kind)
+        assertEquals(Kind.DELETE, rows[2].last().kind)
+    }
+
+    @Test fun aFingerBetweenTwoKeysAlwaysHitsOne() {
+        val placed = Keys.place(Keys.rows(Page.LETTERS), width, rowHeight)
+        for (x in 0 until 1000 step 7) for (y in 0 until 400 step 13) {
+            assertTrue("nothing at $x,$y", Keys.hit(placed, x.toFloat(), y.toFloat()) != null)
+        }
+    }
+
+    @Test fun theTouchIsReadALittleHigher() {
+        val placed = Keys.place(Keys.rows(Page.LETTERS), width, rowHeight)
+        // Just under the top of the second row: with the lift, the first row.
+        assertEquals("a", Keys.hit(placed, 40f, 105f, lift = 10f)!!.key.text)
+        assertEquals("q", Keys.hit(placed, 40f, 105f)!!.key.text)
+        // Never above the top row, never below the keyboard.
+        assertEquals("a", Keys.hit(placed, 40f, 2f, lift = 10f)!!.key.text)
+        assertEquals(Kind.NUMBERS, Keys.hit(placed, 10f, 999f)!!.key.kind)
+    }
+
+    @Test fun accentsFollowTheShift() {
+        assertEquals(listOf("e", "é", "è", "ê", "ë"), Keys.accentsOf("e", upper = false))
+        assertEquals(listOf("E", "É", "È", "Ê", "Ë"), Keys.accentsOf("E", upper = true))
+        assertTrue(Keys.accentsOf("z", upper = false).isEmpty())
+    }
+
+    @Test fun sentences() {
+        assertTrue(Keys.sentenceStarts(""))
+        assertTrue(Keys.sentenceStarts("Coucou. "))
+        assertTrue(Keys.sentenceStarts("Ça va ? "))
+        assertTrue(Keys.sentenceStarts("ligne\n"))
+        assertFalse(Keys.sentenceStarts("Coucou "))
+        assertFalse(Keys.sentenceStarts("Coucou."))
+        assertFalse(Keys.sentenceStarts("Coucou, "))
+    }
+
+    @Test fun twoSpacesMakeAFullStop() {
+        assertTrue(Keys.doubleSpaceMakesStop("Bonjour "))
+        assertFalse(Keys.doubleSpaceMakesStop("Bonjour. "))
+        assertFalse(Keys.doubleSpaceMakesStop("Bonjour"))
+        assertFalse(Keys.doubleSpaceMakesStop(" "))
+    }
+
+    @Test fun spanishIsQwertyWithN() {
+        val rows = Keys.rows(Page.LETTERS, app.wuos.home.Prefs.KeyboardLayout.QWERTY_ES)
+        assertEquals("qwertyuiop", rows[0].joinToString("") { it.text })
+        assertEquals("asdfghjklñ", rows[1].joinToString("") { it.text })
+        assertEquals("zxcvbnm", rows[2].filter { it.kind == Kind.CHAR }.joinToString("") { it.text })
+        assertEquals("espacio", rows[3].first { it.kind == Kind.SPACE }.label)
+        val placed = Keys.place(rows, width, rowHeight)
+        assertEquals(width, placed.filter { it.top == 200f }.last().right, 0.01f)
+    }
+}

@@ -63,6 +63,21 @@
             </intent-filter>
         </activity>
 
+        <!-- "WuOS Clavier": a keyboard for every app, used only once chosen in Android's
+             settings. It types what is touched, nothing else, and sends nothing anywhere. -->
+        <service
+            android:name=".keyboard.WuKeyboard"
+            android:exported="true"
+            android:label="WuOS Clavier"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/keyboard" />
+        </service>
+
         <!-- Android's answer after an install: asks to confirm, or says how it went. -->
         <receiver
             android:name=".apps.InstallResult"

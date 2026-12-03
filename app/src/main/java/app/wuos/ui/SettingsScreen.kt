@@ -1,5 +1,7 @@
 package app.wuos.ui
 
+import android.widget.Toast
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,6 +79,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
             CustomizeLink(onCustomize)
             WuosFirst(model, onBecomeHome)
+            KeyboardSettings(model)
 
             HiddenApps(model)
             Tidying(model)
@@ -145,6 +148,52 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
         }
         // Also: a double tap at the top right of the home shows a small cross that does the same.
         Line("Quitter WuOS (revenir à l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
+    }
+}
+
+/**
+ * WuOS Clavier's settings, here only (never in the keyboard): switch it
+ * on, choose it, and its letters (AZERTY in French or QWERTY in Spanish).
+ */
+@Composable
+private fun KeyboardSettings(model: WuModel) {
+    val context = LocalContext.current
+    val prefs = model.prefs
+    var on by remember { mutableStateOf(Device.keyboardOn(context)) }
+    var inUse by remember { mutableStateOf(Device.keyboardInUse(context)) }
+    LifecycleResumeEffect(Unit) {
+        on = Device.keyboardOn(context)
+        inUse = Device.keyboardInUse(context)
+        onPauseOrDispose { }
+    }
+    Section("Clavier") {
+        // First switched on in Android's list (Android warns about every keyboard), then chosen.
+        when {
+            !on -> Line("Activer le clavier WuOS", color = Wu.teal) {
+                Toast.makeText(context, "Active « WuOS Clavier », puis reviens ici", Toast.LENGTH_LONG).show()
+                Installed.start(context, Device.keyboardSettings)
+            }
+            !inUse -> Line("Choisir le clavier WuOS", color = Wu.teal) { Device.chooseKeyboard(context) }
+            else -> Note("Le clavier WuOS est le clavier du téléphone.")
+        }
+        Pick("Français (AZERTY)", prefs.keyboard == Prefs.KeyboardLayout.AZERTY) { model.updatePrefs(prefs.copy(keyboard = Prefs.KeyboardLayout.AZERTY)) }
+        Pick("Español (QWERTY)", prefs.keyboard == Prefs.KeyboardLayout.QWERTY_ES) { model.updatePrefs(prefs.copy(keyboard = Prefs.KeyboardLayout.QWERTY_ES)) }
+    }
+}
+
+/** One of a few choices: a check on the chosen one; the whole line chooses. */
+@Composable
+private fun Pick(text: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Wu.teal, modifier = Modifier.size(20.dp))
     }
 }
 

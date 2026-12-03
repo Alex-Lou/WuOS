@@ -1,0 +1,467 @@
+package app.wuos.keyboard
+
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wuos.keyboard.Keys.Kind
+import app.wuos.keyboard.Keys.Page
+import app.wuos.ui.Fonts
+import app.wuos.ui.Wu
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What the keyboard does to the text of the app in front (the service does it, through Android). */
+interface Typist {
+    fun type(text: String)
+    fun delete()
+    fun enter()
+    /** Moves the cursor [steps] characters (negative: to the left). */
+    fun moveCursor(steps: Int)
+    /** The few characters before the cursor. */
+    fun before(): CharSequence
+}
+
+/** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
+class KeyboardState {
+    enum class Shift { OFF, ONCE, LOCK }
+
+    var page by mutableStateOf(Page.LETTERS)
+    var shift by mutableStateOf(Shift.OFF)
+    var emojis by mutableStateOf(false)
+    /** Capitals at the start of sentences (not in an e-mail, a link, a password). */
+    var autoCap = true
+    var enterLabel by mutableStateOf("↵")
+    /** AZERTY or QWERTY (Spanish), as set in WuOS's Réglages. */
+    var layout by mutableStateOf(app.wuos.home.Prefs.KeyboardLayout.AZERTY)
+    var enterIsAction by mutableStateOf(false)
+
+    /** After each change of the text: a capital for a new sentence, unless the shift is locked. */
+    fun refreshCaps(typist: Typist) {
+        if (shift == Shift.LOCK) return
+        shift = if (autoCap && page == Page.LETTERS && Keys.sentenceStarts(typist.before())) Shift.ONCE else Shift.OFF
+    }
+}
+
+private val ROW = 54.dp
+private val GAP_X = 3.dp
+private val GAP_Y = 5.dp
+private val RADIUS = 9.dp
+
+/** A finger on the keyboard. */
+private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
+    var long = false
+    var cursor = false
+    var steps = 0
+    var done = false
+    var job: Job? = null
+}
+
+/** The accents held up above a key, and the one under the finger. */
+private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float) {
+    var selected by mutableStateOf(0)
+}
+
+/** A drop where a finger touched: it spreads and fades (the "wet bubble"). */
+private class Drop(val x: Float, val y: Float, val start: Long)
+
+@Composable
+fun KeyboardUi(typist: Typist, state: KeyboardState) {
+    val bg = lerp(Wu.bg, Wu.surface, 0.55f)
+    Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
+        if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
+    }
+}
+
+@Composable
+private fun KeysArea(typist: Typist, state: KeyboardState) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val measurer = rememberTextMeasurer(cacheSize = 96)
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val rows = Keys.rows(state.page, state.layout)
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
+
+    val touches = remember { mutableMapOf<PointerId, Touch>() }
+    val pressed = remember { mutableStateListOf<Keys.Placed>() }
+    val drops = remember { mutableStateListOf<Drop>() }
+    var popup by remember { mutableStateOf<Popup?>(null) }
+    var now by remember { mutableLongStateOf(0L) }
+    var lastShift by remember { mutableLongStateOf(0L) }
+    var lastSpace by remember { mutableLongStateOf(0L) }
+
+    // The drops' animation: a frame at a time while any is still spreading.
+    LaunchedEffect(Unit) {
+        snapshotFlow { drops.size }.collect {
+            while (drops.isNotEmpty()) withFrameMillis { t ->
+                now = t
+                drops.removeAll { t - it.start > DROP_MS }
+            }
+        }
+    }
+
+    fun tap() { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+    // Read when used (the touch handling outlives a recomposition).
+    fun isUpper() = state.shift != KeyboardState.Shift.OFF && state.page == Page.LETTERS
+    val upper = isUpper()
+
+    fun write(text: String) {
+        typist.type(if (isUpper()) text.uppercase() else text)
+        if (state.shift == KeyboardState.Shift.ONCE) state.shift = KeyboardState.Shift.OFF
+        state.refreshCaps(typist)
+    }
+
+    fun release(t: Touch) {
+        t.job?.cancel()
+        pressed.remove(t.placed)
+        if (t.done) return
+        t.done = true
+        val key = t.placed?.key ?: return
+        when (key.kind) {
+            Kind.CHAR -> {
+                val p = popup
+                if (t.long && p != null) {
+                    typist.type(p.choices[p.selected])
+                    if (state.shift == KeyboardState.Shift.ONCE) state.shift = KeyboardState.Shift.OFF
+                    state.refreshCaps(typist)
+                } else write(key.text)
+                popup = null
+            }
+            Kind.SPACE -> if (!t.cursor) {
+                val before = typist.before()
+                val quick = System.currentTimeMillis() - lastSpace < 700
+                if (quick && Keys.doubleSpaceMakesStop(before)) {
+                    typist.delete()
+                    typist.type(". ")
+                } else typist.type(" ")
+                lastSpace = System.currentTimeMillis()
+                // As on an iPhone: a space after numbers or symbols goes back to the letters.
+                if (state.page != Page.LETTERS) state.page = Page.LETTERS
+                state.refreshCaps(typist)
+            }
+            Kind.ENTER -> { typist.enter(); state.refreshCaps(typist) }
+            Kind.NUMBERS -> { state.page = Page.NUMBERS; state.refreshCaps(typist) }
+            Kind.SYMBOLS -> state.page = Page.SYMBOLS
+            Kind.LETTERS -> { state.page = Page.LETTERS; state.refreshCaps(typist) }
+            Kind.EMOJI -> state.emojis = true
+            Kind.SHIFT, Kind.DELETE -> {}
+        }
+    }
+
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(ROW * rows.size)
+            .onSizeChanged { size = it }
+            .pointerInput(placed) {
+                val lift = 5.dp.toPx()
+                val slide = 14.dp.toPx()
+                val step = 11.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        for (c in event.changes) {
+                            val pos = c.position
+                            when {
+                                c.changedToDownIgnoreConsumed() -> {
+                                    tap()
+                                    // Typing fast: the key still held is written now, before this one.
+                                    touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
+                                    val hit = Keys.hit(placed, pos.x, pos.y, lift)
+                                    val t = Touch(hit, pos.x, pos.y)
+                                    touches[c.id] = t
+                                    drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000)
+                                    if (hit != null) pressed += hit
+                                    when (hit?.key?.kind) {
+                                        Kind.DELETE -> {
+                                            typist.delete()
+                                            t.job = scope.launch {
+                                                delay(420)
+                                                var n = 0
+                                                while (true) {
+                                                    typist.delete()
+                                                    tap()
+                                                    delay(if (n++ < 12) 70 else 35)
+                                                }
+                                            }
+                                            t.done = true
+                                            state.refreshCaps(typist)
+                                        }
+                                        Kind.SHIFT -> {
+                                            val at = System.currentTimeMillis()
+                                            state.shift = when {
+                                                at - lastShift < 320 -> KeyboardState.Shift.LOCK
+                                                state.shift == KeyboardState.Shift.OFF -> KeyboardState.Shift.ONCE
+                                                else -> KeyboardState.Shift.OFF
+                                            }
+                                            lastShift = at
+                                            t.done = true
+                                        }
+                                        Kind.CHAR -> {
+                                            val choices = Keys.accentsOf(hit.key.text, isUpper())
+                                            if (choices.size > 1) t.job = scope.launch {
+                                                delay(320)
+                                                val k = t.placed ?: return@launch
+                                                t.long = true
+                                                tap()
+                                                val cell = maxOf(k.width, 38.dp.toPx())
+                                                val width = cell * choices.size
+                                                val left = (k.centerX - cell / 2).coerceIn(0f, maxOf(0f, size.width - width))
+                                                val h = k.height * 0.95f
+                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h)
+                                            }
+                                        }
+                                        else -> {}
+                                    }
+                                }
+                                c.changedToUpIgnoreConsumed() -> touches.remove(c.id)?.let { release(it) }
+                                c.positionChanged() -> touches[c.id]?.let { t ->
+                                    val kind = t.placed?.key?.kind
+                                    val p = popup
+                                    when {
+                                        t.long && p != null -> p.selected = ((pos.x - p.left) / p.cell).toInt().coerceIn(0, p.choices.lastIndex)
+                                        kind == Kind.SPACE -> {
+                                            val dx = pos.x - t.x
+                                            if (!t.cursor && Math.abs(dx) > slide) t.cursor = true
+                                            if (t.cursor) {
+                                                val steps = (dx / step).toInt()
+                                                if (steps != t.steps) {
+                                                    typist.moveCursor(steps - t.steps)
+                                                    t.steps = steps
+                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                }
+                                            }
+                                        }
+                                        kind == Kind.CHAR && !t.long -> {
+                                            // Sliding to the next key before lifting: that key is meant.
+                                            val hit = Keys.hit(placed, pos.x, pos.y, lift)
+                                            if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
+                                                pressed.remove(t.placed)
+                                                t.placed = hit
+                                                pressed += hit
+                                                t.job?.cancel()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            c.consume()
+                        }
+                    }
+                }
+            },
+    ) {
+        val gx = GAP_X.toPx()
+        val gy = GAP_Y.toPx()
+        val r = CornerRadius(RADIUS.toPx())
+        val keyFill = lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0f else 0.07f)
+        val specialFill = lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0.1f else 0.02f)
+        val shadow = Color.Black.copy(alpha = if (Wu.palette.light) 0.18f else 0.35f)
+        for (k in placed) {
+            val key = k.key
+            val isPressed = k in pressed
+            val action = key.kind == Kind.ENTER && state.enterIsAction
+            val shiftOn = key.kind == Kind.SHIFT && state.shift != KeyboardState.Shift.OFF
+            var fill = when {
+                action || (shiftOn && state.shift == KeyboardState.Shift.LOCK) -> Wu.teal
+                shiftOn -> Wu.text
+                key.kind == Kind.CHAR || key.kind == Kind.SPACE -> keyFill
+                else -> specialFill
+            }
+            if (isPressed) fill = lerp(fill, Wu.text, 0.16f)
+            val tl = Offset(k.left + gx, k.top + gy)
+            val sz = Size(k.width - 2 * gx, k.height - 2 * gy)
+            drawRoundRect(shadow, tl + Offset(0f, 1.3.dp.toPx()), sz, r)
+            drawRoundRect(fill, tl, sz, r)
+
+            val color = when {
+                action || (shiftOn && state.shift == KeyboardState.Shift.LOCK) -> Wu.onTeal
+                shiftOn -> Wu.bg
+                key.kind == Kind.SPACE -> Wu.text2
+                else -> Wu.text
+            }
+            val label = when {
+                key.kind == Kind.ENTER -> state.enterLabel
+                key.kind == Kind.CHAR && upper -> key.label.uppercase()
+                else -> key.label
+            }
+            val big = key.kind == Kind.CHAR && key.text.firstOrNull()?.isLetter() == true
+            val fontSize = when {
+                big -> 23.sp
+                key.kind == Kind.CHAR -> 21.sp
+                key.kind == Kind.SHIFT || key.kind == Kind.DELETE || key.kind == Kind.EMOJI -> 21.sp
+                else -> 15.sp
+            }
+            var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize))
+            // Too wide for its key (a W, "Envoyer"): a little smaller, just enough.
+            val room = sz.width - 6.dp.toPx()
+            if (text.size.width > room) {
+                text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize * (room / text.size.width)))
+            }
+            drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2))
+        }
+
+        for (d in drops) drawDrop(d, now)
+
+        // The key under each finger, big, above it (letters and signs only).
+        if (popup == null) for (k in pressed) if (k.key.kind == Kind.CHAR) {
+            val label = if (upper) k.key.text.uppercase() else k.key.text
+            val w = maxOf(k.width * 1.35f, 46.dp.toPx())
+            val h = k.height * 1.05f
+            val left = (k.centerX - w / 2).coerceIn(0f, size.width - w)
+            val top = maxOf(0f, k.top - h + gy)
+            bubble(left, top, w, h)
+            val text = measurer.measure(label, TextStyle(color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 30.sp))
+            drawText(text, topLeft = Offset(left + (w - text.size.width) / 2, top + (h - text.size.height) / 2))
+        }
+
+        popup?.let { p ->
+            bubble(p.left, p.top, p.cell * p.choices.size, p.height)
+            p.choices.forEachIndexed { i, ch ->
+                val x = p.left + i * p.cell
+                if (i == p.selected) drawRoundRect(Wu.teal, Offset(x + gx, p.top + gy), Size(p.cell - 2 * gx, p.height - 2 * gy), r)
+                val text = measurer.measure(ch, TextStyle(color = if (i == p.selected) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 22.sp))
+                drawText(text, topLeft = Offset(x + (p.cell - text.size.width) / 2, p.top + (p.height - text.size.height) / 2))
+            }
+        }
+    }
+}
+
+private const val DROP_MS = 460L
+
+/**
+ * A drop of water where the finger landed: a clear circle with a bright
+ * rim that spreads, a small shine at its top left, then nothing.
+ */
+private fun DrawScope.drawDrop(d: Drop, now: Long) {
+    val p = ((now - d.start).coerceAtLeast(0L) / DROP_MS.toFloat()).coerceIn(0f, 1f)
+    val ease = 1f - (1f - p) * (1f - p) * (1f - p)
+    val radius = 8.dp.toPx() + 26.dp.toPx() * ease
+    val fade = 1f - p
+    val c = Offset(d.x, d.y)
+    drawCircle(
+        Brush.radialGradient(
+            0f to Wu.teal.copy(alpha = 0.06f * fade),
+            0.72f to Wu.teal.copy(alpha = 0.16f * fade),
+            0.93f to Wu.teal.copy(alpha = 0.5f * fade),
+            1f to Color.Transparent,
+            center = c, radius = radius,
+        ),
+        radius, c,
+    )
+    val shine = Offset(d.x - radius * 0.38f, d.y - radius * 0.38f)
+    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f * fade), Color.Transparent), shine, radius * 0.3f), radius * 0.3f, shine)
+}
+
+/** The rounded bubble the big letter or the accents stand in, with a soft shadow. */
+private fun DrawScope.bubble(left: Float, top: Float, w: Float, h: Float) {
+    val r = CornerRadius(12.dp.toPx())
+    drawRoundRect(Color.Black.copy(alpha = 0.3f), Offset(left, top + 2.dp.toPx()), Size(w, h), r)
+    drawRoundRect(lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0f else 0.12f), Offset(left, top), Size(w, h), r)
+}
+
+/** The emojis: the recent ones first, then by family; ABC and delete below. */
+@Composable
+private fun EmojiPanel(typist: Typist, state: KeyboardState) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var recent by remember { mutableStateOf(Emojis.recent(context)) }
+    Column {
+        LazyVerticalGrid(GridCells.Fixed(8), Modifier.fillMaxWidth().height(ROW * 3)) {
+            fun header(name: String) = item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp))
+            }
+            val families = (if (recent.isNotEmpty()) listOf("Récents" to recent) else emptyList()) + Emojis.families
+            families.forEach { (name, list) ->
+                header(name)
+                items(list) { e ->
+                    Box(
+                        Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            typist.type(e)
+                            Emojis.used(context, e)
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(e, fontSize = 26.sp) }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(ROW).padding(vertical = GAP_Y), horizontalArrangement = Arrangement.spacedBy(GAP_X * 2)) {
+            SmallKey("ABC", Modifier.weight(1f)) {
+                recent = Emojis.recent(context)
+                state.emojis = false
+                state.refreshCaps(typist)
+            }
+            SmallKey(Keys.spaceLabel(state.layout), Modifier.weight(3f)) { typist.type(" ") }
+            SmallKey("⌫", Modifier.weight(1f)) { typist.delete() }
+        }
+    }
+}
+
+@Composable
+private fun SmallKey(label: String, modifier: Modifier, onClick: () -> Unit) {
+    val view = LocalView.current
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(ROW - GAP_Y * 2)
+            .clip(RoundedCornerShape(RADIUS))
+            .background(lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0.1f else 0.04f))
+            .clickable { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 16.sp) }
+}

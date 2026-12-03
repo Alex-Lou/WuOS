@@ -34,6 +34,8 @@ data class Prefs(
     val dialNumbers: DialNumbers = DialNumbers.NONE,
     val dialStyle: DialStyle = DialStyle.CLASSIC,
     val dialColor: Long? = null,
+    /** WuOS Clavier's letters: French AZERTY or Spanish QWERTY (with Ñ). Set in Réglages, never in the keyboard. */
+    val keyboard: KeyboardLayout = KeyboardLayout.AZERTY,
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,
@@ -53,6 +55,8 @@ data class Prefs(
 
     /** Added to every weight of the chosen fonts (variable fonts; Inter moves up one file). */
     enum class Weight(val boost: Int) { NORMAL(0), BOLD(150), EXTRA(300) }
+
+    enum class KeyboardLayout { AZERTY, QWERTY_ES }
 
     /** None (marks), 12 · 3 · 6 · 9, all twelve, or XII · III · VI · IX. */
     enum class DialNumbers { NONE, FOUR, ALL, ROMAN }

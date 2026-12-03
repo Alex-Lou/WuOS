@@ -63,7 +63,7 @@ téléphone.
   renommer, le recolorer, le déplacer ou le supprimer.
 - **Recherche** : par nom d'app, accents ignorés, ou sur le web (DuckDuckGo,
   dans Nyx s'il est installé).
-- **Réglages** (le loup en haut à droite), courts : Personnaliser ; WuOS
+- **Réglages** (le loup en haut à droite), courts : Personnaliser ; clavier ; WuOS
   (écran d'accueil, retour en sortant de veille, liens dans Nyx, quitter
   WuOS) ; apps masquées ; rangement.
   L'heure suit le téléphone (24 h ou 12 h).
@@ -78,6 +78,15 @@ téléphone.
   autoriser WuOS à s'afficher par-dessus les autres apps. Et un raccourci
   pour faire de Nyx le navigateur par défaut. Tant que WuOS n'est pas
   l'écran d'accueil, une carte le propose sur l'accueil.
+- **WuOS Clavier** (Réglages → Clavier : l'activer, le choisir, et ses
+  lettres : français AZERTY ou espagnol QWERTY avec Ñ ; aucun réglage dans
+  le clavier lui-même) : un clavier pour toutes les apps, aux couleurs et
+  dans la police de WuOS. Disposition comme sur iPhone, chiffres et symboles, emojis (les récents
+  d'abord), accents par appui long, majuscule en début de phrase, deux
+  espaces = un point, glisser sur la barre d'espace déplace le curseur.
+  Une goutte d'eau sous le doigt à chaque touche, la lettre en grand
+  au-dessus, une petite vibration. Pas d'autocorrecteur, pas de
+  suggestions, rien n'est envoyé nulle part.
 - **Quitter WuOS** : un double appui en haut à droite de l'accueil fait
   apparaître une petite croix (quelques secondes), ou Réglages → Quitter
   WuOS. Ouvre la page d'Android « Application d'accueil » (un message dit
