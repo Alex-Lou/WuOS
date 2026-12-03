@@ -30,6 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import app.wuos.ui.LocalLook
+import app.wuos.ui.CustomizeScreen
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
@@ -56,7 +60,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings }
+private enum class Screen { Home, Drawers, Settings, Customize }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -102,6 +106,7 @@ class MainActivity : ComponentActivity() {
                     var isHome by rememberSaveable { mutableStateOf(false) }
                     LifecycleResumeEffect(Unit) {
                         isHome = Device.isHome(context)
+                        model.away = false // opened again after "Quitter WuOS"
                         model.refresh()
                         model.checkOurApps()
                         onPauseOrDispose { }
@@ -124,10 +129,13 @@ class MainActivity : ComponentActivity() {
                     }
                     // The card "En faire l'accueil" on the home, until "Plus tard" (asked again at the next start).
                     var later by rememberSaveable { mutableStateOf(false) }
+                    // Personnaliser goes back where it was opened from (the home or the settings).
+                    var customizeFrom by rememberSaveable { mutableStateOf(Screen.Home) }
 
                     BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {
                         when {
                             query.isNotEmpty() -> query = ""
+                            screen == Screen.Customize -> screen = customizeFrom
                             screen != Screen.Home -> screen = Screen.Home
                             // On the home screen of the phone, Back stays here.
                         }
@@ -151,7 +159,13 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
-                    CompositionLocalProvider(LocalTileSizes provides sizes, LocalWuIcons provides model.prefs.wuIcons, LocalCarry provides carry) {
+                    // Personnaliser's text size: every text grows, the icons stay as they are.
+                    val density = LocalDensity.current
+                    val scaled = Density(density.density, density.fontScale * model.prefs.textSize.scale)
+                    CompositionLocalProvider(
+                        LocalTileSizes provides sizes, LocalWuIcons provides model.prefs.wuIcons, LocalCarry provides carry,
+                        LocalLook provides model.prefs, LocalDensity provides scaled,
+                    ) {
                       Box(
                           Modifier.fillMaxSize().carryHost(carry) { pkg, at ->
                               if (!drop(model, carry, pkg, at)) {
@@ -175,6 +189,7 @@ class MainActivity : ComponentActivity() {
                                     model,
                                     onOpenDrawers = { query = ""; screen = Screen.Drawers },
                                     onSettings = { query = ""; screen = Screen.Settings },
+                                    onCustomize = { query = ""; customizeFrom = Screen.Home; screen = Screen.Customize },
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onBecomeHome = if (isHome || later) null else askBecomeHome,
                                     onLater = { later = true },
@@ -185,7 +200,11 @@ class MainActivity : ComponentActivity() {
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onEditDrawer = { sheet = Sheet.Drawer(it) },
                                 )
-                                Screen.Settings -> SettingsScreen(model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome)
+                                Screen.Settings -> SettingsScreen(
+                                    model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome,
+                                    onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
+                                )
+                                Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
                             }
                         }
 

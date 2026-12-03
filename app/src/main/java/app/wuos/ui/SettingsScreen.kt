@@ -56,12 +56,12 @@ import app.wuos.home.toggleHidden
 import app.wuos.system.Device
 
 /**
- * Settings, kept short: the theme, WuOS first (home screen, back on
- * waking, Nyx for the links), what the home shows, the icons, the hidden
- * apps, and the tidying up at the bottom.
+ * Settings, kept short: the way to Personnaliser (the looks), WuOS first
+ * (home screen, back on waking, Nyx for the links), what the home shows,
+ * the hidden apps, and the tidying up at the bottom.
  */
 @Composable
-fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit) {
+fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit) {
     val prefs = model.prefs
     val set = model::updatePrefs
 
@@ -75,26 +75,8 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
-            ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
+            CustomizeLink(onCustomize)
             WuosFirst(model, onBecomeHome)
-
-            Section("Accueil") {
-                Toggle("Prochain réveil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
-                Toggle("Stockage", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
-                Toggle("Raccourcis et appareil photo", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
-                Toggle("Souvent utilisées", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
-            }
-
-            Section("Icônes") {
-                Toggle("Grandes icônes", prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
-                Toggle("Icônes aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
-                Toggle("5 apps dans la barre du bas", prefs.dockSize == 5) { five ->
-                    val size = if (five) 5 else 4
-                    set(prefs.copy(dockSize = size))
-                    // A smaller dock: the apps beyond it leave the dock (they stay in their drawer).
-                    if (model.layout.dock.size > size) model.update(model.layout.copy(dock = model.layout.dock.take(size)))
-                }
-            }
 
             HiddenApps(model)
             Tidying(model)
@@ -109,71 +91,26 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
 }
 
 
-private val themeNames = listOf(
-    Prefs.Theme.BRAISE to "Braise",
-    Prefs.Theme.NEBULA to "Nébuleuse",
-    Prefs.Theme.PAPER to "Papier",
-    Prefs.Theme.CYBWU to "CybWu",
-)
-
-/** The four themes, two by two, each drawn in its own colours: a tiny home (time, a card, the dock). */
+/** The first line: the colours, fonts and bubbles have their own screen. */
 @Composable
-private fun ThemePicker(selected: Prefs.Theme, onSelect: (Prefs.Theme) -> Unit) {
-    MonoLabel("Thème", Modifier.padding(start = 4.dp, top = 12.dp, bottom = 10.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        themeNames.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (theme, name) -> ThemeCard(Palettes.of(theme), name, theme == selected, Modifier.weight(1f)) { onSelect(theme) } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .background(p.surface)
-            .border(if (on) 1.5.dp else 1.dp, if (on) p.accent else Wu.line, shape)
-            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
-            .padding(8.dp),
+private fun CustomizeLink(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Wu.tealGlow)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(92.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(p.bg)
-                .drawBehind {
-                    for (g in p.glows) {
-                        drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))
-                    }
-                },
-        ) {
-            Text("14:57", color = p.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.6).sp, modifier = Modifier.padding(start = 10.dp, top = 6.dp))
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 10.dp).size(22.dp).clip(RoundedCornerShape(7.dp))
-                    .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
-            )
-            Box(Modifier.padding(start = 10.dp, end = 44.dp, top = 40.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)).background(p.elev2))
-            Box(
-                Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 9.dp).fillMaxWidth().height(16.dp)
-                    .clip(RoundedCornerShape(6.dp)).background(p.elev2).border(1.dp, p.line, RoundedCornerShape(6.dp)),
-            )
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, top = 9.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = p.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-            if (on) {
-                Box(Modifier.size(18.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.onAccent, modifier = Modifier.size(12.dp))
-                }
-            }
+        Icon(BrushIcon, contentDescription = null, tint = Wu.onTeal)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text("Personnaliser", color = Wu.onTeal, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Thème, police, couleurs, formes des apps", color = Wu.onTeal.copy(alpha = 0.8f), fontFamily = Fonts.body, fontSize = 13.sp)
         }
     }
 }
-
 
 /**
  * WuOS first: the home screen of the phone, back in front when the phone
@@ -206,6 +143,8 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
         if (model.isInstalled(Family.BROWSER) && browser != Family.BROWSER) {
             Line("Ouvrir les liens avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
         }
+        // Also: a double tap at the top right of the home shows a small cross that does the same.
+        Line("Quitter WuOS (ouvrir l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
     }
 }
 
@@ -272,7 +211,7 @@ private fun HiddenApps(model: WuModel) {
 // ------------------------------------------------------------- Pieces --
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     MonoLabel(title, Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp))
     Column(
         Modifier
@@ -307,7 +246,7 @@ private fun Line(text: String, enabled: Boolean = true, color: Color = Wu.text, 
 
 /** A line with a switch; the whole line toggles it. */
 @Composable
-private fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

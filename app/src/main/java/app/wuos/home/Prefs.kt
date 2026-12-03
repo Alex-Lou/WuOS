@@ -3,15 +3,17 @@ package app.wuos.home
 import kotlinx.serialization.Serializable
 
 /**
- * What the settings screen changes. Defaults: the Braise theme, everything
- * shown, digital clock (24 h or 12 h as the phone), dock of 4, original icons at
+ * What the settings screen changes. Defaults: the Braise theme, the word
+ * of the day and everything but the storage shown, digital clock (24 h or 12 h as the phone), dock of 4, original icons at
  * normal size.
  */
 @Serializable
 data class Prefs(
     val theme: Theme = Theme.BRAISE,
     val showAlarm: Boolean = true,
-    val showStorage: Boolean = true,
+    val showStorage: Boolean = false,
+    /** The word of the day ([Words]) on the home. */
+    val showWord: Boolean = true,
     val showShortcuts: Boolean = true,
     val showFrequent: Boolean = true,
     /** Hands instead of digits (the ⇄ button on the home). */
@@ -22,9 +24,33 @@ data class Prefs(
     val wuIcons: Boolean = false,
     /** The screen turns off: WuOS comes back in front (not during a call), so waking up shows it. */
     val backOnWake: Boolean = true,
+    /** Personnaliser: the font of the clock and the titles. */
+    val font: FontChoice = FontChoice.ROUND,
+    val textSize: TextSize = TextSize.NORMAL,
+    /** The theme's main colour replaced by this one (ARGB), or the theme's. */
+    val accent: Long? = null,
+    /** How every app looks, unless it has its own in [bubbles]. */
+    val bubble: Bubble = Bubble(),
+    /** Apps given their own bubble (package → bubble). */
+    val bubbles: Map<String, Bubble> = emptyMap(),
 ) {
+    /** The bubble [pkg] is drawn in. */
+    fun bubbleOf(pkg: String): Bubble = bubbles[pkg] ?: bubble
+
+
     /** Braise (warm rose and amber), Nébuleuse (Kit-nNote's night), Papier (light), CybWu (turquoise night). */
     enum class Theme { BRAISE, NEBULA, PAPER, CYBWU }
+
+    enum class FontChoice { WUOS, ROUND, SOFT, COMFY, ELEGANT, HANDWRITTEN, TECHNO }
+
+    enum class TextSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), BIG(1.15f), HUGE(1.3f) }
+
+    /** [NATURAL]: the app's own icon, as it is. Otherwise the shape, behind the app's drawing. */
+    enum class Shape { NATURAL, ROUND, SQUARE, DROP, PAW, HEART, STAR, FLOWER, CLOUD, DUCK, HEN }
+
+    /** An app's bubble: its [shape], and its [color] (ARGB), or the app's own colour if null. */
+    @Serializable
+    data class Bubble(val shape: Shape = Shape.NATURAL, val color: Long? = null)
 
     companion object {
         val DOCK_SIZES = listOf(4, 5)

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
@@ -38,6 +39,19 @@ object Device {
     fun isHome(context: Context): Boolean {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         return context.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == context.packageName
+    }
+
+    /**
+     * The phone's own home screen (not WuOS, not Android's "starting" one):
+     * the system's first, else any other. Null if there is none.
+     */
+    fun otherHome(context: Context): Intent? {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val others = context.packageManager.queryIntentActivities(home, 0)
+            .map { it.activityInfo }
+            .filter { it.packageName != context.packageName && !it.name.endsWith("FallbackHome") }
+        val pick = others.firstOrNull { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: others.firstOrNull() ?: return null
+        return Intent(home).setClassName(pick.packageName, pick.name)
     }
 
     /**

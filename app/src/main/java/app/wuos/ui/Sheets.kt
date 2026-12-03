@@ -108,6 +108,12 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             AppIcon(pkg)
             Text(app.label, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
         }
+        var customizing by remember(pkg) { mutableStateOf(false) }
+        if (customizing) {
+            AppBubbleEditor(model, pkg)
+            Action("Terminé", color = Wu.teal) { customizing = false }
+        } else {
+        Action("Personnaliser cette app", color = Wu.teal) { customizing = true }
         if (pkg !in model.ourPackages) {
             MonoLabel("Ranger dans", Modifier.padding(start = 8.dp, bottom = 4.dp))
             val current = drawerOf(layout, pkg)?.id
@@ -152,6 +158,7 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             model.update(toggleHidden(layout, pkg)); onDismiss()
         }
         Action("Infos de l'app (Android)") { Installed.details(context, pkg); onDismiss() }
+        }
     }
 }
 

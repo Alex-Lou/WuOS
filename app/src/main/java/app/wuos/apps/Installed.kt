@@ -6,9 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import app.wuos.home.AppInfo
+import app.wuos.home.Prefs
 
 /** The apps that have an icon in Android's app list, and what WuOS does with them. */
 object Installed {
@@ -88,6 +91,103 @@ object Installed {
         }
         return bitmap
     }
+
+    /**
+     * The app in its bubble: the [shape] filled with [color] (ARGB), or with
+     * the app's own background if null, and the app's drawing in its spot.
+     * [wuStyle]: the monochrome drawing in [accent] on the theme's [tile].
+     * Cached; off the main thread.
+     */
+    fun bubble(context: Context, pkg: String, sizePx: Int, shape: Prefs.Shape, color: Long?, wuStyle: Boolean, tile: Int, accent: Int): ImageBitmap? {
+        val key = bubbleKey(pkg, sizePx, shape, color, wuStyle, tile, accent)
+        icons.get(key)?.let { return it }
+        return try {
+            val drawable = context.packageManager.getApplicationIcon(pkg)
+            drawBubble(drawable, sizePx, shape, color, wuStyle, tile, accent).asImageBitmap().also { icons.put(key, it) }
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
+        }
+    }
+
+    fun cachedBubble(pkg: String, sizePx: Int, shape: Prefs.Shape, color: Long?, wuStyle: Boolean, tile: Int, accent: Int): ImageBitmap? =
+        icons.get(bubbleKey(pkg, sizePx, shape, color, wuStyle, tile, accent))
+
+    private fun bubbleKey(pkg: String, sizePx: Int, shape: Prefs.Shape, color: Long?, wuStyle: Boolean, tile: Int, accent: Int) =
+        "$pkg|$sizePx|b|$shape|$color|" + (if (wuStyle) "wu|$tile|$accent" else "")
+
+    private fun drawBubble(icon: Drawable, size: Int, shape: Prefs.Shape, color: Long?, wuStyle: Boolean, tile: Int, accent: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val adaptive = if (Build.VERSION.SDK_INT >= 26 && icon is AdaptiveIconDrawable) icon else null
+        val mono = if (wuStyle && Build.VERSION.SDK_INT >= 33) adaptive?.monochrome else null
+
+        // The shape, then its filling drawn only inside it (soft edges, unlike a clip).
+        canvas.drawPath(BubbleShapes.path(shape, size.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = AndroidColor.BLACK })
+        val inside = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN) }
+        val fill = when {
+            color != null -> color.toInt()
+            mono != null -> tile
+            else -> null
+        }
+        if (fill != null) {
+            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), Paint().apply { this.color = fill; xfermode = inside.xfermode })
+        } else if (adaptive == null) {
+            // An old-style icon, in the app's own colours: the whole icon, filling the shape.
+            canvas.saveLayer(null, inside)
+            icon.mutate().apply { setBounds(0, 0, size, size) }.draw(canvas)
+            canvas.restore()
+            return bitmap
+        } else {
+            canvas.saveLayer(null, inside)
+            // The background layer, 108 units wide, stretched over the whole bubble.
+            val pad = size / 4
+            adaptive!!.background.mutate().apply { setBounds(-pad, -pad, size + pad, size + pad) }.draw(canvas)
+            canvas.restore()
+        }
+
+        // The drawing, in the shape's spot.
+        val spot = BubbleShapes.spot(shape)
+        val cx = spot.x * size
+        val cy = spot.y * size
+        val glyph = mono?.mutate()?.apply { colorFilter = PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN) } ?: adaptive?.foreground?.mutate()
+        if (glyph != null && mono == null && fill != null && tooClose(glyph, fill)) {
+            // The drawing would vanish on the chosen colour (white on white): the whole app, round, in the spot.
+            val half = spot.size * size / 2f
+            canvas.saveLayer(null, null)
+            canvas.drawCircle(cx, cy, half, Paint(Paint.ANTI_ALIAS_FLAG))
+            canvas.saveLayer(null, inside)
+            icon.mutate().apply { setBounds((cx - half * 1.5f).toInt(), (cy - half * 1.5f).toInt(), (cx + half * 1.5f).toInt(), (cy + half * 1.5f).toInt()) }.draw(canvas)
+            canvas.restore()
+            canvas.restore()
+        } else if (glyph != null) {
+            // An adaptive layer's drawing stays in its middle 66 of 108 units: that part fills the spot.
+            val half = spot.size * size * 108f / 66f / 2f
+            glyph.setBounds((cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt())
+            glyph.draw(canvas)
+        } else {
+            val half = spot.size * size / 2f
+            icon.mutate().apply { setBounds((cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt()) }.draw(canvas)
+        }
+        return bitmap
+    }
+
+    /** Whether [drawing]'s colours are too near [color] to be seen on it (by brightness). */
+    private fun tooClose(drawing: Drawable, color: Int): Boolean {
+        val small = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        drawing.setBounds(-8, -8, 32, 32) // its middle, where the drawing is
+        drawing.draw(Canvas(small))
+        var sum = 0.0
+        var n = 0
+        for (x in 0 until 24) for (y in 0 until 24) {
+            val p = small.getPixel(x, y)
+            if (AndroidColor.alpha(p) > 128) { sum += luminance(p); n++ }
+        }
+        small.recycle()
+        if (n == 0) return false
+        return Math.abs(sum / n - luminance(color)) < 0.25
+    }
+
+    private fun luminance(c: Int) = (0.299 * AndroidColor.red(c) + 0.587 * AndroidColor.green(c) + 0.114 * AndroidColor.blue(c)) / 255.0
 
     /** An app was updated: its icon may have changed. */
     fun forgetIcon(pkg: String) {

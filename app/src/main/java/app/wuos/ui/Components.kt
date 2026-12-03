@@ -32,9 +32,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import app.wuos.apps.Catalog
 import app.wuos.apps.FamilyApp
 import app.wuos.apps.Installed
+import app.wuos.home.Prefs
 import app.wuos.update.UpdateCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,6 +90,9 @@ val LocalTileSizes = staticCompositionLocalOf { TileSizes.Normal }
 /** Set once at the top from the settings ("Icônes WuOS"). */
 val LocalWuIcons = staticCompositionLocalOf { false }
 
+/** Set once at the top: the settings, for the apps' bubbles (Personnaliser). */
+val LocalLook = compositionLocalOf { Prefs() }
+
 private val iconShape = RoundedCornerShape(14.dp)
 
 /**
@@ -94,12 +101,23 @@ private val iconShape = RoundedCornerShape(14.dp)
  * even for an instant, the icon of the app that was in its place.
  */
 @Composable
-fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon) {
+fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon, bubble: Prefs.Bubble? = null) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val wuStyle = LocalWuIcons.current
     val tile = Wu.elev2.toArgb()
     val accent = Wu.teal.toArgb()
+    val look = bubble ?: LocalLook.current.bubbleOf(pkg)
+    if (look.shape != Prefs.Shape.NATURAL) {
+        var drawn by remember(pkg, px, look, wuStyle, tile, accent) {
+            mutableStateOf(Installed.cachedBubble(pkg, px, look.shape, look.color, wuStyle, tile, accent))
+        }
+        LaunchedEffect(pkg, px, look, wuStyle, tile, accent) {
+            if (drawn == null) drawn = withContext(Dispatchers.IO) { Installed.bubble(context, pkg, px, look.shape, look.color, wuStyle, tile, accent) }
+        }
+        Box(Modifier.size(size)) { drawn?.let { Image(it, contentDescription = null, modifier = Modifier.size(size)) } }
+        return
+    }
     var icon by remember(pkg, px, wuStyle, tile, accent) { mutableStateOf(Installed.cachedIcon(pkg, px, wuStyle, tile, accent)) }
     LaunchedEffect(pkg, px, wuStyle, tile, accent) {
         if (icon == null) icon = withContext(Dispatchers.IO) { Installed.icon(context, pkg, px, wuStyle, tile, accent) }
@@ -238,10 +256,10 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
 
 // ---------------------------------------------------------------- Bits --
 
-/** A small uppercase monospace label, as on cybwu.com. */
+/** A small soft title, in the font chosen in Personnaliser (sentence case: warmer than capitals). */
 @Composable
 fun MonoLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), color = Wu.teal, fontFamily = Fonts.mono, fontSize = 10.sp, letterSpacing = 1.sp, modifier = modifier)
+    Text(text, color = Wu.teal, fontFamily = Fonts.display, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = modifier)
 }
 
 /** A rounded card on night. */
@@ -285,4 +303,15 @@ fun UpdatePill(model: WuModel, modifier: Modifier = Modifier) {
             .clickable(role = Role.Button) { model.install(context, context.packageName, UpdateCheck.APK_URL) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
+}
+
+/** A paintbrush (Material's "brush", not in the core icons): the way to Personnaliser. */
+val BrushIcon: ImageVector by lazy {
+    ImageVector.Builder("Brush", 24.dp, 24.dp, 24f, 24f).addPath(
+        addPathNodes(
+            "M7,14c-1.66,0 -3,1.34 -3,3 0,1.31 -1.16,2 -2,2 0.92,1.22 2.49,2 4,2 2.21,0 4,-1.79 4,-4 0,-1.66 -1.34,-3 -3,-3z" +
+                "M20.71,4.63l-1.34,-1.34c-0.39,-0.39 -1.02,-0.39 -1.41,0L9,12.25 11.75,15l8.96,-8.96c0.39,-0.39 0.39,-1.02 0,-1.41z",
+        ),
+        fill = SolidColor(Color.Black),
+    ).build()
 }

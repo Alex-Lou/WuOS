@@ -33,6 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +53,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.apps.Web
+import app.wuos.home.Words
+import java.time.LocalDateTime
 import app.wuos.home.FAVORITES_MAX
 import app.wuos.home.Prefs
 import app.wuos.home.dismissFresh
@@ -75,11 +81,20 @@ fun HomeScreen(
     model: WuModel,
     onOpenDrawers: () -> Unit,
     onSettings: () -> Unit,
+    onCustomize: () -> Unit,
     onAppMenu: (String) -> Unit,
     onBecomeHome: (() -> Unit)? = null,
     onLater: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    // The discreet cross to leave WuOS, for a few seconds after a double tap at the top right.
+    var showQuit by remember { mutableStateOf(false) }
+    LaunchedEffect(showQuit) {
+        if (showQuit) {
+            delay(4000)
+            showQuit = false
+        }
+    }
     // Alarm and storage are read again each time the home comes back.
     var resumed by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -100,12 +115,24 @@ fun HomeScreen(
                     onDragEnd = { if (total < -60.dp.toPx()) onOpenDrawers() },
                 )
             }
-            // A double tap on the background: the camera.
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { openCamera(context) }) },
+            // A double tap on the background: the camera; at the top right, the cross to leave WuOS.
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { at ->
+                    if (at.x > size.width * 0.6f && at.y < 170.dp.toPx()) showQuit = true else openCamera(context)
+                })
+            },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
             Clock(model, Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                // The paintbrush: Personnaliser (colours, fonts, the apps' shapes).
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Personnaliser", role = Role.Button, onClick = onCustomize),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(BrushIcon, contentDescription = null, tint = Wu.text2, modifier = Modifier.size(22.dp))
+                }
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Réglages", role = Role.Button, onClick = onSettings),
                     contentAlignment = Alignment.Center,
@@ -116,6 +143,21 @@ fun HomeScreen(
                         Icons.Filled.Settings, contentDescription = null, tint = Wu.text2,
                         modifier = Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Wu.bg).padding(1.dp),
                     )
+                }
+              }
+                if (showQuit) {
+                    Box(
+                        Modifier
+                            .padding(top = 6.dp, end = 6.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Wu.elev2)
+                            .border(1.dp, Wu.line, CircleShape)
+                            .clickable(onClickLabel = "Quitter WuOS", role = Role.Button) { showQuit = false; model.leave(context) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Quitter WuOS", tint = Wu.text2, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -290,6 +332,17 @@ private fun Widgets(model: WuModel, resumed: Int) {
     val used = remember(resumed) { Device.storageUsed() }
     val h24 = is24h()
 
+    // The word of the day: read again each time the home comes back (it changes with the moment of the day).
+    if (prefs.showWord) {
+        val word = remember(resumed) { Words.of(LocalDateTime.now()) }
+        WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+            Column {
+                MonoLabel("Mot du jour")
+                Text(word, color = Wu.text, fontFamily = Fonts.display, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+
     if (prefs.showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (prefs.showAlarm) WuCard(
             Modifier.weight(1f),
@@ -299,7 +352,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
             },
         ) {
             Column {
-                MonoLabel("Réveil")
+                MonoLabel("Prochain réveil")
                 Text(
                     alarm?.let { timeOf(it.atMillis, h24) + if (h24) "" else " " + amPm(it.atMillis) } ?: "—",
                     color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 26.sp,
@@ -325,7 +378,6 @@ private fun Widgets(model: WuModel, resumed: Int) {
         Triple("+  Note", "Kit-nNote") { model.open(context, Family.NOTES); Unit }.takeIf { model.isInstalled(Family.NOTES) },
         Triple("Réveils", "MemoClock") { model.open(context, Family.CLOCK); Unit }.takeIf { model.isInstalled(Family.CLOCK) },
         Triple("Fichiers", "Fold-Up") { model.open(context, Family.FILES); Unit }.takeIf { model.isInstalled(Family.FILES) },
-        Triple("Photos", "toutes les photos dans Fold-Up") { openPhotos(context) }.takeIf { model.isInstalled(Family.FILES) },
     )
     if (prefs.showShortcuts && (shortcuts.isNotEmpty() || camera != null)) {
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -357,15 +409,6 @@ private fun Widgets(model: WuModel, resumed: Int) {
         }
     }
 }
-
-/** Fold-Up, straight on all the photos (an older Fold-Up opens on its home). */
-private fun openPhotos(context: android.content.Context) {
-    val intent = context.packageManager.getLaunchIntentForPackage(Family.FILES) ?: return
-    intent.putExtra(FOLDUP_OPEN, "photos").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    Installed.start(context, intent)
-}
-
-private const val FOLDUP_OPEN = "app.foldup.extra.OPEN"
 
 /** The phone's camera, ready to take a photo; its app if that fails. */
 private fun openCamera(context: android.content.Context) {

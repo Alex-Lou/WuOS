@@ -1,0 +1,414 @@
+package app.wuos.ui
+
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wuos.home.Prefs
+
+/**
+ * Personnaliser: how WuOS looks, for anyone. A live preview at the top,
+ * big choices to touch below (never a list of words): the theme, the
+ * font, the size of the text, the main colour, the apps' bubbles, the
+ * icon switches, and the home's widgets. One app on its own: long press on it.
+ */
+@Composable
+fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
+    val prefs = model.prefs
+    val set = model::updatePrefs
+    // An app to show the bubbles with: the first of the dock, else any.
+    val sample = remember(model.layout, model.apps) {
+        model.layout.dock.firstOrNull { pkg -> model.apps.any { it.pkg == pkg } } ?: model.apps.firstOrNull()?.pkg
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour", onClick = onBack), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
+            }
+            Text("Personnaliser", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+        }
+        Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
+
+            Title("Police")
+            FontPicker(prefs.font) { set(prefs.copy(font = it)) }
+
+            Title("Taille du texte")
+            SizePicker(prefs.textSize) { set(prefs.copy(textSize = it)) }
+
+            Title("Couleur principale")
+            ColorPicker(prefs.accent, "Du thème", ACCENTS) { set(prefs.copy(accent = it)) }
+
+            Title("Forme des apps")
+            ShapePicker(sample, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
+            if (prefs.bubble.shape != Prefs.Shape.NATURAL) {
+                Title("Couleur des bulles")
+                ColorPicker(prefs.bubble.color, "De l'app", BUBBLE_COLORS) { set(prefs.copy(bubble = prefs.bubble.copy(color = it))) }
+            }
+            Hint("Pour une seule app : appui long sur elle, puis « Personnaliser cette app ».")
+            if (prefs.bubbles.isNotEmpty()) {
+                val n = prefs.bubbles.size
+                Hint(
+                    if (n == 1) "1 app a sa propre bulle : la remettre comme les autres" else "$n apps ont leur propre bulle : les remettre comme les autres",
+                    color = Wu.teal,
+                    onClick = { set(prefs.copy(bubbles = emptyMap())) },
+                )
+            }
+
+            Section("Icônes") {
+                Toggle("Grandes icônes", prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
+                Toggle("Dessins des apps aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
+                Toggle("5 apps dans la barre du bas", prefs.dockSize == 5) { five ->
+                    val size = if (five) 5 else 4
+                    set(prefs.copy(dockSize = size))
+                    // A smaller dock: the apps beyond it leave the dock (they stay in their drawer).
+                    if (model.layout.dock.size > size) model.update(model.layout.copy(dock = model.layout.dock.take(size)))
+                }
+            }
+
+            Title("Widgets")
+            Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
+            Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
+            Widget("✨", "Raccourcis", "Nouvelle note, réveils, fichiers et appareil photo", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
+            Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
+            Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
+            Hint("Bientôt : la météo et l'agenda.")
+        }
+    }
+}
+
+/** A small home: the time in the chosen font and size, and the dock's apps in their bubbles. */
+@Composable
+private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
+    val apps = model.layout.dock.filter { pkg -> model.apps.any { it.pkg == pkg } }.take(4)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Wu.bg)
+            .border(1.dp, Wu.line, RoundedCornerShape(20.dp))
+            .drawBehind {
+                for (g in Wu.palette.glows) {
+                    drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))
+                }
+            }
+            .padding(16.dp),
+    ) {
+        Text("14:57", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 40.sp)
+        Text("Mercredi 3 décembre", color = Wu.teal, fontFamily = Fonts.display, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            apps.forEach { AppIcon(it, 48.dp) }
+        }
+    }
+}
+
+/** One widget of the home: a small drawing, what it shows, and its switch (the whole card switches). */
+@Composable
+private fun Widget(glyph: String, title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Wu.surface)
+            .border(1.dp, if (on) Wu.teal else Wu.line, RoundedCornerShape(16.dp))
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev2), contentAlignment = Alignment.Center) {
+            Text(glyph, fontSize = 22.sp)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+        }
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Wu.onTeal, checkedTrackColor = Wu.teal,
+                uncheckedThumbColor = Wu.text2, uncheckedTrackColor = Wu.elev2, uncheckedBorderColor = Wu.elev3,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun Title(text: String) = MonoLabel(text, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
+
+@Composable
+private fun Hint(text: String, color: Color = Wu.text2, onClick: (() -> Unit)? = null) {
+    Text(
+        text, color = color, fontFamily = Fonts.body, fontSize = 13.sp,
+        modifier = Modifier
+            .padding(top = 10.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    )
+}
+
+/** A choice card: thick turquoise border when chosen. */
+@Composable
+private fun Choice(on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (on) Wu.elev2 else Wu.surface)
+            .border(if (on) 2.dp else 1.dp, if (on) Wu.teal else Wu.line, shape)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+private val fontNames = listOf(
+    Prefs.FontChoice.WUOS to "WuOS",
+    Prefs.FontChoice.ROUND to "Ronde",
+    Prefs.FontChoice.SOFT to "Douce",
+    Prefs.FontChoice.COMFY to "Bulle",
+    Prefs.FontChoice.ELEGANT to "Élégante",
+    Prefs.FontChoice.HANDWRITTEN to "Manuscrite",
+    Prefs.FontChoice.TECHNO to "Techno",
+)
+
+/** Each font shows itself: the time, written in it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FontPicker(selected: Prefs.FontChoice, onSelect: (Prefs.FontChoice) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        fontNames.forEach { (choice, name) ->
+            val family = remember(choice) { Fonts.of(choice) }
+            Choice(choice == selected, Modifier.width(104.dp), onClick = { onSelect(choice) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("14:57", color = Wu.text, fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 24.sp, maxLines = 1)
+                    Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+private val sizeNames = listOf(
+    Prefs.TextSize.SMALL to "Petit",
+    Prefs.TextSize.NORMAL to "Normal",
+    Prefs.TextSize.BIG to "Grand",
+    Prefs.TextSize.HUGE to "Très grand",
+)
+
+@Composable
+private fun SizePicker(selected: Prefs.TextSize, onSelect: (Prefs.TextSize) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        sizeNames.forEachIndexed { i, (size, name) ->
+            Choice(size == selected, Modifier.weight(1f).height(76.dp), onClick = { onSelect(size) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Aa", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = (15 + i * 4).sp)
+                    Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+/** The main colours one can pick; a theme's own first. */
+val ACCENTS = listOf(
+    0xFFFF7D96, 0xFFF6B566, 0xFFFF8A65, 0xFFFF5C6C, 0xFFA86BFA, 0xFFC98BE0,
+    0xFF5B8DEF, 0xFF36C7FF, 0xFF2DE2C0, 0xFF3DDC84, 0xFF7FC9B4, 0xFFF5D04C,
+)
+
+/** The bubbles' colours: the same, plus white, cream and night. */
+val BUBBLE_COLORS = ACCENTS + listOf(0xFFFFFFFF, 0xFFF2E9DA, 0xFF2A2433, 0xFF0F141C)
+
+/** Round swatches; the first one is "no colour of mine" ([none]: "Du thème", "De l'app"). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ColorPicker(selected: Long?, none: String, colors: List<Long>, onSelect: (Long?) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Swatch(selected == null, Brush.sweepGradient(listOf(Wu.teal, Wu.cyan, Wu.elev3, Wu.teal)), none) { onSelect(null) }
+        colors.forEach { c -> Swatch(selected == c, Brush.linearGradient(listOf(Color(c.toInt()), Color(c.toInt()))), null) { onSelect(c) } }
+    }
+}
+
+@Composable
+private fun Swatch(on: Boolean, fill: Brush, label: String?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .border(if (on) 2.5.dp else 1.dp, if (on) Wu.text else Wu.line, CircleShape)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
+            if (on && label == null) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.Black.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+        }
+        if (label != null) Text(label, color = Wu.text, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp, end = 10.dp))
+    }
+}
+
+private val shapeNames = listOf(
+    Prefs.Shape.NATURAL to "D'origine",
+    Prefs.Shape.ROUND to "Rond",
+    Prefs.Shape.SQUARE to "Carré",
+    Prefs.Shape.DROP to "Goutte",
+    Prefs.Shape.PAW to "Papatte",
+    Prefs.Shape.HEART to "Cœur",
+    Prefs.Shape.STAR to "Étoile",
+    Prefs.Shape.FLOWER to "Fleur",
+    Prefs.Shape.CLOUD to "Nuage",
+    Prefs.Shape.DUCK to "Canard",
+    Prefs.Shape.HEN to "Poule",
+)
+
+/** Each shape shows a real app in it ([sample]), in the bubbles' [color]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ShapePicker(sample: String?, selected: Prefs.Shape, color: Long?, onSelect: (Prefs.Shape) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shapeNames.forEach { (shape, name) ->
+            Choice(shape == selected, Modifier.width(84.dp), onClick = { onSelect(shape) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (sample != null) {
+                        AppIcon(sample, 46.dp, Prefs.Bubble(shape, color))
+                    } else {
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(Wu.elev3))
+                    }
+                    Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One app's own bubble, in its long-press sheet: its shape and colour,
+ * seen at once on the app; "Comme les autres" gives it back the common one.
+ */
+@Composable
+fun AppBubbleEditor(model: WuModel, pkg: String) {
+    val prefs = model.prefs
+    val own = prefs.bubbles[pkg]
+    val bubble = own ?: prefs.bubble
+    fun set(b: Prefs.Bubble?) = model.updatePrefs(prefs.copy(bubbles = if (b == null) prefs.bubbles - pkg else prefs.bubbles + (pkg to b)))
+
+    Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) { AppIcon(pkg, 72.dp) }
+    MonoLabel("Forme", Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp))
+    ShapePicker(pkg, bubble.shape, bubble.color) { set(bubble.copy(shape = it)) }
+    if (bubble.shape != Prefs.Shape.NATURAL) {
+        MonoLabel("Couleur", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+        ColorPicker(bubble.color, "De l'app", BUBBLE_COLORS) { set(bubble.copy(color = it)) }
+    }
+    if (own != null) Hint("Comme les autres apps", color = Wu.teal, onClick = { set(null) })
+}
+private val themeNames = listOf(
+    Prefs.Theme.BRAISE to "Braise",
+    Prefs.Theme.NEBULA to "Nébuleuse",
+    Prefs.Theme.PAPER to "Papier",
+    Prefs.Theme.CYBWU to "CybWu",
+)
+
+/** The four themes, two by two, each drawn in its own colours: a tiny home (time, a card, the dock). */
+@Composable
+internal fun ThemePicker(selected: Prefs.Theme, onSelect: (Prefs.Theme) -> Unit) {
+    MonoLabel("Thème", Modifier.padding(start = 4.dp, top = 12.dp, bottom = 10.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        themeNames.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (theme, name) -> ThemeCard(Palettes.of(theme), name, theme == selected, Modifier.weight(1f)) { onSelect(theme) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(p.surface)
+            .border(if (on) 1.5.dp else 1.dp, if (on) p.accent else Wu.line, shape)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(p.bg)
+                .drawBehind {
+                    for (g in p.glows) {
+                        drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))
+                    }
+                },
+        ) {
+            Text("14:57", color = p.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.6).sp, modifier = Modifier.padding(start = 10.dp, top = 6.dp))
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 10.dp).size(22.dp).clip(RoundedCornerShape(7.dp))
+                    .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
+            )
+            Box(Modifier.padding(start = 10.dp, end = 44.dp, top = 40.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)).background(p.elev2))
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 9.dp).fillMaxWidth().height(16.dp)
+                    .clip(RoundedCornerShape(6.dp)).background(p.elev2).border(1.dp, p.line, RoundedCornerShape(6.dp)),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, top = 9.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = p.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+            if (on) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.onAccent, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
+    }
+}
+
+

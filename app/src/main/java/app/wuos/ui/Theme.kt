@@ -17,9 +17,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.wuos.R
@@ -125,8 +128,45 @@ object Fonts {
         Font(R.font.inter_medium, FontWeight.Medium),
         Font(R.font.inter_semibold, FontWeight.SemiBold),
     )
-    val display = FontFamily(Font(R.font.space_grotesk_medium, FontWeight.Medium), Font(R.font.space_grotesk_bold, FontWeight.Bold))
+    private val spaceGrotesk = FontFamily(Font(R.font.space_grotesk_medium, FontWeight.Medium), Font(R.font.space_grotesk_bold, FontWeight.Bold))
+
+    /** The clock's and the titles' font: the one chosen in Personnaliser (Compose state). */
+    var display by mutableStateOf(spaceGrotesk)
     val mono = FontFamily.Monospace
+
+    /** A variable font (one file, every weight) at Medium and Bold. */
+    @OptIn(ExperimentalTextApi::class)
+    private fun variable(res: Int) = FontFamily(
+        Font(res, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+        Font(res, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    )
+
+    fun of(choice: Prefs.FontChoice): FontFamily = when (choice) {
+        Prefs.FontChoice.WUOS -> spaceGrotesk
+        Prefs.FontChoice.ROUND -> variable(R.font.nunito)
+        Prefs.FontChoice.SOFT -> variable(R.font.quicksand)
+        Prefs.FontChoice.COMFY -> variable(R.font.comfortaa)
+        Prefs.FontChoice.ELEGANT -> variable(R.font.playfairdisplay)
+        Prefs.FontChoice.HANDWRITTEN -> variable(R.font.caveat)
+        Prefs.FontChoice.TECHNO -> variable(R.font.orbitron)
+    }
+}
+
+/** The theme, its main colour and its font, as chosen: everything redraws. */
+fun applyLook(prefs: Prefs) {
+    Wu.palette = Palettes.of(prefs.theme).withAccent(prefs.accent)
+    Fonts.display = Fonts.of(prefs.font)
+}
+
+/** The palette with [accent] (ARGB) as its main colour; unchanged if null. */
+fun Palette.withAccent(accent: Long?): Palette {
+    if (accent == null) return this
+    val c = Color(accent.toInt())
+    return copy(
+        accent = c,
+        accent2 = lerp(c, if (light) Color.Black else Color.White, 0.25f),
+        onAccent = if (c.luminance() > 0.5f) Color(0xFF14101A) else Color.White,
+    )
 }
 
 @Composable

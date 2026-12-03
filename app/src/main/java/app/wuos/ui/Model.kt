@@ -91,7 +91,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      */
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!prefs.backOnWake || Device.inCall(context)) return
+            if (!prefs.backOnWake || away || Device.inCall(context)) return
             val home = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME)
                 .setPackage(context.packageName)
@@ -132,7 +132,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { layoutStore.load() to prefsStore.load() }.let { (l, p) ->
                     if (l != null) layout = l
                     if (p != null) prefs = p
-                    Wu.palette = Palettes.of(prefs.theme)
+                    applyLook(prefs)
                 }
             }
             apps = installed
@@ -226,10 +226,24 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(saving) { layoutStore.save(next) }
     }
 
+    /** Left with "Quitter WuOS": it no longer comes back when the screen turns off, until it is opened again. */
+    var away = false
+
+    /** "Quitter WuOS": the phone's own home screen, and WuOS stays in the background. */
+    fun leave(context: Context) {
+        val other = Device.otherHome(context)
+        if (other == null) {
+            Toast.makeText(context, "Aucun autre écran d'accueil sur ce téléphone", Toast.LENGTH_LONG).show()
+            return
+        }
+        away = true
+        Installed.start(context, other)
+    }
+
     fun updatePrefs(next: Prefs) {
         if (next == prefs) return
         prefs = next
-        Wu.palette = Palettes.of(next.theme)
+        applyLook(next)
         viewModelScope.launch(saving) { prefsStore.save(next) }
     }
 

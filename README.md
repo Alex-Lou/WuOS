@@ -4,16 +4,31 @@ Notre petit monde par-dessus Android : on ouvre WuOS et tout est là, rangé
 dans des tiroirs. Pas de pub, pas de compte, rien n'est changé dans le
 téléphone.
 
-- **Quatre thèmes** (Réglages → Thème) : Braise (rose et ambre, par défaut),
-  Nébuleuse (la nuit de Kit-nNote), Papier (clair, crème) et CybWu (turquoise
-  sur nuit). Des halos doux, jamais de lignes.
+- **Personnaliser** (le pinceau sur l'accueil, ou en haut des Réglages) : un
+  aperçu en direct, puis de grosses vignettes à toucher :
+  - **thème** : Braise (rose et ambre, par défaut), Nébuleuse (la nuit de
+    Kit-nNote), Papier (clair, crème) et CybWu (turquoise sur nuit). Des
+    halos doux, jamais de lignes ;
+  - **police** de l'heure et des titres (Ronde, par défaut, WuOS, Douce, Bulle, Élégante,
+    Manuscrite, Techno) et **taille du texte** (petit à très grand) ;
+  - **couleur principale** (celle du thème, ou une autre) ;
+  - **forme des apps** (d'origine, rond, carré, goutte, papatte, cœur,
+    étoile, fleur, nuage, canard, poule) et **couleur des bulles** (celle de l'app, ou une
+    autre). Pour une seule app : appui long, puis « Personnaliser cette
+    app » ;
+  - grandes icônes, dessins des apps aux couleurs du thème, 5 apps dans la
+    barre du bas ;
+  - **widgets** de l'accueil, chacun avec son interrupteur : mot du jour,
+    prochain réveil, raccourcis, souvent utilisées, stockage (éteint par
+    défaut). Bientôt : météo et agenda.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
   sur l'heure ouvre MemoClock), le prochain réveil (celui de MemoClock ou de
-  n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps
-  (« Photos » ouvre Fold-Up sur toutes les photos) puis l'icône de
-  l'appareil photo du téléphone (un double appui sur le fond de l'accueil
+  n'importe quelle app de réveil), le **mot du jour** (un petit mot doux qui
+  change selon l'heure, le jour, la saison et quelques fêtes, écrit dans
+  l'app, sans réseau), le stockage si on l'allume, des raccourcis vers nos apps
+  puis l'icône de l'appareil photo du téléphone (un double appui sur le fond de l'accueil
   l'ouvre aussi, et il est en Favoris au premier démarrage),
   les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »
   (les apps qu'on ouvre le plus depuis WuOS), la
@@ -42,10 +57,10 @@ téléphone.
   renommer, le recolorer, le déplacer ou le supprimer.
 - **Recherche** : par nom d'app, accents ignorés, ou sur le web (DuckDuckGo,
   dans Nyx s'il est installé).
-- **Réglages** (le loup en haut à droite), courts : thème ; WuOS (écran
-  d'accueil, retour en sortant de veille, liens dans Nyx) ; ce qu'affiche
-  l'accueil ; icônes (grandes, aux couleurs du thème, 5 apps en bas) ; apps
-  masquées ; rangement. L'heure suit le téléphone (24 h ou 12 h).
+- **Réglages** (le loup en haut à droite), courts : Personnaliser ; WuOS
+  (écran d'accueil, retour en sortant de veille, liens dans Nyx, quitter
+  WuOS) ; apps masquées ; rangement.
+  L'heure suit le téléphone (24 h ou 12 h).
 - **Nos apps, sans republier WuOS** : la liste vient de `catalog.json`
   (dans ce dépôt) et chaque APK de la dernière release GitHub de l'app. Pour
   ajouter une app : une ligne dans `catalog.json` (nom, package, dépôt, début
@@ -57,6 +72,10 @@ téléphone.
   autoriser WuOS à s'afficher par-dessus les autres apps. Et un raccourci
   pour faire de Nyx le navigateur par défaut. Tant que WuOS n'est pas
   l'écran d'accueil, une carte le propose sur l'accueil.
+- **Quitter WuOS** : un double appui en haut à droite de l'accueil fait
+  apparaître une petite croix (quelques secondes), ou Réglages → Quitter
+  WuOS. Ouvre l'accueil d'Android ; WuOS ne revient plus en sortant de
+  veille jusqu'à ce qu'on le rouvre.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).
@@ -99,5 +118,6 @@ clé (`.jks`) en double : sans elle, plus de mise à jour par-dessus.
 
 ## Licences
 
-Polices Inter et Space Grotesk : SIL Open Font License (`FONTS-LICENSE.txt`).
+Polices Inter, Space Grotesk, Nunito, Quicksand, Comfortaa, Playfair Display,
+Caveat et Orbitron : SIL Open Font License (`FONTS-LICENSE.txt`).
 Logo loup : celui de cybwu.com. Icônes de nos apps : celles de leurs dépôts.
