@@ -42,6 +42,8 @@ data class Palette(
     val accent: Color, val accent2: Color, val onAccent: Color, val danger: Color,
     val line: Color, val handle: Color, val light: Boolean,
     val drawers: List<Color>, val glows: List<Glow>,
+    /** The background's gradient: from [bg] (top left) to this (bottom right); null: plain. */
+    val bg2: Color? = null,
 )
 
 /** The four themes, as validated on the mock-ups. */
@@ -79,12 +81,70 @@ object Palettes {
         glows = listOf(Glow(Color(0x292DE2C0), 0.50f, -0.08f, 0.69f), Glow(Color(0x1736C7FF), 1.08f, 0.70f, 0.54f)),
     )
 
-    fun of(theme: Prefs.Theme) = when (theme) {
+    /** The drawers' other colours in a made theme (after its two). Before the themes made with it. */
+    private val DRAWER_EXTRAS = listOf(0xFF7FC9B4, 0xFFF5B65C, 0xFF5B8DEF, 0xFFC98BE0, 0xFFFF8A65, 0xFF93A1B5)
+
+    // Made from four colours (see [made]), like the ready-made looks of MemoCat.
+    val starry = made(0xFF0F1030, 0xFF2A1650, 0xFFFFD45E, 0xFF9F8CFF)
+    val peach = made(0xFFFFE8D6, 0xFFFFD1DC, 0xFFE0707F, 0xFFF29E6D)
+    val forest = made(0xFF16301F, 0xFF2E4A2A, 0xFF9FE0A4, 0xFFE9C46A)
+    val ocean = made(0xFF0E3B53, 0xFF15607A, 0xFF7CC6E8, 0xFF5EEAD4)
+    val retro = made(0xFF0D0B1A, 0xFF1A0B2E, 0xFFFF3D9A, 0xFF22D3EE)
+    val lavender = made(0xFFEDE7F6, 0xFFE1D5F5, 0xFF8E6CCF, 0xFFD27BB0)
+    val sakura = made(0xFFFFF0F5, 0xFFFFDDE8, 0xFFE05A8A, 0xFF6FA987)
+    val amber = made(0xFF1C130B, 0xFF3A2410, 0xFFF5A524, 0xFFFF7A45)
+
+    fun of(theme: Prefs.Theme): Palette = when (theme) {
         Prefs.Theme.BRAISE -> braise
         Prefs.Theme.NEBULA -> nebula
         Prefs.Theme.PAPER -> paper
         Prefs.Theme.CYBWU -> cybwu
+        Prefs.Theme.STARRY -> starry
+        Prefs.Theme.PEACH -> peach
+        Prefs.Theme.FOREST -> forest
+        Prefs.Theme.OCEAN -> ocean
+        Prefs.Theme.RETRO -> retro
+        Prefs.Theme.LAVENDER -> lavender
+        Prefs.Theme.SAKURA -> sakura
+        Prefs.Theme.AMBER -> amber
+        Prefs.Theme.MINE -> mine(Prefs.Mine())
     }
+
+    fun mine(m: Prefs.Mine) = made(m.bg, m.bg2, m.accent, m.accent2)
+
+    /**
+     * A whole theme from a background ([bg], to [bg2] in a gradient) and two
+     * lit colours (ARGB): light or dark from the background, cards a step
+     * away from it, text that reads on it, the drawers and the halos from
+     * the two colours.
+     */
+    fun made(bg: Long, bg2: Long?, accent: Long, accent2: Long): Palette {
+        val b = Color(bg.toInt())
+        val b2 = bg2?.let { Color(it.toInt()) }
+        val a = Color(accent.toInt())
+        val a2 = Color(accent2.toInt())
+        val light = (b.luminance() + (b2 ?: b).luminance()) / 2 > 0.45f
+        val ink = if (light) Color(0xFF2E2630) else Color(0xFFF4F1F8)
+        // Light: cards whiter than the page; dark: a little lighter, toward the text.
+        val up = if (light) Color.White else ink
+        val text = lerp(ink, a, 0.04f)
+        return Palette(
+            bg = b,
+            elev1 = lerp(b, up, if (light) 0.30f else 0.03f),
+            elev2 = lerp(b, up, if (light) 0.60f else 0.08f),
+            elev3 = lerp(b, ink, if (light) 0.12f else 0.15f),
+            surface = lerp(b, up, if (light) 0.50f else 0.05f),
+            text = text, text2 = lerp(text, b, 0.32f), muted = lerp(text, b, 0.52f),
+            accent = a, accent2 = a2, onAccent = if (a.luminance() > 0.5f) Color(0xFF14101A) else Color.White,
+            danger = if (light) Color(0xFFC0473A) else Color(0xFFFF5C6C),
+            line = ink.copy(alpha = if (light) 0.09f else 0.07f), handle = lerp(b, ink, 0.18f), light = light,
+            drawers = listOf(a, a2) + DRAWER_EXTRAS.map { Color(it.toInt()) },
+            glows = if (light) listOf(Glow(a2.copy(alpha = 0.16f), -0.04f, -0.06f, 0.70f), Glow(a.copy(alpha = 0.12f), 1.06f, 0.30f, 0.62f))
+            else listOf(Glow(a.copy(alpha = 0.24f), 0.04f, -0.10f, 0.72f), Glow(a2.copy(alpha = 0.16f), 1.10f, 0.62f, 0.62f), Glow(a.copy(alpha = 0.12f), 0.30f, 1.14f, 0.56f)),
+            bg2 = b2,
+        )
+    }
+
 }
 
 /*
@@ -184,21 +244,31 @@ object Fonts {
 
 /** The theme, its main colour, its fonts and their thickness, as chosen: everything redraws. */
 fun applyLook(prefs: Prefs) {
-    Wu.palette = Palettes.of(prefs.theme).withAccent(prefs.accent)
+    Wu.palette = prefs.palette()
     Fonts.body = Fonts.of(prefs.font, prefs.weight.boost, forText = true)
     Fonts.digits = Fonts.of(prefs.digits, prefs.weight.boost)
 }
 
-/** The palette with [accent] (ARGB) as its main colour; unchanged if null. */
-fun Palette.withAccent(accent: Long?): Palette {
+/** The palette as chosen: the theme (or « Mon thème »), then the main colour or duo. */
+fun Prefs.palette(): Palette =
+    (if (theme == Prefs.Theme.MINE) Palettes.mine(mine) else Palettes.of(theme)).withAccent(accent, accent2)
+
+/**
+ * The palette with [accent] (ARGB) as its main colour, and [accent2] as the
+ * second (a duo), or one matched to [accent]; unchanged if [accent] is null.
+ */
+fun Palette.withAccent(accent: Long?, accent2: Long? = null): Palette {
     if (accent == null) return this
     val c = Color(accent.toInt())
     return copy(
         accent = c,
-        accent2 = lerp(c, if (light) Color.Black else Color.White, 0.25f),
+        accent2 = accent2?.let { Color(it.toInt()) } ?: lerp(c, if (light) Color.Black else Color.White, 0.25f),
         onAccent = if (c.luminance() > 0.5f) Color(0xFF14101A) else Color.White,
     )
 }
+
+/** The page's background: plain, or the theme's gradient. */
+fun Palette.bgBrush(): Brush = Brush.linearGradient(listOf(bg, bg2 ?: bg))
 
 @Composable
 fun WuTheme(content: @Composable () -> Unit) {
@@ -226,7 +296,7 @@ fun WuBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.()
     Box(
         modifier
             .fillMaxSize()
-            .background(Wu.bg)
+            .background(Wu.palette.bgBrush())
             .drawBehind {
                 for (g in Wu.palette.glows) {
                     drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))

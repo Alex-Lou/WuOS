@@ -274,7 +274,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         val before = prefs
         prefs = next
         applyLook(next)
-        val lookChanged = before.theme != next.theme || before.accent != next.accent || before.font != next.font || before.digits != next.digits || before.weight != next.weight
+        val lookChanged = before.palette() != next.palette() || before.font != next.font || before.digits != next.digits || before.weight != next.weight
         viewModelScope.launch(saving) {
             prefsStore.save(next)
             // Our other apps follow the look: told once it is saved (they read the file through LookProvider).

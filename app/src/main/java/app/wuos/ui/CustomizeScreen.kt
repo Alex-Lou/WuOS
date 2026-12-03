@@ -81,7 +81,8 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
         Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
+            ThemePicker(prefs.theme, prefs.mine) { set(prefs.copy(theme = it)) }
+            if (prefs.theme == Prefs.Theme.MINE) MineEditor(prefs.mine) { set(prefs.copy(mine = it)) }
 
             Title("Police des chiffres")
             FontDropdown(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
@@ -97,7 +98,9 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             SizePicker(prefs.textSize) { set(prefs.copy(textSize = it)) }
 
             Title("Couleur principale")
-            ColorPicker(prefs.accent, "Du thème", ACCENTS) { set(prefs.copy(accent = it)) }
+            ColorPicker(prefs.accent.takeIf { prefs.accent2 == null }, "Du thème", ACCENTS) { set(prefs.copy(accent = it, accent2 = null)) }
+            MonoLabel("Duos", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+            DuoPicker(prefs.accent, prefs.accent2) { a, b -> set(prefs.copy(accent = a, accent2 = b)) }
 
             Section("Horloge") {
                 Toggle("Horloge à aiguilles", prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE) { set(prefs.copy(analogClock = it, clockScene = Prefs.ClockScene.NONE)) }
@@ -563,20 +566,81 @@ private val themeNames = listOf(
     Prefs.Theme.NEBULA to "Nébuleuse",
     Prefs.Theme.PAPER to "Papier",
     Prefs.Theme.CYBWU to "CybWu",
+    Prefs.Theme.STARRY to "Nuit étoilée",
+    Prefs.Theme.PEACH to "Pêche douce",
+    Prefs.Theme.FOREST to "Forêt",
+    Prefs.Theme.OCEAN to "Océan",
+    Prefs.Theme.RETRO to "Néon rétro",
+    Prefs.Theme.LAVENDER to "Lavande",
+    Prefs.Theme.SAKURA to "Sakura",
+    Prefs.Theme.AMBER to "Ambre",
+    Prefs.Theme.MINE to "Mon thème",
 )
 
-/** The four themes, two by two, each drawn in its own colours: a tiny home (time, a card, the dock). */
+/** The themes, two by two, each drawn in its own colours: a tiny home (time, a card, the dock). « Mon thème » last. */
 @Composable
-internal fun ThemePicker(selected: Prefs.Theme, onSelect: (Prefs.Theme) -> Unit) {
+internal fun ThemePicker(selected: Prefs.Theme, mine: Prefs.Mine, onSelect: (Prefs.Theme) -> Unit) {
     MonoLabel("Thème", Modifier.padding(start = 4.dp, top = 12.dp, bottom = 10.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         themeNames.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (theme, name) -> ThemeCard(Palettes.of(theme), name, theme == selected, Modifier.weight(1f)) { onSelect(theme) } }
+                row.forEach { (theme, name) ->
+                    val p = if (theme == Prefs.Theme.MINE) Palettes.mine(mine) else Palettes.of(theme)
+                    ThemeCard(p, name, theme == selected, Modifier.weight(1f)) { onSelect(theme) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
+
+/** « Mon thème »: the background (one colour, or a gradient to a second) and the two lit colours. */
+@Composable
+private fun MineEditor(mine: Prefs.Mine, onChange: (Prefs.Mine) -> Unit) {
+    MonoLabel("Fond", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+    ColorChoices(mine.bg, MINE_BACKGROUNDS) { onChange(mine.copy(bg = it)) }
+    MonoLabel("Dégradé du fond vers", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+    ColorPicker(mine.bg2, "Uni", MINE_BACKGROUNDS) { onChange(mine.copy(bg2 = it)) }
+    MonoLabel("Couleur principale", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+    ColorChoices(mine.accent, ACCENTS) { onChange(mine.copy(accent = it)) }
+    MonoLabel("Seconde couleur", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+    ColorChoices(mine.accent2, ACCENTS) { onChange(mine.copy(accent2 = it)) }
+    Hint("WuOS en tire le reste : les cartes, un texte qui se lit, les traits et les halos. Clair ou sombre selon le fond.")
+}
+
+/** Colours to pick one from (always one chosen). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorChoices(selected: Long, colors: List<Long>, onSelect: (Long) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        colors.forEach { c -> Swatch(selected == c, Brush.linearGradient(listOf(Color(c.toInt()), Color(c.toInt()))), null) { onSelect(c) } }
+    }
+}
+
+/** Two colours that go together, set at once as the main and the second colour, on any theme. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DuoPicker(accent: Long?, accent2: Long?, onSelect: (Long, Long) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DUOS.forEach { (a, b) ->
+            Swatch(accent == a && accent2 == b, Brush.linearGradient(listOf(Color(a.toInt()), Color(b.toInt()))), null) { onSelect(a, b) }
+        }
+    }
+}
+
+/** « Mon thème »'s backgrounds: nights first, then lights. */
+private val MINE_BACKGROUNDS = listOf(
+    0xFF140E15, 0xFF0D0B1A, 0xFF0A0E14, 0xFF1A1230, 0xFF3A1D4A, 0xFF2A1650, 0xFF0F1030,
+    0xFF16301F, 0xFF0E3B53, 0xFF1C130B, 0xFF3A2410, 0xFF1E1E22,
+    0xFFF2E9DA, 0xFFFFE8D6, 0xFFFFD1DC, 0xFFFFF0F5, 0xFFEDE7F6, 0xFFE3F2EC, 0xFFE6F1FA, 0xFFFFFFFF,
+)
+
+/** The duos: main colour and second colour. */
+private val DUOS = listOf(
+    0xFFFF5BAA to 0xFFA86BFA, 0xFF2DE2C0 to 0xFF36C7FF, 0xFFF5D04C to 0xFFFF8A65, 0xFFFF7D96 to 0xFFF6B566,
+    0xFF7FC9B4 to 0xFF5B8DEF, 0xFFC98BE0 to 0xFFFF7D96, 0xFF3DDC84 to 0xFFF5D04C, 0xFFFF3D9A to 0xFF22D3EE,
+    0xFF9F8CFF to 0xFFFFD45E, 0xFFFF5C6C to 0xFFFFB86B,
+)
 
 @Composable
 private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -594,7 +658,7 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
                 .fillMaxWidth()
                 .height(92.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(p.bg)
+                .background(p.bgBrush())
                 .drawBehind {
                     for (g in p.glows) {
                         drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))

@@ -63,6 +63,7 @@ ARGB. La couleur principale choisie dans WuOS est déjà appliquée.
 | `font` | texte | police du texte (WUOS, ROUND, LEXEND…) |
 | `digits` | texte | police des chiffres |
 | `weightBoost` | int | graisse ajoutée par WuOS (0, 100, 150…) ; facultatif |
+| `bg2` | couleur | fin du dégradé du fond (`bg` → `bg2`), égale à `bg` si le fond est uni ; ajoutée après coup, une app qui l'ignore reste correcte |
 
 ### Les polices
 
@@ -95,4 +96,5 @@ nuit → papier → WuOS → nuit.
 - WuOS : `look/Look.kt`, `look/LookProvider.kt`, `apps/UpdateActivity.kt`.
 - MemoClock et Fold-Up : `wu/WuLook.kt`, ainsi que le bouton « Nouvelle
   version disponible ».
-- Pas encore fait : Kit-nNote (module Android de Tauri), MemoCat et MemoChat.
+- Kit-nNote : le module Tauri `src-tauri/plugins/wuos` et `src/app/wuos.ts`.
+- Pas encore fait : MemoCat, MemoChat et Nyx.

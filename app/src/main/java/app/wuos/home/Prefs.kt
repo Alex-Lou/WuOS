@@ -54,6 +54,10 @@ data class Prefs(
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,
+    /** With [accent], a duo: the second colour too (ARGB); null: matched to [accent]. */
+    val accent2: Long? = null,
+    /** « Mon thème »'s colours (the theme [Theme.MINE]). */
+    val mine: Mine = Mine(),
     /** How every app looks, unless it has its own in [bubbles]. */
     val bubble: Bubble = Bubble(),
     /** Apps given their own bubble (package → bubble). */
@@ -64,7 +68,19 @@ data class Prefs(
 
 
     /** Braise (warm rose and amber), Nébuleuse (Kit-nNote's night), Papier (light), CybWu (turquoise night). */
-    enum class Theme { BRAISE, NEBULA, PAPER, CYBWU }
+    enum class Theme { BRAISE, NEBULA, PAPER, CYBWU, STARRY, PEACH, FOREST, OCEAN, RETRO, LAVENDER, SAKURA, AMBER, MINE }
+
+    /**
+     * « Mon thème »: the background ([bg], to [bg2] in a gradient if set) and
+     * the two lit colours (ARGB). WuOS works out the rest (cards, text, lines).
+     */
+    @Serializable
+    data class Mine(
+        val bg: Long = 0xFF1A1230,
+        val bg2: Long? = 0xFF3A1D4A,
+        val accent: Long = 0xFFFF7D96,
+        val accent2: Long = 0xFFA86BFA,
+    )
 
     enum class FontChoice {
         WUOS, ROUND, SOFT, COMFY, ELEGANT, HANDWRITTEN, TECHNO,
