@@ -18,6 +18,8 @@ data class Prefs(
     val showClock: Boolean = true,
     /** MemoCat's security state on the home (signing in is asked on the console). */
     val showSecurity: Boolean = false,
+    /** The phone's Téléphone and Messages icons open WuOS's own (off: the phone's apps). */
+    val wuPhone: Boolean = true,
     /** The next events of the phone's agenda on the home (asks Android's permission when switched on). */
     val showAgenda: Boolean = false,
     /** The camera was put in the dock once (taken out afterwards, it stays out). */

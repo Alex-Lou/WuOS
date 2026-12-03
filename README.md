@@ -123,6 +123,16 @@ téléphone.
   WuOS. Ouvre la page d'Android « Application d'accueil » (un message dit
   quoi choisir, par exemple One UI Home) ; WuOS ne revient plus en sortant
   de veille jusqu'à ce qu'on le rouvre.
+- **Téléphone et Messages** (dans WuOS, réglable : Réglages → Téléphone et
+  messages) : les icônes Téléphone et Messages ouvrent ceux de WuOS.
+  Téléphone : Favoris (les contacts ★ d'Android), Récents (manqués en
+  rouge, SIM utilisée), Contacts (recherche sans accents), Clavier. Une
+  fiche par personne : appeler ou écrire, chaque numéro. Messages : les
+  conversations SMS et MMS du téléphone (photos reçues affichées), en
+  bulles, et l'envoi de texte. Avec deux SIM, WuOS demande laquelle à chaque
+  appel et chaque SMS. L'écran d'appel et la réception des SMS restent ceux
+  d'Android ; une photo s'envoie depuis l'app SMS d'Android (📷). Les
+  autorisations sont demandées à la première ouverture.
 - **Sécurité MemoCat** (Réglages → Sécurité MemoCat, ou le widget 🛡️ de
   Personnaliser, éteint par défaut) : pour le premier compte de MemoCat
   seulement. L'état (Calme, Vigilance, Alerte), les connexions des
@@ -139,7 +149,9 @@ téléphone.
 ## Ce que WuOS ne fait pas
 
 Il ne lit les données d'aucune autre app : il voit seulement la liste des apps
-qui ont une icône (et laquelle est l'appareil photo). Ses seules connexions : GitHub, pour la liste de nos apps,
+qui ont une icône (et laquelle est l'appareil photo). Seule exception, si tu ouvres
+Téléphone ou Messages et l'autorises : les contacts, le journal d'appels et les SMS/MMS,
+lus sur le téléphone et jamais envoyés ailleurs. Ses seules connexions : GitHub, pour la liste de nos apps,
 leurs nouvelles versions et leurs APK ; et memocat.fr, seulement si on se
 connecte à la console de sécurité. Installer passe toujours par Android
 (qui demande une fois d'autoriser WuOS à installer des apps). Le rangement et les réglages sont enregistrés dans son dossier privé
@@ -154,6 +166,7 @@ app/src/main/java/app/wuos/
   home/    le rangement : tiroirs, dock, recherche (pur Kotlin, testé) et sa sauvegarde
   apps/    nos apps, les apps installées (liste, icônes, lancer), le web
   system/  ce que l'accueil lit d'Android (réveil, stockage, écran d'accueil)
+  phone/   Téléphone et Messages : contacts, appels, SIM, SMS/MMS (lecture), envoi de SMS
   security/ la console MemoCat : contrat de l'API, STOMP, jeton chiffré, état en direct
   ui/      écrans Compose (thèmes, glisser-déposer, logo loup)
 ```

@@ -81,6 +81,10 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             WuosFirst(model, onBecomeHome)
             KeyboardSettings(model)
             Section("MemoCat") { Line("Sécurité MemoCat", onClick = onSecurity) }
+            Section("Téléphone et messages") {
+                Toggle("Téléphone et Messages de WuOS", prefs.wuPhone) { set(prefs.copy(wuPhone = it)) }
+                Note(if (prefs.wuPhone) "Les icônes Téléphone et Messages ouvrent ceux de WuOS. L'écran d'appel et la réception des SMS restent ceux d'Android." else "Les icônes Téléphone et Messages ouvrent les apps du téléphone.")
+            }
 
             HiddenApps(model)
             Tidying(model)

@@ -1,0 +1,359 @@
+package app.wuos.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wuos.phone.CallGroup
+import app.wuos.phone.Person
+import app.wuos.phone.PhoneData
+import app.wuos.phone.PhoneStore
+import app.wuos.phone.PhoneText
+
+/** Green, the colour of « call » in every theme. */
+private val CallGreen = Color(0xFF34C759)
+
+private enum class Tab(val title: String) { FAVORITES("Favoris"), RECENT("Récents"), CONTACTS("Contacts"), PAD("Clavier") }
+
+/** Who to show in the sheet: a contact, or a number alone (unknown). */
+private data class Who(val person: Person?, val number: String)
+
+/**
+ * WuOS's phone: favourites, recent calls, contacts, keypad. Calls go through
+ * Android (its own call screen), on the SIM chosen when there are two.
+ */
+@Composable
+fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Unit) {
+    WatchPhone(store)
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(PhoneData.hasAll(context, PhoneData.CALLS)) }
+    var tab by rememberSaveable { mutableStateOf(Tab.RECENT) }
+    var shown by remember { mutableStateOf<Who?>(null) }
+    val ask = remember { SimAsk() }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Header("Téléphone", onBack)
+        if (!granted) {
+            PermissionCard(
+                "Téléphone dans WuOS",
+                "Pour afficher tes contacts et tes appels récents, et appeler d'ici, WuOS a besoin de les lire. Tout reste sur le téléphone ; l'appel lui-même passe par l'écran d'appel d'Android.",
+                PhoneData.CALLS,
+            ) { granted = PhoneData.hasAll(context, PhoneData.CALLS); store.reload() }
+            return@Column
+        }
+        Tabs(tab) { tab = it }
+        Box(Modifier.weight(1f)) {
+            when (tab) {
+                Tab.FAVORITES -> Favorites(store, onOpen = { p -> shown = Who(p, p.numbers.firstOrNull()?.number.orEmpty()) }) { p ->
+                    p.numbers.singleOrNull()?.let { store.callWith(ask, it.number) } ?: run { shown = Who(p, p.numbers.firstOrNull()?.number.orEmpty()) }
+                }
+                Tab.RECENT -> Recents(store, onCall = { store.callWith(ask, it) }) { g ->
+                    shown = Who(store.directory[PhoneText.key(g.first.number)], g.first.number)
+                }
+                Tab.CONTACTS -> Contacts(store) { p -> shown = Who(p, p.numbers.firstOrNull()?.number.orEmpty()) }
+                Tab.PAD -> Pad(store) { store.callWith(ask, it) }
+            }
+        }
+    }
+
+    shown?.let { who ->
+        ContactSheet(
+            who, onDismiss = { shown = null },
+            onCall = { shown = null; store.callWith(ask, it) },
+            onMessage = { shown = null; onMessage(it) },
+        )
+    }
+    SimDialog(ask, store.sims, "Appeler avec")
+}
+
+@Composable
+internal fun Header(title: String, onBack: () -> Unit, end: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour", onClick = onBack), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
+        }
+        Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() })
+        end()
+    }
+}
+
+@Composable
+private fun Tabs(current: Tab, onSelect: (Tab) -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Wu.surface).padding(4.dp),
+    ) {
+        Tab.entries.forEach { t ->
+            val on = t == current
+            Text(
+                t.title, color = if (on) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                textAlign = TextAlign.Center, maxLines = 1,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (on) Wu.teal else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(t) }.padding(vertical = 9.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Empty(text: String) {
+    Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp))
+}
+
+// ------------------------------------------------------------------ favourites
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Favorites(store: PhoneStore, onOpen: (Person) -> Unit, onCall: (Person) -> Unit) {
+    val favorites = store.people.filter { it.starred }
+    if (favorites.isEmpty()) {
+        if (store.loaded) Empty("Pas encore de favoris. Ce sont les contacts marqués ★ dans Android : ouvre une personne, puis « Modifier dans Contacts ».")
+        return
+    }
+    LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        items(favorites, key = { it.id }) { p ->
+            Column(
+                Modifier.clip(RoundedCornerShape(18.dp)).combinedClickable(onClick = { onCall(p) }, onLongClick = { onOpen(p) }, onClickLabel = "Appeler ${p.name}")
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Avatar(p.name, p.photo, 76.dp)
+                Text(p.name.substringBefore(' '), color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ recent calls
+
+@Composable
+private fun Recents(store: PhoneStore, onCall: (String) -> Unit, onInfo: (CallGroup) -> Unit) {
+    if (store.calls.isEmpty()) {
+        if (store.loaded) Empty("Aucun appel pour l'instant")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+        items(store.calls, key = { it.first.id }) { g ->
+            val c = g.first
+            val person = store.directory[PhoneText.key(c.number)]
+            val name = person?.name ?: c.name ?: c.number.ifBlank { "Numéro masqué" }
+            val kind = PhoneText.kind(c.type)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = c.number.isNotBlank(), onClickLabel = "Rappeler $name") { onCall(c.number) }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(name, person?.photo)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(
+                        name + if (g.count > 1) "  (${g.count})" else "",
+                        color = if (kind == PhoneText.Kind.MISSED) Wu.danger else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val arrow = when (kind) { PhoneText.Kind.OUT -> "↗ Sortant"; PhoneText.Kind.IN -> "↙ Entrant"; PhoneText.Kind.MISSED -> "↙ Manqué" }
+                    val bits = listOfNotNull(arrow, simShort(store.sims, c.account), PhoneText.duration(c.duration).ifBlank { null })
+                    Text(bits.joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
+                }
+                Text(PhoneText.day(c.at), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Détails de $name") { onInfo(g) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Info, contentDescription = null, tint = Wu.teal, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ contacts
+
+@Composable
+private fun Contacts(store: PhoneStore, onOpen: (Person) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = remember(store.people, query) { PhoneText.search(store.people, query) }
+    Column {
+        SearchField(query, { query = it }, "Chercher un nom ou un numéro", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (found.isEmpty() && store.loaded) Empty(if (query.isBlank()) "Aucun contact" else "Personne ne s'appelle comme ça")
+        LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            var letter = ""
+            for (p in found) {
+                val first = PhoneText.fold(p.name).firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() }?.toString() ?: "#"
+                if (first != letter && query.isBlank()) {
+                    letter = first
+                    item(key = "letter-$first") { MonoLabel(first, Modifier.padding(start = 10.dp, top = 14.dp, bottom = 4.dp)) }
+                }
+                item(key = p.id) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Ouvrir ${p.name}") { onOpen(p) }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(p.name, p.photo, 40.dp)
+                        Text(p.name, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = 12.dp))
+                        if (p.starred) Text("★", color = Wu.teal, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ keypad
+
+private val keys = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ", "*" to "", "0" to "+", "#" to "")
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Pad(store: PhoneStore, onCall: (String) -> Unit) {
+    var number by rememberSaveable { mutableStateOf("") }
+    val matches = remember(store.people, number) {
+        if (number.length < 3) emptyList() else store.people.filter { p -> p.numbers.any { it.number.filter(Char::isDigit).contains(number.filter(Char::isDigit)) } }.take(3)
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            number.ifEmpty { " " }, color = Wu.text, fontFamily = Fonts.digits, fontSize = if (number.length > 12) 28.sp else 36.sp,
+            maxLines = 1, modifier = Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp),
+        )
+        Column(Modifier.height(96.dp).padding(horizontal = 24.dp)) {
+            matches.forEach { p ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable { number = p.numbers.first { it.number.filter(Char::isDigit).contains(number.filter(Char::isDigit)) }.number.filter { it.isDigit() || it == '+' } }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(p.name, p.photo, 22.dp)
+                    Text(p.name, color = Wu.teal, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
+                }
+            }
+        }
+        keys.chunked(3).forEach { row ->
+            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                row.forEach { (digit, letters) ->
+                    Column(
+                        Modifier.size(78.dp).clip(CircleShape).background(Wu.surface)
+                            .combinedClickable(
+                                onClick = { if (number.length < 25) number += digit },
+                                onLongClick = { if (digit == "0") number += "+" else if (number.length < 25) number += digit },
+                                onClickLabel = digit,
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(digit, color = Wu.text, fontFamily = Fonts.digits, fontSize = 30.sp)
+                        if (letters.isNotEmpty()) Text(letters, color = Wu.text2, fontFamily = Fonts.body, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 10.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(78.dp + 22.dp))
+            Box(
+                Modifier.size(78.dp).clip(CircleShape).background(if (number.isBlank()) CallGreen.copy(alpha = 0.4f) else CallGreen)
+                    .clickable(enabled = number.isNotBlank(), role = Role.Button, onClickLabel = "Appeler") { onCall(number) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+            Box(
+                Modifier.padding(start = 22.dp).size(78.dp).clip(CircleShape)
+                    .combinedClickable(enabled = number.isNotEmpty(), onClick = { number = number.dropLast(1) }, onLongClick = { number = "" }, onClickLabel = "Effacer"),
+                contentAlignment = Alignment.Center,
+            ) { if (number.isNotEmpty()) Text("⌫", color = Wu.text2, fontSize = 26.sp) }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ a contact, or a number
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContactSheet(who: Who, onDismiss: () -> Unit, onCall: (String) -> Unit, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val p = who.person
+    val name = p?.name ?: who.number
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Wu.elev1, contentColor = Wu.text) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(name, p?.photo, 88.dp)
+            Text(name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp, bottom = 14.dp))
+            val numbers = p?.numbers?.takeIf { it.isNotEmpty() } ?: listOf(app.wuos.phone.Number(who.number))
+            numbers.forEach { n ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Wu.surface).border(1.dp, Wu.line, RoundedCornerShape(16.dp))
+                        .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        if (n.label.isNotBlank()) Text(n.label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                        Text(n.number, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp)
+                    }
+                    RoundAction("✉", Wu.teal, "Message à ${n.number}") { onMessage(n.number) }
+                    RoundAction(null, CallGreen, "Appeler ${n.number}") { onCall(n.number) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (p != null) WideButton("Modifier dans Contacts", quiet = true) { PhoneData.showContact(context, p.id) }
+            else if (who.number.isNotBlank()) WideButton("Ajouter aux contacts", quiet = true) { PhoneData.addContact(context, who.number) }
+        }
+    }
+}
+
+@Composable
+private fun RoundAction(glyph: String?, color: Color, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (glyph == null) Icon(Icons.Filled.Call, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        else Text(glyph, color = color, fontSize = 20.sp)
+    }
+}

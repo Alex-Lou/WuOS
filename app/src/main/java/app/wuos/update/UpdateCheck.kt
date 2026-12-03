@@ -15,9 +15,17 @@ object UpdateCheck {
 
     fun buildOfTag(tag: String?): Int? = tag?.let { Regex("-build\\.(\\d+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
+    /** The last answer and when it came: GitHub allows 60 questions an hour, so at most one every 10 min. */
+    private var last = false
+    private var lastAt = 0L
+    private const val PAUSE_MS = 10 * 60_000L
+
     suspend fun isUpdateAvailable(): Boolean = withContext(Dispatchers.IO) {
         if (!BuildConfig.FROM_CI) return@withContext false // local build
-        runCatching {
+        val now = System.currentTimeMillis()
+        if (lastAt != 0L && now - lastAt < PAUSE_MS) return@withContext last
+        lastAt = now
+        last = runCatching {
             val c = URL(LATEST_API).openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
             c.setRequestProperty("Accept", "application/vnd.github+json")
@@ -28,5 +36,6 @@ object UpdateCheck {
                 c.disconnect()
             }
         }.getOrDefault(false)
+        last
     }
 }

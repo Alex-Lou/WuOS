@@ -172,7 +172,7 @@ fun HomeScreen(
                 }
             }
         }
-        UpdatePill(model, Modifier.padding(start = 20.dp, top = 8.dp))
+        UpdatePill(model, resumed, Modifier.padding(start = 20.dp, top = 8.dp))
         val behind = model.updates.count { it !in model.installing }
         if (behind > 0) {
             val n = behind

@@ -24,6 +24,7 @@ import app.wuos.home.Prefs
 import app.wuos.home.dockCamera
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
+import app.wuos.phone.PhoneStore
 import app.wuos.security.SecurityStore
 import app.wuos.system.Device
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,13 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /** MemoCat's security console (its link opens only while it is on screen). */
     val security = SecurityStore(app, viewModelScope)
+
+    /** WuOS's Téléphone and Messages (read only while one of them is on screen). */
+    val phone = PhoneStore(app, viewModelScope)
+
+    /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
+    enum class Want { PHONE, MESSAGES }
+    var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
     var ours by mutableStateOf(Family.apps)
@@ -268,8 +276,21 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens the app and counts it for "Souvent utilisées". False if it could not be opened. */
-    fun open(context: Context, pkg: String): Boolean =
-        Installed.launch(context, pkg).also { if (it) update(recordLaunch(layout, pkg)) }
+    fun open(context: Context, pkg: String): Boolean {
+        if (prefs.wuPhone) {
+            val inside = when (pkg) {
+                Device.defaultDialer(context) -> Want.PHONE
+                Device.defaultSms(context) -> Want.MESSAGES
+                else -> null
+            }
+            if (inside != null) {
+                want = inside
+                update(recordLaunch(layout, pkg))
+                return true
+            }
+        }
+        return Installed.launch(context, pkg).also { if (it) update(recordLaunch(layout, pkg)) }
+    }
 
     fun isInstalled(pkg: String?) = pkg != null && apps.any { it.pkg == pkg }
 }

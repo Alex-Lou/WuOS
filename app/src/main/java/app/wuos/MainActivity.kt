@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
 import app.wuos.ui.SecurityScreen
+import app.wuos.ui.PhoneScreen
+import app.wuos.ui.MessagesScreen
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
@@ -61,7 +63,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Phone, Messages }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -135,11 +137,21 @@ class MainActivity : ComponentActivity() {
                     // The security console too (from its widget on the home, or from the settings).
                     var securityFrom by rememberSaveable { mutableStateOf(Screen.Home) }
 
+                    // An icon asked for WuOS's Téléphone or Messages (see WuModel.open).
+                    LaunchedEffect(model.want) {
+                        val want = model.want ?: return@LaunchedEffect
+                        model.want = null
+                        query = ""
+                        if (want == WuModel.Want.MESSAGES) model.phone.close()
+                        screen = if (want == WuModel.Want.PHONE) Screen.Phone else Screen.Messages
+                    }
+
                     BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {
                         when {
                             query.isNotEmpty() -> query = ""
                             screen == Screen.Customize -> screen = customizeFrom
                             screen == Screen.Security -> screen = securityFrom
+                            screen == Screen.Messages && model.phone.threadWith.isNotEmpty() -> model.phone.close()
                             screen != Screen.Home -> screen = Screen.Home
                             // On the home screen of the phone, Back stays here.
                         }
@@ -212,6 +224,11 @@ class MainActivity : ComponentActivity() {
                                 )
                                 Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
                                 Screen.Security -> SecurityScreen(model.security, onBack = { screen = securityFrom })
+                                Screen.Phone -> PhoneScreen(model.phone, onBack = { screen = Screen.Home }) { number ->
+                                    model.phone.openWith(number)
+                                    screen = Screen.Messages
+                                }
+                                Screen.Messages -> MessagesScreen(model.phone, onBack = { model.phone.close(); screen = Screen.Home })
                             }
                         }
 

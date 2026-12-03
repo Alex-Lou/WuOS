@@ -286,10 +286,11 @@ fun WordMark(size: Int) {
 
 /** "Nouvelle version disponible": WuOS downloads its new APK and installs it over itself. */
 @Composable
-fun UpdatePill(model: WuModel, modifier: Modifier = Modifier) {
+fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var available by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { available = UpdateCheck.isUpdateAvailable() }
+    // Asked again each time the home comes back: WuOS stays open for days (UpdateCheck asks GitHub at most every 10 min).
+    LaunchedEffect(resumed) { available = UpdateCheck.isUpdateAvailable() }
     if (!available) return
     Text(
         "↓  Nouvelle version disponible",
