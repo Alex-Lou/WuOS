@@ -6,8 +6,10 @@ plugins {
 }
 
 // CI passes the run number (-PbuildNumber=N): it is the versionCode, and the
-// app compares it with the latest release to offer updates. Local builds: 1.
-val buildNumber = (findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+// app compares it with the latest release to offer updates. Local builds: 1,
+// and they never look for updates (FROM_CI false).
+val ciBuildNumber = (findProperty("buildNumber") as String?)?.toIntOrNull()
+val buildNumber = ciBuildNumber ?: 1
 
 android {
     namespace = "app.wuos"
@@ -20,6 +22,7 @@ android {
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
         buildConfigField("int", "BUILD_NUMBER", buildNumber.toString())
+        buildConfigField("boolean", "FROM_CI", (ciBuildNumber != null).toString())
     }
 
     // Release signing comes from the environment (GitHub secrets in CI).

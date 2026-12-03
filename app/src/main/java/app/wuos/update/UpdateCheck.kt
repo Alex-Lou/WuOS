@@ -16,7 +16,7 @@ object UpdateCheck {
     fun buildOfTag(tag: String?): Int? = tag?.let { Regex("-build\\.(\\d+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
     suspend fun isUpdateAvailable(): Boolean = withContext(Dispatchers.IO) {
-        if (BuildConfig.BUILD_NUMBER <= 1) return@withContext false // local build
+        if (!BuildConfig.FROM_CI) return@withContext false // local build
         runCatching {
             val c = URL(LATEST_API).openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
