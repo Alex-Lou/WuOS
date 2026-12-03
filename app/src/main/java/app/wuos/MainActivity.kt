@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
+import app.wuos.ui.SecurityScreen
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
@@ -60,7 +61,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize }
+private enum class Screen { Home, Drawers, Settings, Customize, Security }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -131,11 +132,14 @@ class MainActivity : ComponentActivity() {
                     var later by rememberSaveable { mutableStateOf(false) }
                     // Personnaliser goes back where it was opened from (the home or the settings).
                     var customizeFrom by rememberSaveable { mutableStateOf(Screen.Home) }
+                    // The security console too (from its widget on the home, or from the settings).
+                    var securityFrom by rememberSaveable { mutableStateOf(Screen.Home) }
 
                     BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {
                         when {
                             query.isNotEmpty() -> query = ""
                             screen == Screen.Customize -> screen = customizeFrom
+                            screen == Screen.Security -> screen = securityFrom
                             screen != Screen.Home -> screen = Screen.Home
                             // On the home screen of the phone, Back stays here.
                         }
@@ -193,6 +197,7 @@ class MainActivity : ComponentActivity() {
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onBecomeHome = if (isHome || later) null else askBecomeHome,
                                     onLater = { later = true },
+                                    onSecurity = { query = ""; securityFrom = Screen.Home; screen = Screen.Security },
                                 )
                                 Screen.Drawers -> DrawersScreen(
                                     model, query, { query = it },
@@ -203,8 +208,10 @@ class MainActivity : ComponentActivity() {
                                 Screen.Settings -> SettingsScreen(
                                     model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome,
                                     onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
+                                    onSecurity = { securityFrom = Screen.Settings; screen = Screen.Security },
                                 )
                                 Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
+                                Screen.Security -> SecurityScreen(model.security, onBack = { screen = securityFrom })
                             }
                         }
 

@@ -63,7 +63,7 @@ import app.wuos.system.Device
  * the hidden apps, and the tidying up at the bottom.
  */
 @Composable
-fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit) {
+fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit, onSecurity: () -> Unit = {}) {
     val prefs = model.prefs
     val set = model::updatePrefs
 
@@ -80,6 +80,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             CustomizeLink(onCustomize)
             WuosFirst(model, onBecomeHome)
             KeyboardSettings(model)
+            Section("MemoCat") { Line("Sécurité MemoCat", onClick = onSecurity) }
 
             HiddenApps(model)
             Tidying(model)

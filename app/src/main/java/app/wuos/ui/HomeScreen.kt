@@ -95,6 +95,7 @@ fun HomeScreen(
     onAppMenu: (String) -> Unit,
     onBecomeHome: (() -> Unit)? = null,
     onLater: () -> Unit = {},
+    onSecurity: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // The discreet cross to leave WuOS, for a few seconds after a double tap at the top right.
@@ -194,7 +195,7 @@ fun HomeScreen(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
             if (onBecomeHome != null) BecomeHome(onBecomeHome, onLater)
             FreshApp(model, onAppMenu)
-            Widgets(model, resumed)
+            Widgets(model, resumed, onSecurity)
             Favorites(model, onAppMenu)
             if (model.prefs.showFrequent) Frequent(model, onAppMenu)
         }
@@ -394,7 +395,7 @@ private fun AgendaCard(resumed: Int) {
 }
 
 @Composable
-private fun Widgets(model: WuModel, resumed: Int) {
+private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
     val context = LocalContext.current
     val prefs = model.prefs
     val alarm = remember(resumed) { Device.nextAlarm(context) }
@@ -413,6 +414,8 @@ private fun Widgets(model: WuModel, resumed: Int) {
     }
 
     if (prefs.showAgenda) AgendaCard(resumed)
+
+    if (prefs.showSecurity) SecurityWidget(model.security, onSecurity)
 
     // No alarm set: no alarm card (nothing to show).
     val showAlarm = prefs.showAlarm && alarm != null

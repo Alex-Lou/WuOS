@@ -1,0 +1,93 @@
+package app.wuos.security
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+
+/**
+ * The MemoCat security console's contract (v1), as MemoCat's server sends
+ * it. Unknown fields are ignored and missing ones take their default, so a
+ * newer server does not break WuOS.
+ */
+val SecurityJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    coerceInputValues = true
+}
+
+@Serializable
+data class Overview(
+    /** calm, watch or alert. */
+    val state: String = "calm",
+    val summary: String = "",
+    val lastEventAt: String? = null,
+    val last24h: Counts = Counts(),
+    val repelled30d: Int = 0,
+    val now: Now = Now(),
+    val gates: List<Gate> = emptyList(),
+)
+
+@Serializable
+data class Counts(val success: Int = 0, val refused: Int = 0, val blocked: Int = 0)
+
+@Serializable
+data class Now(val bannedIps: Int = 0, val lockedNames: Int = 0, val trustedDevices: Int? = null, val pendingRequests: Int? = null)
+
+/** One door of the labyrinth: on, warn or off. */
+@Serializable
+data class Gate(val id: String = "", val name: String = "", val detail: String = "", val status: String = "on", val figure: String = "")
+
+@Serializable
+data class Event(
+    val id: Long,
+    val at: String,
+    val kind: String = "",
+    /** info, warning or critical. */
+    val severity: String = "info",
+    /** success, refused or blocked. */
+    val result: String = "success",
+    val door: String? = null,
+    /** The name typed, in small letters, even if it does not exist. */
+    val username: String? = null,
+    /** The first name when it is one of our accounts. */
+    val account: String? = null,
+    val ip: String? = null,
+    val device: String? = null,
+    val userAgent: String? = null,
+    val detail: String? = null,
+)
+
+@Serializable
+data class EventsPage(val items: List<Event> = emptyList(), val nextBefore: Long? = null)
+
+@Serializable
+data class Ban(
+    val ip: String,
+    val bannedAt: String = "",
+    /** null: for good. */
+    val until: String? = null,
+    val reason: String = "",
+    val failures: Int = 0,
+    /** Tries refused since the ban. */
+    val attempts: Int = 0,
+    /** How many times this address was banned. */
+    val strikes: Int = 0,
+    /** false: over, kept 90 days for repeat offences. */
+    val active: Boolean = true,
+)
+
+@Serializable
+data class LoginReply(val token: String, val expiresAt: String? = null)
+
+@Serializable
+data class LoginRequest(val username: String, val password: String, val deviceKey: String, val deviceName: String)
+
+@Serializable
+data class ApiError(val status: Int = 0, val error: String = "", val message: String = "")
+
+/** A live message: an event, a ban, or a ban lifted ({ip}). */
+@Serializable
+data class Push(val type: String, val data: JsonElement)
+
+@Serializable
+data class Unban(val ip: String)

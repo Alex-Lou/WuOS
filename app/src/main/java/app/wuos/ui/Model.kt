@@ -24,6 +24,7 @@ import app.wuos.home.Prefs
 import app.wuos.home.dockCamera
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
+import app.wuos.security.SecurityStore
 import app.wuos.system.Device
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +51,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         private set
     var prefs by mutableStateOf(Prefs())
         private set
+
+    /** MemoCat's security console (its link opens only while it is on screen). */
+    val security = SecurityStore(app, viewModelScope)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
     var ours by mutableStateOf(Family.apps)

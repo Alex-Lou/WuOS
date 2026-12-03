@@ -1,0 +1,269 @@
+package app.wuos.security
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+
+/**
+ * The console's state, for the screen and the home widget: the account,
+ * the overview, the journal, the bans, and the link (live, every 10 s, or
+ * none). The link is open only while someone looks ([watch]): live through
+ * STOMP; if that fails, a refresh every 10 s and a new try at live later.
+ * Everything changes on the main thread.
+ */
+class SecurityStore(context: Context, private val scope: CoroutineScope) {
+    enum class Link { OFF, CONNECTING, LIVE, POLLING }
+
+    private val vault = Vault(context.applicationContext)
+    private val api = SecurityApi()
+
+    var signedIn by mutableStateOf(vault.token != null); private set
+    var username by mutableStateOf(vault.username); private set
+    var overview by mutableStateOf<Overview?>(null); private set
+    var events by mutableStateOf<List<Event>>(emptyList()); private set
+    var nextBefore by mutableStateOf<Long?>(null); private set
+    var bans by mutableStateOf<List<Ban>>(emptyList()); private set
+    /** The journal's filter: null (all), info, warning or critical. */
+    var severity by mutableStateOf<String?>(null); private set
+    var link by mutableStateOf(Link.OFF); private set
+    /** What went wrong last, in words (null: nothing). */
+    var problem by mutableStateOf<String?>(null); private set
+    var loadingMore by mutableStateOf(false); private set
+    /** The newest event that came live, to show it a moment brighter. */
+    var fresh by mutableStateOf<Long?>(null); private set
+
+    private var watchers = 0
+    private var socket: WebSocket? = null
+    private var poller: Job? = null
+    private var beat: Job? = null
+    private var retry: Job? = null
+    private var overviewAgain: Job? = null
+
+    /** Someone looks (the console, or the widget): the link opens. Call the returned function when they stop. */
+    fun watch(): () -> Unit {
+        watchers++
+        if (watchers == 1) start()
+        var done = false
+        return {
+            if (!done) {
+                done = true
+                watchers--
+                if (watchers == 0) stop()
+            }
+        }
+    }
+
+    suspend fun signIn(user: String, password: String): Boolean {
+        problem = null
+        return when (val r = api.login(LoginRequest(user.trim(), password, vault.deviceKey, vault.deviceName))) {
+            is Reply.Ok -> {
+                vault.token = r.value.token
+                vault.expiresAt = r.value.expiresAt
+                vault.username = user.trim()
+                username = user.trim()
+                signedIn = true
+                if (watchers > 0) start()
+                true
+            }
+            Reply.SignedOut -> { problem = "Nom ou mot de passe incorrect"; false }
+            Reply.NotAllowed -> { problem = "Accès refusé : ce compte n'a pas la console, ou cette adresse est bannie"; false }
+            Reply.TooMany -> { problem = "Trop d'essais : réessaie dans un moment"; false }
+            is Reply.Failed -> { problem = r.message; false }
+        }
+    }
+
+    fun signOut() {
+        stop()
+        vault.token = null
+        signedIn = false
+        overview = null
+        events = emptyList()
+        bans = emptyList()
+        nextBefore = null
+    }
+
+    fun filter(level: String?) {
+        if (level == severity) return
+        severity = level
+        events = emptyList()
+        nextBefore = null
+        scope.launch { loadEvents(fresh = true) }
+    }
+
+    fun loadMore() {
+        val before = nextBefore ?: return
+        if (loadingMore) return
+        loadingMore = true
+        scope.launch {
+            val token = vault.token ?: return@launch signedOutNow()
+            handle(api.events(token, before, severity)) { page ->
+                events = Feed.merge(events, page.items)
+                nextBefore = page.nextBefore
+            }
+            loadingMore = false
+        }
+    }
+
+    /** Lift a ban (asked for and confirmed on screen). */
+    suspend fun unban(ip: String): Boolean {
+        val token = vault.token ?: run { signedOutNow(); return false }
+        var ok = false
+        handle(api.unban(token, ip)) {
+            bans = Feed.withoutBan(bans, ip)
+            ok = true
+        }
+        if (ok) refreshOverview()
+        return ok
+    }
+
+    // ------------------------------------------------------------------ the link
+
+    private fun start() {
+        val token = vault.token
+        if (token == null) {
+            signedIn = false
+            return
+        }
+        scope.launch { refreshAll() }
+        connect(token)
+    }
+
+    private fun stop() {
+        retry?.cancel()
+        poller?.cancel()
+        beat?.cancel()
+        socket?.close(1000, null)
+        socket = null
+        link = Link.OFF
+    }
+
+    private suspend fun refreshAll() {
+        refreshOverview()
+        loadEvents(fresh = true)
+        val token = vault.token ?: return
+        handle(api.bans(token)) { bans = it }
+    }
+
+    private suspend fun refreshOverview() {
+        val token = vault.token ?: return signedOutNow()
+        handle(api.overview(token)) { overview = it }
+    }
+
+    /** The first page of the journal, merged into what is shown. */
+    private suspend fun loadEvents(fresh: Boolean) {
+        val token = vault.token ?: return signedOutNow()
+        handle(api.events(token, null, severity)) { page ->
+            events = if (fresh && events.isEmpty()) page.items else Feed.merge(events, page.items)
+            if (nextBefore == null || fresh) nextBefore = page.nextBefore ?: nextBefore
+        }
+    }
+
+    private fun connect(token: String) {
+        if (watchers == 0) return
+        socket?.cancel()
+        link = Link.CONNECTING
+        val request = Request.Builder().url(SecurityApi.SOCKET).build()
+        socket = api.client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(Stomp.connect(SecurityApi.HOST, token))
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                for (frame in Stomp.parse(text)) scope.launch { onFrame(webSocket, frame) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                scope.launch { if (socket === webSocket) fallBack(response?.code) }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                scope.launch { if (socket === webSocket) fallBack(null) }
+            }
+        })
+    }
+
+    private fun onFrame(ws: WebSocket, frame: Stomp.Frame) {
+        if (ws !== socket) return
+        when (frame.command) {
+            "CONNECTED" -> {
+                ws.send(Stomp.subscribe("security", SecurityApi.QUEUE))
+                link = Link.LIVE
+                poller?.cancel()
+                // Our heart-beat every 10 s, as agreed.
+                beat?.cancel()
+                beat = scope.launch { while (isActive) { delay(10_000); socket?.send("\n") } }
+            }
+            "MESSAGE" -> runCatching { SecurityJson.decodeFromString(Push.serializer(), frame.body) }.getOrNull()?.let { push ->
+                when (push.type) {
+                    "event" -> runCatching { SecurityJson.decodeFromJsonElement(Event.serializer(), push.data) }.getOrNull()?.let { e ->
+                        if (severity == null || e.severity == severity) events = Feed.merge(events, listOf(e))
+                        fresh = e.id
+                    }
+                    "ban" -> runCatching { SecurityJson.decodeFromJsonElement(Ban.serializer(), push.data) }.getOrNull()?.let { bans = Feed.withBan(bans, it) }
+                    "unban" -> runCatching { SecurityJson.decodeFromJsonElement(Unban.serializer(), push.data) }.getOrNull()?.let { bans = Feed.withoutBan(bans, it.ip) }
+                }
+                // After a message, read the overview again (once, if several come together).
+                overviewAgain?.cancel()
+                overviewAgain = scope.launch { delay(400); refreshOverview() }
+            }
+            "ERROR" -> {
+                val auth = frame.headers["message"].orEmpty().contains("auth", ignoreCase = true) || frame.body.contains("401")
+                ws.close(1000, null)
+                if (auth && vault.token != null) scope.launch { refreshOverview() } // a 401 there signs out
+                fallBack(null)
+            }
+        }
+    }
+
+    /** Live failed: refresh every 10 s, and try live again a little later. */
+    private fun fallBack(code: Int?) {
+        beat?.cancel()
+        socket = null
+        if (watchers == 0 || !signedIn) {
+            link = Link.OFF
+            return
+        }
+        if (code == 401) return signedOutNow()
+        link = Link.POLLING
+        if (poller?.isActive != true) poller = scope.launch {
+            while (isActive && watchers > 0) {
+                delay(10_000)
+                refreshOverview()
+                loadEvents(fresh = false)
+                vault.token?.let { t -> handle(api.bans(t)) { bans = it } }
+            }
+        }
+        retry?.cancel()
+        retry = scope.launch {
+            delay(60_000)
+            vault.token?.let { if (watchers > 0 && link == Link.POLLING) connect(it) }
+        }
+    }
+
+    private fun signedOutNow() {
+        stop()
+        vault.token = null
+        signedIn = false
+        problem = "Session terminée : reconnecte-toi"
+    }
+
+    private inline fun <T> handle(reply: Reply<T>, onOk: (T) -> Unit) {
+        when (reply) {
+            is Reply.Ok -> { problem = null; onOk(reply.value) }
+            Reply.SignedOut -> signedOutNow()
+            Reply.NotAllowed -> problem = "Accès refusé (403) : pas le compte de la console, ou adresse bannie"
+            Reply.TooMany -> problem = "Trop de demandes : un instant"
+            is Reply.Failed -> problem = reply.message
+        }
+    }
+}

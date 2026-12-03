@@ -123,6 +123,15 @@ téléphone.
   WuOS. Ouvre la page d'Android « Application d'accueil » (un message dit
   quoi choisir, par exemple One UI Home) ; WuOS ne revient plus en sortant
   de veille jusqu'à ce qu'on le rouvre.
+- **Sécurité MemoCat** (Réglages → Sécurité MemoCat, ou le widget 🛡️ de
+  Personnaliser, éteint par défaut) : pour le premier compte de MemoCat
+  seulement. L'état (Calme, Vigilance, Alerte), les connexions des
+  dernières 24 h, les portes du labyrinthe, le journal (filtrable, en
+  direct), les adresses bannies avec « Lever ». Connexion par nom et mot de
+  passe : le mot de passe n'est jamais gardé, seulement le jeton (24 h),
+  chiffré par une clé du Keystore d'Android. En direct (STOMP sur
+  WebSocket) seulement tant que l'écran ou le widget est visible ; sinon
+  rafraîchi toutes les 10 s. Aucune notification en arrière-plan.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).
@@ -131,19 +140,21 @@ téléphone.
 
 Il ne lit les données d'aucune autre app : il voit seulement la liste des apps
 qui ont une icône (et laquelle est l'appareil photo). Ses seules connexions : GitHub, pour la liste de nos apps,
-leurs nouvelles versions et leurs APK. Installer passe toujours par Android
+leurs nouvelles versions et leurs APK ; et memocat.fr, seulement si on se
+connecte à la console de sécurité. Installer passe toujours par Android
 (qui demande une fois d'autoriser WuOS à installer des apps). Le rangement et les réglages sont enregistrés dans son dossier privé
 (`layout.json`, `prefs.json`).
 
 ## Stack
 
-Kotlin + Jetpack Compose, natif. Seulement AndroidX et kotlinx.
+Kotlin + Jetpack Compose, natif. AndroidX, kotlinx, et OkHttp (pour la console MemoCat).
 
 ```
 app/src/main/java/app/wuos/
   home/    le rangement : tiroirs, dock, recherche (pur Kotlin, testé) et sa sauvegarde
   apps/    nos apps, les apps installées (liste, icônes, lancer), le web
   system/  ce que l'accueil lit d'Android (réveil, stockage, écran d'accueil)
+  security/ la console MemoCat : contrat de l'API, STOMP, jeton chiffré, état en direct
   ui/      écrans Compose (thèmes, glisser-déposer, logo loup)
 ```
 
