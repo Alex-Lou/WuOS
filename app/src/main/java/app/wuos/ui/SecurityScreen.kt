@@ -370,11 +370,12 @@ private fun GateRow(g: Gate) {
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(g.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             if (g.detail.isNotBlank()) Text(g.detail, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+            // Under the text, not beside it: a long figure would squeeze the text into a thin column.
+            if (g.figure.isNotBlank()) Text(
+                g.figure, color = color, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
-        if (g.figure.isNotBlank()) Text(
-            g.figure, color = color, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
-        )
     }
 }
 
