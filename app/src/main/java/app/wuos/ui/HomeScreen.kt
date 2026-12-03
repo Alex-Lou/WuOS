@@ -54,6 +54,16 @@ import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.apps.Web
 import app.wuos.home.Words
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import java.time.ZoneId
+import app.wuos.home.Upcoming
+import app.wuos.system.Agenda
 import java.time.LocalDateTime
 import app.wuos.home.FAVORITES_MAX
 import app.wuos.home.Prefs
@@ -324,6 +334,65 @@ fun carryFrom(from: Zone?): (pkg: String, label: String, at: Offset, grab: Offse
     return { pkg, label, at, grab -> carry.start(pkg, label, at, grab, from); true }
 }
 
+/**
+ * The next 3 events of the phone's agenda (read again each time the home
+ * comes back). Touch one: it opens in the phone's agenda app. Permission
+ * taken back in Android: a line to give it again.
+ */
+@Composable
+private fun AgendaCard(resumed: Int) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(Agenda.allowed(context)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    val events by produceState(emptyList<Upcoming.Event>(), resumed, allowed) {
+        allowed = Agenda.allowed(context)
+        value = withContext(Dispatchers.IO) { Agenda.read(context) }
+    }
+    val now = remember(resumed) { LocalDateTime.now() }
+    val zone = remember { ZoneId.systemDefault() }
+    val next = remember(events, now) { Upcoming.next(events, now, zone) }
+
+    WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp), onClick = { Installed.start(context, Agenda.openToday()) }) {
+        Column {
+            MonoLabel("Agenda")
+            when {
+                !allowed -> Text(
+                    "Toucher ici pour autoriser WuOS à lire l'agenda",
+                    color = Wu.teal, fontFamily = Fonts.body, fontSize = 15.sp,
+                    modifier = Modifier.padding(top = 6.dp).clickable { ask.launch(Agenda.PERMISSION) },
+                )
+                next.isEmpty() -> Text("Rien de prévu, profite 🌿", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
+                else -> next.forEach { e ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { Installed.start(context, Agenda.open(e)) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // The calendar's colour; a full dot for a whole day, a ring for an hour.
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .then(if (e.allDay) Modifier.background(Color(e.color)) else Modifier.border(2.dp, Color(e.color), CircleShape)),
+                        )
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(
+                                (if (e.birthday) "🎂 " else "") + e.title,
+                                color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(Upcoming.whenOf(e, now, zone), color = Wu.text2, fontFamily = Fonts.digits, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Widgets(model: WuModel, resumed: Int) {
     val context = LocalContext.current
@@ -342,6 +411,8 @@ private fun Widgets(model: WuModel, resumed: Int) {
             }
         }
     }
+
+    if (prefs.showAgenda) AgendaCard(resumed)
 
     // No alarm set: no alarm card (nothing to show).
     val showAlarm = prefs.showAlarm && alarm != null

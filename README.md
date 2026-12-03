@@ -25,15 +25,18 @@ téléphone.
   - grandes icônes, dessins des apps aux couleurs du thème, 5 apps dans la
     barre du bas ;
   - **widgets** de l'accueil, chacun avec son interrupteur : mot du jour,
-    prochain réveil, raccourcis, souvent utilisées, stockage (éteint par
-    défaut). Bientôt : météo et agenda.
+    agenda (éteint par défaut), prochain réveil, raccourcis, souvent
+    utilisées, stockage (éteint par défaut). Bientôt : météo.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
   sur l'heure ouvre MemoClock), le prochain réveil (celui de MemoClock ou de
   n'importe quelle app de réveil ; rien s'il n'y en a pas), le **mot du jour** (un petit mot doux qui
   change selon l'heure, le jour, la saison et quelques fêtes, écrit dans
-  l'app, sans réseau), le stockage si on l'allume, des raccourcis vers nos apps
+  l'app, sans réseau), l'**agenda** si on l'allume (les 3 prochains
+  rendez-vous de l'agenda du téléphone, anniversaires 🎂 et journées
+  entières compris ; un appui ouvre le rendez-vous dans l'app agenda ;
+  lecture seule, rien ne quitte le téléphone), le stockage si on l'allume, des raccourcis vers nos apps
   puis l'icône de l'appareil photo du téléphone (un double appui sur le fond de l'accueil
   l'ouvre aussi, et il est en Favoris au premier démarrage),
   les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »

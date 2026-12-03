@@ -12,6 +12,10 @@
          screen, you can allow WuOS to show over the other apps (asked in its settings). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- The Agenda widget (off until switched on in Personnaliser): reads the phone's agenda
+         to show the next events. Read only; nothing leaves the phone. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
     <queries>

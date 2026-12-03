@@ -45,6 +45,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.home.Prefs
+import app.wuos.system.Agenda
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.widget.Toast
 
 /**
  * Personnaliser: how WuOS looks, for anyone. A live preview at the top,
@@ -132,11 +137,12 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
 
             Title("Widgets")
             Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
+            AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
             Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
             Widget("✨", "Raccourcis", "Nouvelle note, réveils, fichiers et appareil photo", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
             Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
             Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
-            Hint("Bientôt : la météo et l'agenda.")
+            Hint("Bientôt : la météo.")
         }
     }
 }
@@ -169,6 +175,19 @@ private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             apps.forEach { AppIcon(it, 48.dp) }
         }
+    }
+}
+
+/** The agenda widget: switching it on asks Android first; refused, it stays off. */
+@Composable
+private fun AgendaWidget(on: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onChange(true)
+        else Toast.makeText(context, "Sans l'autorisation, WuOS ne peut pas lire l'agenda", Toast.LENGTH_LONG).show()
+    }
+    Widget("📅", "Agenda", "Tes 3 prochains rendez-vous, anniversaires compris", on) { want ->
+        if (want && !Agenda.allowed(context)) ask.launch(Agenda.PERMISSION) else onChange(want)
     }
 }
 

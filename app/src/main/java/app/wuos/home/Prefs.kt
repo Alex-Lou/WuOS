@@ -14,6 +14,8 @@ data class Prefs(
     val showStorage: Boolean = false,
     /** The word of the day ([Words]) on the home. */
     val showWord: Boolean = true,
+    /** The next events of the phone's agenda on the home (asks Android's permission when switched on). */
+    val showAgenda: Boolean = false,
     val showShortcuts: Boolean = true,
     val showFrequent: Boolean = true,
     /** Hands instead of digits (the ⇄ button on the home). */
