@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import kotlin.math.roundToInt
 
 /**
@@ -44,7 +45,13 @@ import kotlin.math.roundToInt
  *
  * [arrange] lays out the cells (a grid, the dock's row); [face] draws one
  * tile (no gestures). [onReorder] gets the new order of keys when the
- * finger lifts after a slide.
+ * finger lifts after a slide; null: this group keeps its order.
+ *
+ * [onCarry]: when the finger slides out of the group (at once if it cannot
+ * be reordered), the tile is handed over to be carried elsewhere
+ * ([Carry]), with the finger's place in the window and where it holds the
+ * tile. It returns false for a tile that cannot leave. [register] gets
+ * each tile's place, for the drops.
  */
 @Composable
 fun <T> ReorderTiles(
@@ -53,8 +60,10 @@ fun <T> ReorderTiles(
     label: (T) -> String,
     onOpen: (T) -> Unit,
     onMenu: (T) -> Unit,
-    onReorder: (List<String>) -> Unit,
+    onReorder: ((List<String>) -> Unit)?,
     modifier: Modifier = Modifier,
+    onCarry: ((T, Offset, Offset) -> Boolean)? = null,
+    register: MutableMap<String, LayoutCoordinates>? = null,
     arrange: @Composable (List<T>, @Composable (T) -> Unit) -> Unit,
     face: @Composable (T) -> Unit,
 ) {
@@ -64,6 +73,7 @@ fun <T> ReorderTiles(
     val open by rememberUpdatedState(onOpen)
     val menu by rememberUpdatedState(onMenu)
     val reorder by rememberUpdatedState(onReorder)
+    val carry by rememberUpdatedState(onCarry)
 
     val byKey = items.associateBy(key)
     val shown = state.order?.mapNotNull { byKey[it] } ?: items
@@ -98,19 +108,33 @@ fun <T> ReorderTiles(
                     state.grab = down.position - start.topLeft
                     state.pointer = down.position
                     var moved = false
+                    var handedOver = false
+                    val margin = 8.dp.toPx()
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                         change.consume()
                         if (!change.pressed) break
                         state.pointer = change.position
                         if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                        if (moved) state.moveTo(state.keyAt(change.position))
+                        if (!moved) continue
+                        val area = state.area?.takeIf { it.isAttached }
+                        val outside = area != null && !Rect(Offset.Zero, area.size.toSize()).inflate(margin).contains(change.position)
+                        val handOver = carry
+                        if (handOver != null && area != null && (reorder == null || outside)) {
+                            val item = current.firstOrNull { key(it) == hit }
+                            if (item != null && handOver(item, area.localToRoot(change.position), state.grab)) {
+                                handedOver = true
+                                break
+                            }
+                        }
+                        if (reorder != null) state.moveTo(state.keyAt(change.position))
                     }
                     val order = state.order
                     state.reset()
                     when {
+                        handedOver -> {}
                         !moved -> current.firstOrNull { key(it) == hit }?.let(menu)
-                        order != null && order != current.map(key) -> reorder(order)
+                        order != null && order != current.map(key) -> reorder?.invoke(order)
                     }
                 }
             },
@@ -120,7 +144,10 @@ fun <T> ReorderTiles(
             val name = label(item)
             Box(
                 Modifier
-                    .onGloballyPositioned { state.cells[k] = it }
+                    .onGloballyPositioned {
+                        state.cells[k] = it
+                        register?.set(k, it)
+                    }
                     .alpha(if (state.dragged == k) 0f else 1f)
                     .then(if (state.pressed == k && state.dragged == null) Modifier.background(Wu.elev2, TILE_SHAPE) else Modifier)
                     // TalkBack: the same actions as the fingers, without the slide.

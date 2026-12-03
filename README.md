@@ -1,8 +1,12 @@
 # WuOS
 
-Notre petit monde par-dessus Android, aux couleurs de CybWu : on ouvre WuOS
-et tout est là, rangé dans des tiroirs. Pas de pub, pas de compte, rien
-n'est changé dans le téléphone.
+Notre petit monde par-dessus Android : on ouvre WuOS et tout est là, rangé
+dans des tiroirs. Pas de pub, pas de compte, rien n'est changé dans le
+téléphone.
+
+- **Quatre thèmes** (Réglages → Thème) : Braise (rose et ambre, par défaut),
+  Nébuleuse (la nuit de Kit-nNote), Papier (clair, crème) et CybWu (turquoise
+  sur nuit). Des halos doux, jamais de lignes.
 
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
@@ -10,24 +14,34 @@ n'est changé dans le téléphone.
   n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps,
   les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »
   (les apps qu'on ouvre le plus depuis WuOS), la
-  recherche et un dock de 4 ou 5 apps.
-- **La commode** : « Nos apps » (Kit-nNote, MemoCat, MemoClock, Fold-Up,
-  Patotube, RPSLS, Nyx ; celles pas encore installées ouvrent leur page de
-  téléchargement), puis nos tiroirs, puis « Tout le reste ». Chaque nouvelle
+  barre de recherche (un appui ouvre toutes les apps) et la barre du bas :
+  Téléphone et Messages (ceux du téléphone, quelle que soit la marque),
+  MemoChat et MemoCat au premier démarrage, 4 ou 5 apps.
+- **Nouvelle app** : une app installée depuis la dernière fois s'annonce sur
+  l'accueil, avec son tiroir ; on la met en Favoris, sur la barre du bas, dans
+  un autre tiroir, ou OK.
+- **Toutes les apps, la commode** (la croix ✕ revient à l'accueil) : « Nos
+  apps » (MemoChat, MemoCat, Kit-nNote, MemoClock, Fold-Up, Patotube, RPSLS,
+  Nyx ; celles pas encore installées ouvrent leur page de téléchargement),
+  puis nos tiroirs, puis « Tout le reste ». Chaque nouvelle
   app est rangée toute seule dans le tiroir de son genre : Appels & messages,
   Mails (Gmail, Proton…), Argent (BBVA, Santander, Revolut, CaixaBank…),
   Photo & musique, Jeux, Infos & cartes, Outils. Une app qu'on a déplacée
   soi-même reste où on l'a mise.
 - **Ranger à la main** : appui long sur une app pour la changer de tiroir, la
   mettre au dock ou la masquer ; appui long puis glisser pour changer l'ordre
-  dans un tiroir ou dans le dock ; appui long sur un tiroir pour le renommer,
-  le recolorer, le déplacer ou le supprimer.
-- **Recherche** : par nom d'app, accents ignorés, ou sur le web (DuckDuckGo).
+  dans un tiroir, les Favoris ou le dock ; glisser une app hors de sa rangée
+  (ou hors d'un tiroir) la porte sur l'accueil : on la dépose dans les Favoris
+  ou sur la barre du bas (barre pleine : les deux apps échangent leur place,
+  celle qui sort part dans les Favoris) ; appui long sur un tiroir pour le
+  renommer, le recolorer, le déplacer ou le supprimer.
+- **Recherche** : par nom d'app, accents ignorés, ou sur le web (DuckDuckGo,
+  dans Nyx s'il est installé).
 - **Réglages** (le loup en haut à droite) : écran d'accueil et rangement
   (tout ranger à nouveau, oublier les apps souvent utilisées), ce qu'affiche
   l'accueil (réveil, stockage, raccourcis, souvent utilisées, heure 24 h /
-  12 h), dock de 4 ou 5 apps, grandes icônes, icônes « WuOS » (turquoise sur
-  nuit), apps masquées.
+  12 h), dock de 4 ou 5 apps, grandes icônes, icônes « WuOS » (aux couleurs
+  du thème), apps masquées.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).
@@ -48,7 +62,7 @@ app/src/main/java/app/wuos/
   home/    le rangement : tiroirs, dock, recherche (pur Kotlin, testé) et sa sauvegarde
   apps/    nos apps, les apps installées (liste, icônes, lancer), le web
   system/  ce que l'accueil lit d'Android (réveil, stockage, écran d'accueil)
-  ui/      écrans Compose (tokens de cybwu.com, logo loup)
+  ui/      écrans Compose (thèmes, glisser-déposer, logo loup)
 ```
 
 ## Développer

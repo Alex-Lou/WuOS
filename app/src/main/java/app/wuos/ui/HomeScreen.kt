@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -31,7 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -42,7 +47,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
 import app.wuos.apps.Web
+import app.wuos.home.FAVORITES_MAX
 import app.wuos.home.Prefs
+import app.wuos.home.dismissFresh
+import app.wuos.home.drawerOf
+import app.wuos.home.dropOnDock
+import app.wuos.home.dropOnFavorites
 import app.wuos.home.favorites
 import app.wuos.home.frequent
 import app.wuos.home.reorderFavorites
@@ -53,14 +63,14 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * The living home: the time, the next alarm, storage, shortcuts to our
- * apps, the search and the dock. Swipe up (or tap the hint) for the drawers.
+ * The living home: the time, the search bar, the next alarm, storage,
+ * shortcuts to our apps, the favourites and the dock. The search bar (or
+ * a swipe up) opens all the apps, in their drawers. While an app is
+ * carried ([Carry]), the favourites and the dock light up to take it.
  */
 @Composable
 fun HomeScreen(
     model: WuModel,
-    query: String,
-    onQuery: (String) -> Unit,
     onOpenDrawers: () -> Unit,
     onSettings: () -> Unit,
     onAppMenu: (String) -> Unit,
@@ -105,34 +115,130 @@ fun HomeScreen(
             }
         }
         UpdatePill(Modifier.padding(start = 20.dp, top = 8.dp))
-        SearchField(
-            query, onQuery, "Apps, web…",
-            Modifier.padding(horizontal = 16.dp).padding(top = 14.dp),
-            onGo = { search(model.apps, query).firstOrNull()?.let { model.open(context, it.pkg) } },
-        )
+        SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onOpenDrawers)
 
-        if (query.isNotBlank()) {
-            SearchResults(model, query, onAppMenu, Modifier.weight(1f))
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
-                Widgets(model, resumed)
-                if (model.prefs.showFavorites) Favorites(model, onAppMenu)
-                if (model.prefs.showFrequent) Frequent(model, onAppMenu)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
+            FreshApp(model, onAppMenu)
+            Widgets(model, resumed)
+            if (model.prefs.showFavorites) Favorites(model, onAppMenu)
+            if (model.prefs.showFrequent) Frequent(model, onAppMenu)
+        }
+        val carrying = LocalCarry.current.active
+        Text(
+            "Dépose dans Favoris ou sur la barre du bas",
+            color = Wu.teal,
+            fontFamily = Fonts.body,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.5.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).alpha(if (carrying) 1f else 0f),
+        )
+        Dock(model, onAppMenu)
+    }
+}
+
+/** Looks like a search field; a tap opens all the apps (their own search is there, keyboard on demand). */
+@Composable
+private fun SearchButton(placeholder: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(shape)
+            .background(Wu.elev2)
+            .border(1.dp, Wu.line, shape)
+            .clickable(onClickLabel = "Toutes les apps", role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = Wu.muted, modifier = Modifier.size(18.dp))
+        Text(placeholder, color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+/**
+ * "Nouvelle app": an app installed since last time, and where it was put.
+ * Pin it, put it in the dock, put it in another drawer, or just OK.
+ */
+@Composable
+private fun FreshApp(model: WuModel, onAppMenu: (String) -> Unit) {
+    val layout = model.layout
+    val app = layout.fresh.firstNotNullOfOrNull { pkg -> model.apps.firstOrNull { it.pkg == pkg } } ?: return
+    val pkg = app.pkg
+    val done = { model.update(dismissFresh(model.layout, pkg)) }
+    val where = when {
+        pkg in Family.packages -> "rangée dans Nos apps"
+        else -> drawerOf(layout, pkg)?.let { "rangée dans ${it.name}" } ?: "rangée dans Tout le reste"
+    }
+    val more = layout.fresh.count { p -> p != pkg && model.isInstalled(p) }
+    WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Column {
+            MonoLabel(if (more > 0) "Nouvelle app · encore $more" else "Nouvelle app")
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(pkg, 44.dp)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text(app.label, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+                    Text(where, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
+                }
             }
-            Text(
-                "⌃  glisse pour ouvrir les tiroirs",
-                color = Wu.muted,
-                fontFamily = Fonts.body,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenDrawers)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-            Dock(model, onAppMenu)
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val favFull = layout.favorites.size >= FAVORITES_MAX && pkg !in layout.favorites
+                FreshChoice("Favoris", Modifier.weight(1f), enabled = !favFull) {
+                    model.update(dismissFresh(dropOnFavorites(model.layout, pkg, model.layout.favorites.size), pkg))
+                }
+                FreshChoice("Barre du bas", Modifier.weight(1.3f)) {
+                    model.update(dismissFresh(dropOnDock(model.layout, pkg, model.layout.dock.size, model.prefs.dockSize), pkg))
+                }
+                FreshChoice("Ranger…", Modifier.weight(1f)) { done(); onAppMenu(pkg) }
+                FreshChoice("OK", Modifier.weight(0.7f), accent = true) { done() }
+            }
         }
     }
+}
+
+@Composable
+private fun FreshChoice(text: String, modifier: Modifier, enabled: Boolean = true, accent: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Text(
+        text,
+        color = when {
+            !enabled -> Wu.muted
+            accent -> Wu.onTeal
+            else -> Wu.text
+        },
+        fontFamily = Fonts.body,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.5.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        modifier = modifier
+            .clip(shape)
+            .background(if (accent) Wu.teal else Wu.elev2)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 9.dp),
+    )
+}
+
+/** A zone that lights up while an app is carried, a little more when the finger is over it. */
+@Composable
+private fun Modifier.dropZone(zone: Zone, shape: RoundedCornerShape): Modifier {
+    val carry = LocalCarry.current
+    val over = carry.active && carry.zoneAt(carry.pointer) == zone
+    return onGloballyPositioned { carry.zones[zone] = it }.then(
+        when {
+            over -> Modifier.background(Wu.teal.copy(alpha = 0.13f), shape).border(2.dp, Wu.teal, shape)
+            carry.active -> Modifier.background(Wu.teal.copy(alpha = 0.06f), shape).border(1.5.dp, Wu.teal.copy(alpha = 0.4f), shape)
+            else -> Modifier
+        },
+    )
+}
+
+/** Hands a tile of [from] over to the carry (null: from a drawer). */
+@Composable
+fun carryFrom(from: Zone?): (pkg: String, label: String, at: Offset, grab: Offset) -> Boolean {
+    val carry = LocalCarry.current
+    return { pkg, label, at, grab -> carry.start(pkg, label, at, grab, from); true }
 }
 
 @Composable
@@ -190,7 +296,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Wu.elev2)
-                        .border(1.dp, Wu.elev3, RoundedCornerShape(12.dp))
+                        .border(1.dp, Wu.line, RoundedCornerShape(12.dp))
                         .clickable(onClickLabel = "Ouvrir $name", role = Role.Button) { model.open(context, pkg) }
                         .padding(vertical = 11.dp),
                     textAlign = TextAlign.Center,
@@ -217,22 +323,29 @@ private fun dayOf(millis: Long): String {
 @Composable
 private fun Favorites(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
+    val carry = LocalCarry.current
     val apps = remember(model.layout, model.apps) { favorites(model.layout, model.apps) }
+    val hand = carryFrom(Zone.FAVORITES)
     MonoLabel("Favoris", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
-    if (apps.isEmpty()) {
-        Text(
-            "Appui long sur une app, puis « Ajouter aux favoris » : elle restera ici, à portée de main.",
-            color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        return
+    val shape = RoundedCornerShape(18.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 0.dp).dropZone(Zone.FAVORITES, shape).padding(vertical = 2.dp)) {
+        if (apps.isEmpty()) {
+            Text(
+                "Glisse une app ici, ou appui long puis « Ajouter aux favoris » : elle restera à portée de main.",
+                color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+            )
+            return@Box
+        }
+        ReorderTiles(
+            apps, key = { it.pkg }, label = { it.label },
+            onOpen = { model.open(context, it.pkg) },
+            onMenu = { onAppMenu(it.pkg) },
+            onReorder = { model.update(reorderFavorites(model.layout, it)) },
+            onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
+            register = carry.cells.getOrPut(Zone.FAVORITES) { mutableMapOf() },
+            arrange = { list, cell -> TileGrid(list) { cell(it) } },
+        ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
     }
-    ReorderTiles(
-        apps, key = { it.pkg }, label = { it.label },
-        onOpen = { model.open(context, it.pkg) },
-        onMenu = { onAppMenu(it.pkg) },
-        onReorder = { model.update(reorderFavorites(model.layout, it)) },
-        arrange = { list, cell -> TileGrid(list) { cell(it) } },
-    ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
 }
 
 /** "Souvent utilisées": the apps you open most from WuOS (those not already in the favourites or the dock). */
@@ -257,30 +370,51 @@ private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
 @Composable
 private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
+    val carry = LocalCarry.current
     val apps = model.layout.dock.mapNotNull { pkg -> model.apps.firstOrNull { it.pkg == pkg } }
+    val hand = carryFrom(Zone.DOCK)
+    val shape = RoundedCornerShape(24.dp)
+    val zone = Modifier
+        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        .fillMaxWidth()
+        .clip(shape)
+        .background(Wu.elev2.copy(alpha = 0.92f))
+        .border(1.dp, Wu.line, shape)
+        .dropZone(Zone.DOCK, shape)
     if (apps.isEmpty()) {
-        Spacer(Modifier.height(12.dp))
+        Box(zone.height(76.dp), contentAlignment = Alignment.Center) {
+            Text("Glisse ici les apps de tous les jours", color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp)
+        }
         return
     }
+    // A full dock: the tile under the carried app steps back (they will swap).
+    val full = model.layout.dock.size >= model.prefs.dockSize && carry.pkg !in model.layout.dock
+    val target = if (carry.active && full && carry.zoneAt(carry.pointer) == Zone.DOCK) carry.nearest(Zone.DOCK, model.layout.dock, carry.pointer) else null
     ReorderTiles(
         apps, key = { it.pkg }, label = { it.label },
         onOpen = { model.open(context, it.pkg) },
         onMenu = { onAppMenu(it.pkg) },
         onReorder = { model.update(reorderDock(model.layout, it)) },
-        modifier = Modifier
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Wu.elev2.copy(alpha = 0.92f))
-            .border(1.dp, Wu.elev3, RoundedCornerShape(24.dp))
-            .padding(vertical = 8.dp),
+        onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
+        register = carry.cells.getOrPut(Zone.DOCK) { mutableMapOf() },
+        modifier = zone.padding(vertical = 8.dp),
         // Equal cells: 5 tiles fit too (a cell narrower than a tile cuts the label, never overlaps).
         arrange = { list, cell ->
             Row(Modifier.fillMaxWidth()) {
                 list.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { cell(it) } }
             }
         },
-    ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
+    ) { app ->
+        val bump = app.pkg == target
+        TileFace(
+            app.label,
+            Modifier.graphicsLayer {
+                val s = if (bump) 0.84f else 1f
+                scaleX = s; scaleY = s
+                alpha = if (bump) 0.3f else if (carry.pkg == app.pkg) 0f else 1f
+            },
+        ) { AppIcon(app.pkg) }
+    }
 }
 
 /** Matching apps, then "search the web". Shared by the home and the drawers. */

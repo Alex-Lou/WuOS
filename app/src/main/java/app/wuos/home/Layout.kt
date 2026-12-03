@@ -39,6 +39,7 @@ data class Drawer(val id: String, val name: String, val color: Int, val apps: Li
  * automatically, so an app you moved yourself stays where you put it.
  * [uses]: how many times each app was opened from WuOS.
  * [favorites]: the apps you pinned on the home, in your order.
+ * [fresh]: apps installed since, not yet looked at ("Nouvelle app" card).
  */
 @Serializable
 data class Layout(
@@ -48,6 +49,7 @@ data class Layout(
     val hidden: Set<String> = emptySet(),
     val uses: Map<String, Int> = emptyMap(),
     val favorites: List<String> = emptyList(),
+    val fresh: List<String> = emptyList(),
 )
 
 /** At most two rows of favourites on the home. */
@@ -102,9 +104,11 @@ private fun suggestionFor(app: AppInfo): Suggestion? {
  * made if missing (in the suggestions' order); what fits nothing stays in
  * "Tout le reste". Ours are skipped (they have their own drawer). Run at
  * each start and each install; the very first run also fills the dock
- * with our apps. Apps already in a drawer only get marked as seen.
+ * with the installed apps of [firstDock], in its order. Apps already in a
+ * drawer only get marked as seen. Apps installed after the first run are
+ * also added to [Layout.fresh], ours included.
  */
-fun placeNew(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int): Layout {
+fun placeNew(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int, firstDock: List<String> = ours): Layout {
     val firstRun = layout.seen.isEmpty()
     val placed = layout.drawers.flatMap { it.apps }.toSet()
     val fresh = installed.filter { it.pkg !in layout.seen && it.pkg !in placed && it.pkg !in ours }
@@ -121,9 +125,11 @@ fun placeNew(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockS
         }
     }
     val installedPkgs = installed.map { it.pkg }.toSet()
+    val arrived = if (firstRun) emptyList() else installed.map { it.pkg }.filter { it !in layout.seen && it !in layout.fresh }
     return layout.copy(
+        fresh = (layout.fresh + arrived).filter { it in installedPkgs },
         drawers = drawers,
-        dock = if (firstRun && layout.dock.isEmpty()) ours.filter { it in installedPkgs }.take(dockSize) else layout.dock,
+        dock = if (firstRun && layout.dock.isEmpty()) firstDock.filter { it in installedPkgs }.distinct().take(dockSize) else layout.dock,
         seen = layout.seen + installedPkgs,
     )
 }
@@ -202,6 +208,51 @@ fun reorderFavorites(layout: Layout, shown: List<String>): Layout =
 
 /** The dock's new order, as dragged on screen. */
 fun reorderDock(layout: Layout, shown: List<String>): Layout = layout.copy(dock = shown + (layout.dock - shown.toSet()))
+
+/** The "Nouvelle app" card was answered (or the app is gone). */
+fun dismissFresh(layout: Layout, pkg: String): Layout = layout.copy(fresh = layout.fresh - pkg)
+
+/**
+ * [pkg] dropped on the favourites, before the one at [index] (the end if
+ * past it). Already there: it moves. Coming from the dock: it leaves it.
+ * A full row refuses (returns the same layout).
+ */
+fun dropOnFavorites(layout: Layout, pkg: String, index: Int): Layout {
+    val others = layout.favorites - pkg
+    if (pkg !in layout.favorites && others.size >= FAVORITES_MAX) return layout
+    val favorites = others.toMutableList().apply { add(index.coerceIn(0, size), pkg) }
+    return layout.copy(favorites = favorites, dock = layout.dock - pkg)
+}
+
+/**
+ * [pkg] dropped on the dock at [index]. Already there: it moves. Room
+ * left: it goes in at [index]. Full: it takes the place of the app at
+ * [index], which goes to the favourites (in [pkg]'s old place if [pkg]
+ * was a favourite: they swap; else at the end, if there is room). The app
+ * leaves the favourites when it joins the dock.
+ */
+fun dropOnDock(layout: Layout, pkg: String, index: Int, dockSize: Int): Layout {
+    val dock = layout.dock
+    if (pkg in dock) {
+        val others = dock - pkg
+        return layout.copy(dock = others.toMutableList().apply { add(index.coerceIn(0, size), pkg) })
+    }
+    if (dock.size < dockSize) {
+        return layout.copy(dock = dock.toMutableList().apply { add(index.coerceIn(0, size), pkg) }, favorites = layout.favorites - pkg)
+    }
+    if (dock.isEmpty()) return layout
+    val at = index.coerceIn(0, dock.size - 1)
+    val replaced = dock[at]
+    val newDock = dock.toMutableList().apply { this[at] = pkg }
+    val favIndex = layout.favorites.indexOf(pkg)
+    val favorites = when {
+        favIndex >= 0 -> layout.favorites.toMutableList().apply { this[favIndex] = replaced }
+        replaced in layout.favorites -> layout.favorites
+        layout.favorites.size < FAVORITES_MAX -> layout.favorites + replaced
+        else -> layout.favorites
+    }
+    return layout.copy(dock = newDock, favorites = favorites)
+}
 
 /** The drawer holding [pkg], if any. */
 fun drawerOf(layout: Layout, pkg: String): Drawer? = layout.drawers.firstOrNull { pkg in it.apps }

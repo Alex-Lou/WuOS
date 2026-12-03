@@ -31,7 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
@@ -47,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -59,7 +58,9 @@ import androidx.compose.ui.unit.sp
 import app.wuos.apps.Family
 import app.wuos.apps.FamilyApp
 import app.wuos.apps.Installed
+import app.wuos.apps.Web
 import app.wuos.home.AppInfo
+import app.wuos.home.search
 import app.wuos.home.reorderDrawer
 import app.wuos.home.rest
 import app.wuos.home.shelves
@@ -71,16 +72,18 @@ private const val REST = "rest"
 private data class Front(val id: String, val name: String, val color: Color, val count: Int, val editable: Boolean)
 
 /**
- * The commode: "Nos apps", the drawers you made, then "Tout le reste".
- * Tap a drawer to pull it open (one at a time); long-press a drawer to
- * rename, recolour, move or remove it; long-press an app to put it away.
+ * All the apps, in the commode: "Nos apps", the drawers, then "Tout le
+ * reste". Tap a drawer to pull it open (one at a time); long-press a
+ * drawer to rename, recolour, move or remove it; long-press an app for its
+ * menu, or long-press and slide it out to carry it to the home (favourites
+ * or dock). The ✕ goes back to the home.
  */
 @Composable
 fun DrawersScreen(
     model: WuModel,
     query: String,
     onQuery: (String) -> Unit,
-    onBack: () -> Unit,
+    onClose: () -> Unit,
     onAppMenu: (String) -> Unit,
     onEditDrawer: (String?) -> Unit,
 ) {
@@ -95,14 +98,27 @@ fun DrawersScreen(
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour à l'accueil", onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
-            }
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Tiroirs", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
             WordMark(16)
+            Box(
+                Modifier.padding(start = 10.dp).size(48.dp).clip(CircleShape).clickable(onClickLabel = "Fermer, revenir à l'accueil", role = Role.Button, onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Wu.elev2).border(1.dp, Wu.line, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, contentDescription = null, tint = Wu.text, modifier = Modifier.size(20.dp))
+                }
+            }
         }
-        SearchField(query, onQuery, "Chercher une app", Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
+        val context = LocalContext.current
+        SearchField(
+            query, onQuery, "Chercher une app ou sur le web",
+            Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
+            onGo = {
+                val first = search(model.apps, query).firstOrNull()
+                if (first != null) model.open(context, first.pkg) else if (query.isNotBlank()) Web.search(context, query)
+            },
+        )
 
         if (query.isNotBlank()) {
             SearchResults(model, query, onAppMenu, Modifier.weight(1f))
@@ -161,8 +177,8 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
             .fillMaxWidth()
             .then(if (isOpen) Modifier.shadow(18.dp, shape, ambientColor = row.color, spotColor = row.color) else Modifier)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF19212D), Color(0xFF121922))))
-            .border(1.dp, if (isOpen) row.color.copy(alpha = 0.45f) else Wu.elev3, shape),
+            .background(Wu.front)
+            .border(1.dp, if (isOpen) row.color.copy(alpha = 0.45f) else Wu.line, shape),
     ) {
         Row(
             Modifier
@@ -192,7 +208,7 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
                 Text(row.count.toString(), color = Wu.muted, fontFamily = Fonts.mono, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
             }
             // The handle, as on a real drawer.
-            Box(Modifier.padding(end = 16.dp).width(34.dp).height(5.dp).clip(CircleShape).background(if (isOpen) row.color else Wu.elev3))
+            Box(Modifier.padding(end = 16.dp).width(34.dp).height(5.dp).clip(CircleShape).background(if (isOpen) row.color else Wu.handle))
         }
         AnimatedVisibility(isOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp, top = 2.dp)) { content() }
@@ -214,17 +230,13 @@ private fun AppsGrid(
         Text(empty, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
         return
     }
-    if (onReorder == null) {
-        TileGrid(apps) { app ->
-            Tile(app.label, onClick = { model.open(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
-        }
-        return
-    }
+    val hand = carryFrom(null)
     ReorderTiles(
         apps, key = { it.pkg }, label = { it.label },
         onOpen = { model.open(context, it.pkg) },
         onMenu = { onAppMenu(it.pkg) },
         onReorder = onReorder,
+        onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
         arrange = { list, cell -> TileGrid(list) { cell(it) } },
     ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
 }
@@ -240,25 +252,35 @@ private sealed interface Ours {
 private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
     val tiles = Family.apps.map { Ours.App(it) } + Family.upcoming.map { Ours.Soon(it) }
+    val hand = carryFrom(null)
+    fun installed(t: Ours) = t is Ours.App && model.isInstalled(t.app.pkg)
+    fun name(t: Ours) = when (t) {
+        is Ours.App -> t.app.name
+        is Ours.Soon -> t.name
+    }
     Column {
         MonoLabel("made by Lou", Modifier.offset(x = 4.dp).padding(bottom = 10.dp))
-        TileGrid(tiles) { tile ->
-            when (tile) {
-                is Ours.Soon -> Tile(tile.name, onClick = { toast(context, "${tile.name} : bientôt, on la construit !") }, dashed = true) {
-                    UpcomingIcon(upcomingIcon(tile.name))
-                }
-                is Ours.App -> {
-                    val app = tile.app
-                    val pkg = app.pkg
-                    if (pkg != null && model.isInstalled(pkg)) {
-                        Tile(app.name, onClick = { model.open(context, pkg) }, onLongClick = { onAppMenu(pkg) }) { AppIcon(pkg) }
-                    } else {
-                        Tile(app.name, onClick = {
-                            toast(context, "${app.name} n'est pas installée : voici sa page de téléchargement")
-                            Installed.openUrl(context, Family.releasesUrl(app))
-                        }, dashed = true) { FamilyIcon(app) }
+        ReorderTiles(
+            tiles, key = ::name, label = ::name,
+            onOpen = { t ->
+                when {
+                    t is Ours.Soon -> toast(context, "${t.name} : bientôt, on la construit !")
+                    t is Ours.App && installed(t) -> model.open(context, t.app.pkg)
+                    t is Ours.App -> {
+                        toast(context, "${t.app.name} n'est pas installée : voici sa page de téléchargement")
+                        Installed.openUrl(context, Family.releasesUrl(t.app))
                     }
                 }
+            },
+            onMenu = { t -> if (t is Ours.App && installed(t)) onAppMenu(t.app.pkg) },
+            onReorder = null,
+            onCarry = { t, at, grab -> t is Ours.App && installed(t) && hand(t.app.pkg, t.app.name, at, grab) },
+            arrange = { list, cell -> TileGrid(list) { cell(it) } },
+        ) { t ->
+            when {
+                t is Ours.Soon -> TileFace(t.name, dashed = true) { UpcomingIcon(upcomingIcon(t.name)) }
+                t is Ours.App && installed(t) -> TileFace(t.app.name) { AppIcon(t.app.pkg) }
+                t is Ours.App -> TileFace(t.app.name, dashed = true) { FamilyIcon(t.app) }
             }
         }
     }

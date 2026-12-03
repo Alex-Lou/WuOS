@@ -32,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -46,6 +45,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,14 +87,21 @@ val LocalWuIcons = staticCompositionLocalOf { false }
 
 private val iconShape = RoundedCornerShape(14.dp)
 
-/** An installed app's own icon, loaded off the main thread. */
+/**
+ * An installed app's own icon: at once if already loaded, else loaded off
+ * the main thread. Remembered per app, so a tile that moves never shows,
+ * even for an instant, the icon of the app that was in its place.
+ */
 @Composable
 fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val wuStyle = LocalWuIcons.current
-    val icon by produceState<ImageBitmap?>(null, pkg, px, wuStyle) {
-        value = withContext(Dispatchers.IO) { Installed.icon(context, pkg, px, wuStyle) }
+    val tile = Wu.elev2.toArgb()
+    val accent = Wu.teal.toArgb()
+    var icon by remember(pkg, px, wuStyle, tile, accent) { mutableStateOf(Installed.cachedIcon(pkg, px, wuStyle, tile, accent)) }
+    LaunchedEffect(pkg, px, wuStyle, tile, accent) {
+        if (icon == null) icon = withContext(Dispatchers.IO) { Installed.icon(context, pkg, px, wuStyle, tile, accent) }
     }
     Box(Modifier.size(size).clip(iconShape)) {
         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(size)) }
@@ -195,7 +202,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
             .height(46.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Wu.elev2)
-            .border(1.dp, Wu.elev3, RoundedCornerShape(14.dp))
+            .border(1.dp, Wu.line, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -237,7 +244,7 @@ fun WuCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(Wu.surface)
-            .border(1.dp, Wu.elev3, RoundedCornerShape(16.dp))
+            .border(1.dp, Wu.line, RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(12.dp),
     ) { content() }

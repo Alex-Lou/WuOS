@@ -4,33 +4,46 @@ import androidx.annotation.DrawableRes
 import app.wuos.R
 
 /**
- * Our own apps, the "Nos apps" drawer. [pkg] is the Android identifier; null
- * while it is not known yet (the tile then only opens the releases page).
- * [icon] is a copy of the app's icon, shown while it is not installed.
- * [repo] is where its APK is published ("Installer" opens its latest release).
+ * One of our apps, in the "Nos apps" drawer. [pkg] is the Android
+ * identifier; [icon] a copy of its icon, shown while it is not installed.
+ * Its APKs are published on GitHub in [repo]: the newest release whose tag
+ * starts with [tag] and that holds an asset matching [asset]. [tag] null:
+ * no APK published yet (the tile then opens the repository).
  */
-data class FamilyApp(val name: String, val pkg: String?, @DrawableRes val icon: Int?, val repo: String)
+data class FamilyApp(
+    val name: String,
+    val pkg: String,
+    @DrawableRes val icon: Int?,
+    val repo: String,
+    val tag: String? = "v",
+    val asset: String = """\.apk$""",
+)
 
 object Family {
+    /** In the order of the drawer: the messenger and the social network first. */
     val apps = listOf(
+        FamilyApp("MemoChat", "com.memocat.messenger", R.drawable.fam_memochat, "Usy2", tag = "messenger-v"),
+        FamilyApp("MemoCat", "com.memocat.mobile", R.drawable.fam_memocat, "Usy2", tag = "memocat-v"),
         FamilyApp("Kit-nNote", "app.kitnnote.notes", R.drawable.fam_kitnnote, "Kit-nNote"),
-        FamilyApp("MemoCat", "com.memocat.app", R.drawable.fam_memocat, "Usy2"),
         FamilyApp("MemoClock", "app.memoclock", R.drawable.fam_memoclock, "MemoClock"),
         FamilyApp("Fold-Up", "app.foldup", R.drawable.fam_foldup, "Fold-Up"),
         FamilyApp("Patotube", "io.patotube.app", R.drawable.fam_patotube, "Patotube"),
-        FamilyApp("RPSLS", "com.alex.rpsls", R.drawable.fam_rpsls, "RPSLS"),
-        // TODO: Nyx's Android identifier, once known (from the installed APK).
-        FamilyApp("Nyx", null, null, "nyx-releases"),
+        FamilyApp("RPSLS", "com.alex.rpsls", R.drawable.fam_rpsls, "RPSLS", tag = null),
+        FamilyApp("Nyx", "io.nyx.browser", R.drawable.fam_nyx, "Nyx", tag = null),
     )
 
     /** Apps still to build: shown as dashed tiles, they do nothing yet. */
     val upcoming = listOf("Téléphone", "SMS", "Contacts")
 
-    val packages: List<String> = apps.mapNotNull { it.pkg }
+    val packages: List<String> = apps.map { it.pkg }
 
-    fun releasesUrl(app: FamilyApp) = "https://github.com/Alex-Lou/${app.repo}/releases/latest"
+    fun releasesUrl(app: FamilyApp) =
+        "https://github.com/Alex-Lou/${app.repo}" + if (app.tag != null) "/releases" else ""
 
+    const val MESSENGER = "com.memocat.messenger"
+    const val SOCIAL = "com.memocat.mobile"
     const val NOTES = "app.kitnnote.notes"
     const val CLOCK = "app.memoclock"
     const val FILES = "app.foldup"
+    const val BROWSER = "io.nyx.browser"
 }

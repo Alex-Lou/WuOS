@@ -159,7 +159,7 @@ fun DrawerSheet(model: WuModel, id: String?, onDismiss: () -> Unit) {
     WuSheet(onDismiss) {
         SheetTitle(if (drawer == null) "Nouveau tiroir" else "Modifier le tiroir")
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.elev2).border(1.dp, Wu.elev3, RoundedCornerShape(14.dp)).padding(14.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.elev2).border(1.dp, Wu.line, RoundedCornerShape(14.dp)).padding(14.dp),
         ) {
             if (name.isEmpty()) Text("Nom du tiroir", color = Wu.muted, fontFamily = Fonts.body, fontSize = 15.sp)
             BasicTextField(

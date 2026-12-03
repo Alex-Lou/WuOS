@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -33,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -51,8 +56,8 @@ import app.wuos.home.toggleHidden
 import app.wuos.system.Device
 
 /**
- * Settings, in four groups: the home screen option and tidying up, what
- * the home shows, the dock and icon sizes, the hidden apps.
+ * Settings: the theme, the home screen option and tidying up, what the
+ * home shows, the dock and icons, the hidden apps.
  */
 @Composable
 fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit) {
@@ -69,6 +74,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
+            ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
             HomeAndTidying(model, onBecomeHome)
 
             Section("Affichage de l'accueil") {
@@ -93,7 +99,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
                 }
                 Choice("Taille des icônes", listOf(false to "Normales", true to "Grandes"), prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
                 Choice("Style des icônes", listOf(false to "D'origine", true to "WuOS"), prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
-                Note("WuOS : les apps qui ont un dessin monochrome (Android 13 et plus) passent en turquoise sur nuit ; les autres gardent leur icône, posée sur la même tuile.")
+                Note("WuOS : les apps qui ont un dessin monochrome (Android 13 et plus) prennent la couleur du thème ; les autres gardent leur icône, posée sur la même tuile.")
             }
 
             HiddenApps(model)
@@ -103,6 +109,71 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
                 color = Wu.muted, fontFamily = Fonts.mono, fontSize = 11.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
             )
+        }
+    }
+}
+
+private val themeNames = listOf(
+    Prefs.Theme.BRAISE to "Braise",
+    Prefs.Theme.NEBULA to "Nébuleuse",
+    Prefs.Theme.PAPER to "Papier",
+    Prefs.Theme.CYBWU to "CybWu",
+)
+
+/** The four themes, two by two, each drawn in its own colours: a tiny home (time, a card, the dock). */
+@Composable
+private fun ThemePicker(selected: Prefs.Theme, onSelect: (Prefs.Theme) -> Unit) {
+    MonoLabel("Thème", Modifier.padding(start = 4.dp, top = 12.dp, bottom = 10.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        themeNames.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (theme, name) -> ThemeCard(Palettes.of(theme), name, theme == selected, Modifier.weight(1f)) { onSelect(theme) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(p.surface)
+            .border(if (on) 1.5.dp else 1.dp, if (on) p.accent else Wu.line, shape)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(p.bg)
+                .drawBehind {
+                    for (g in p.glows) {
+                        drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))
+                    }
+                },
+        ) {
+            Text("14:57", color = p.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.6).sp, modifier = Modifier.padding(start = 10.dp, top = 6.dp))
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 10.dp).size(22.dp).clip(RoundedCornerShape(7.dp))
+                    .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
+            )
+            Box(Modifier.padding(start = 10.dp, end = 44.dp, top = 40.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)).background(p.elev2))
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 9.dp).fillMaxWidth().height(16.dp)
+                    .clip(RoundedCornerShape(6.dp)).background(p.elev2).border(1.dp, p.line, RoundedCornerShape(6.dp)),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, top = 9.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = p.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+            if (on) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.onAccent, modifier = Modifier.size(12.dp))
+                }
+            }
         }
     }
 }
@@ -195,7 +266,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Wu.surface)
-            .border(1.dp, Wu.elev3, RoundedCornerShape(16.dp))
+            .border(1.dp, Wu.line, RoundedCornerShape(16.dp))
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) { content() }
 }

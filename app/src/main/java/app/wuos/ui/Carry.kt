@@ -1,0 +1,156 @@
+package app.wuos.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import app.wuos.home.dropOnDock
+import app.wuos.home.dropOnFavorites
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** The two places of the home an app can be dropped on. */
+enum class Zone { FAVORITES, DOCK }
+
+/**
+ * An app carried from one place to another: out of a drawer, the
+ * favourites or the dock, onto the favourites or the dock. A row's own
+ * tiles start it when the finger leaves the row (inside it, they only
+ * reorder); from then on the whole screen follows the finger ([carryHost]).
+ * Positions are in the window's (root) coordinates.
+ */
+class Carry {
+    var pkg by mutableStateOf<String?>(null)
+        private set
+    var label by mutableStateOf("")
+        private set
+    var pointer by mutableStateOf(Offset.Zero)
+
+    /** Where the finger holds the tile, from its top left corner. */
+    var grab = Offset.Zero
+        private set
+
+    /** Where it comes from: a zone of the home, or null for a drawer. */
+    var from: Zone? = null
+        private set
+
+    /** The zones and their tiles, as laid out on screen (set by the home). */
+    val zones = mutableMapOf<Zone, LayoutCoordinates>()
+    val cells = mutableMapOf<Zone, MutableMap<String, LayoutCoordinates>>()
+
+    val active get() = pkg != null
+
+    fun start(pkg: String, label: String, pointer: Offset, grab: Offset, from: Zone?) {
+        this.label = label
+        this.pointer = pointer
+        this.grab = grab
+        this.from = from
+        this.pkg = pkg
+    }
+
+    fun end() {
+        pkg = null
+    }
+
+    private fun rectOf(c: LayoutCoordinates?): Rect? = c?.takeIf { it.isAttached }?.boundsInRoot()
+
+    /** The zone under [at] (a little margin around each, fingers are wide). */
+    fun zoneAt(at: Offset): Zone? = Zone.entries.firstOrNull { z -> rectOf(zones[z])?.inflate(12f)?.contains(at) == true }
+
+    /** The tiles of [zone] in [order], with where they are; the carried app left out. */
+    private fun placed(zone: Zone, order: List<String>): List<Pair<String, Rect>> {
+        val known = cells[zone] ?: return emptyList()
+        return order.filter { it != pkg }.mapNotNull { k -> rectOf(known[k])?.let { k to it } }
+    }
+
+    /** Where in [order] the app would go if dropped at [at]: before the first tile it is before (reading order). */
+    fun insertIndex(zone: Zone, order: List<String>, at: Offset): Int {
+        val tiles = placed(zone, order)
+        val i = tiles.indexOfFirst { (_, r) -> at.y < r.top || (at.y < r.bottom && at.x < r.center.x) }
+        return if (i < 0) tiles.size else i
+    }
+
+    /** The tile of [zone] nearest to [at], left to right (the dock is one row). */
+    fun nearest(zone: Zone, order: List<String>, at: Offset): String? =
+        placed(zone, order).minByOrNull { (_, r) -> abs(r.center.x - at.x) }?.first
+}
+
+val LocalCarry = staticCompositionLocalOf { Carry() }
+
+/**
+ * Follows the finger while an app is carried, whatever screen is under it,
+ * and drops it when the finger lifts. Sees the touches before the screens
+ * do ([PointerEventPass.Initial]) and keeps them while carrying.
+ */
+fun Modifier.carryHost(carry: Carry, onDrop: (pkg: String, at: Offset) -> Unit): Modifier = pointerInput(carry) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pkg = carry.pkg ?: continue
+            val change = event.changes.firstOrNull() ?: continue
+            change.consume()
+            if (change.pressed) {
+                carry.pointer = change.position
+            } else {
+                val at = carry.pointer
+                carry.end()
+                onDrop(pkg, at)
+            }
+        }
+    }
+}
+
+/**
+ * The carried app [pkg] is let go at [at]: on the favourites, before the
+ * tile it is dropped before; on the dock, in its place (a full dock
+ * swaps). Anywhere else, nothing changes. False when the favourites are
+ * full and refused it.
+ */
+fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset): Boolean {
+    val layout = model.layout
+    when (carry.zoneAt(at)) {
+        Zone.FAVORITES -> {
+            val next = dropOnFavorites(layout, pkg, carry.insertIndex(Zone.FAVORITES, layout.favorites, at))
+            if (next === layout && pkg !in layout.favorites) return false
+            model.update(next)
+        }
+        Zone.DOCK -> {
+            val size = model.prefs.dockSize
+            val full = layout.dock.size >= size && pkg !in layout.dock
+            val index = if (full) {
+                layout.dock.indexOf(carry.nearest(Zone.DOCK, layout.dock, at)).coerceAtLeast(0)
+            } else {
+                carry.insertIndex(Zone.DOCK, layout.dock, at)
+            }
+            model.update(dropOnDock(layout, pkg, index, size))
+        }
+        null -> {}
+    }
+    return true
+}
+
+/** The carried tile, under the finger, a little bigger. */
+@Composable
+fun CarriedTile(carry: Carry) {
+    val pkg = carry.pkg ?: return
+    val at = carry.pointer - carry.grab
+    Box(
+        Modifier
+            .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
+            .graphicsLayer { scaleX = 1.14f; scaleY = 1.14f; shadowElevation = 18f; shape = RoundedCornerShape(12.dp); clip = false },
+    ) { TileFace(carry.label) { AppIcon(pkg) } }
+}

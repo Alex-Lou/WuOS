@@ -6,46 +6,117 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.wuos.R
+import app.wuos.home.Prefs
+
+/** A soft halo of light on the background: [x], [y] as fractions of the width/height, [radius] of the width. */
+data class Glow(val color: Color, val x: Float, val y: Float, val radius: Float)
+
+/**
+ * One theme's colours. [accent] and [accent2] are the theme's two lit
+ * colours (turquoise and cyan in CybWu); [line] the hairline around cards;
+ * [light]: dark text on a light page (the status bar icons follow).
+ */
+data class Palette(
+    val bg: Color, val elev1: Color, val elev2: Color, val elev3: Color, val surface: Color,
+    val text: Color, val text2: Color, val muted: Color,
+    val accent: Color, val accent2: Color, val onAccent: Color, val danger: Color,
+    val line: Color, val handle: Color, val light: Boolean,
+    val drawers: List<Color>, val glows: List<Glow>,
+)
+
+/** The four themes, as validated on the mock-ups. */
+object Palettes {
+    val braise = Palette(
+        bg = Color(0xFF140E15), elev1 = Color(0xFF18111A), elev2 = Color(0xFF241A28), elev3 = Color(0xFF33263A), surface = Color(0xFF1C1420),
+        text = Color(0xFFF7EDE7), text2 = Color(0xFFC2B0BB), muted = Color(0xFF8A7584),
+        accent = Color(0xFFFF7D96), accent2 = Color(0xFFF6B566), onAccent = Color(0xFF2B0F18), danger = Color(0xFFFF5C6C),
+        line = Color(0x12FFDCE6), handle = Color(0xFF3D2E42), light = false,
+        drawers = listOf(Color(0xFFFF7D96), Color(0xFFF6B566), Color(0xFFC98BE0), Color(0xFF7FC9B4), Color(0xFFF08A5D), Color(0xFF9FB4FF), Color(0xFFE9C46A), Color(0xFFC2B0BB)),
+        glows = listOf(Glow(Color(0x40FF708C), 0.04f, -0.10f, 0.73f), Glow(Color(0x26F6AA5C), 1.12f, 0.64f, 0.63f), Glow(Color(0x21B060DC), 0.22f, 1.12f, 0.57f)),
+    )
+    val nebula = Palette(
+        bg = Color(0xFF0D0B1A), elev1 = Color(0xFF110E25), elev2 = Color(0xFF1C1742), elev3 = Color(0xFF2B2462), surface = Color(0xFF161232),
+        text = Color(0xFFEEEDFF), text2 = Color(0xFFA39DD0), muted = Color(0xFF6E68A6),
+        accent = Color(0xFFFF5BAA), accent2 = Color(0xFFA86BFA), onAccent = Color(0xFF1A0614), danger = Color(0xFFFF5D73),
+        line = Color(0x12DCD7FF), handle = Color(0xFF342C70), light = false,
+        drawers = listOf(Color(0xFFFF5BAA), Color(0xFFA86BFA), Color(0xFF22D3EE), Color(0xFFF5B83D), Color(0xFF3FBF7F), Color(0xFFFF5D73), Color(0xFF9A94C8), Color(0xFFA39DD0)),
+        glows = listOf(Glow(Color(0x4DA855F7), 0.06f, -0.12f, 0.70f), Glow(Color(0x2122D3EE), 1.14f, 0.14f, 0.55f), Glow(Color(0x33FF3D9A), 0.50f, 1.20f, 0.64f)),
+    )
+    val paper = Palette(
+        bg = Color(0xFFF2E9DA), elev1 = Color(0xFFF7EFE2), elev2 = Color(0xFFFBF2E4), elev3 = Color(0xFFE4D6BF), surface = Color(0xFFFFFAF1),
+        text = Color(0xFF3C332A), text2 = Color(0xFF7F705D), muted = Color(0xFFA69782),
+        accent = Color(0xFFC65B7C), accent2 = Color(0xFFD98B53), onAccent = Color(0xFFFFFDF9), danger = Color(0xFFC0473A),
+        line = Color(0x143C332A), handle = Color(0xFFE4D6BF), light = true,
+        drawers = listOf(Color(0xFFC65B7C), Color(0xFFD98B53), Color(0xFF6F9A76), Color(0xFF9B7BB8), Color(0xFF4F9A9F), Color(0xFFD4A73A), Color(0xFFB5838D), Color(0xFF7F705D)),
+        glows = listOf(Glow(Color(0x33D98B53), -0.04f, -0.06f, 0.70f), Glow(Color(0x21C65B7C), 1.06f, 0.24f, 0.64f), Glow(Color(0x1F6F9A76), 0.40f, 1.18f, 0.61f)),
+    )
+    val cybwu = Palette(
+        bg = Color(0xFF0A0E14), elev1 = Color(0xFF0F141C), elev2 = Color(0xFF161D28), elev3 = Color(0xFF222C3A), surface = Color(0xFF131A24),
+        text = Color(0xFFE8EDF4), text2 = Color(0xFF93A1B5), muted = Color(0xFF5E6B7E),
+        accent = Color(0xFF2DE2C0), accent2 = Color(0xFF36C7FF), onAccent = Color(0xFF04130F), danger = Color(0xFFFF5C6C),
+        line = Color(0x0FDCF0FF), handle = Color(0xFF26303D), light = false,
+        drawers = listOf(Color(0xFF2DE2C0), Color(0xFF36C7FF), Color(0xFFF5B65C), Color(0xFFFF3D9A), Color(0xFFA855F7), Color(0xFF3DDC84), Color(0xFFFF5C6C), Color(0xFF93A1B5)),
+        glows = listOf(Glow(Color(0x292DE2C0), 0.50f, -0.08f, 0.69f), Glow(Color(0x1736C7FF), 1.08f, 0.70f, 0.54f)),
+    )
+
+    fun of(theme: Prefs.Theme) = when (theme) {
+        Prefs.Theme.BRAISE -> braise
+        Prefs.Theme.NEBULA -> nebula
+        Prefs.Theme.PAPER -> paper
+        Prefs.Theme.CYBWU -> cybwu
+    }
+}
 
 /*
- * CybWu's design tokens (the same as cybwu.com): night surfaces, turquoise
- * accent. Screens use these names, never a raw colour.
+ * The design tokens. Screens use these names, never a raw colour; they
+ * follow the theme chosen in the settings ([palette] is Compose state:
+ * changing it redraws everything). [teal] and [cyan] are the theme's
+ * accent colours (their CybWu names, kept so every screen reads the same).
  */
 object Wu {
-    val bg = Color(0xFF0A0E14)
-    val elev1 = Color(0xFF0F141C)
-    val elev2 = Color(0xFF161D28)
-    val elev3 = Color(0xFF1E2733)
-    val surface = Color(0xFF131A24)
-    val text = Color(0xFFE8EDF4)
-    val text2 = Color(0xFF93A1B5)
-    val muted = Color(0xFF5E6B7E)
-    val teal = Color(0xFF2DE2C0)
-    val cyan = Color(0xFF36C7FF)
-    val onTeal = Color(0xFF04130F)
-    val danger = Color(0xFFFF5C6C)
+    var palette by mutableStateOf(Palettes.braise)
+
+    val bg get() = palette.bg
+    val elev1 get() = palette.elev1
+    val elev2 get() = palette.elev2
+    val elev3 get() = palette.elev3
+    val surface get() = palette.surface
+    val text get() = palette.text
+    val text2 get() = palette.text2
+    val muted get() = palette.muted
+    val teal get() = palette.accent
+    val cyan get() = palette.accent2
+    val onTeal get() = palette.onAccent
+    val danger get() = palette.danger
+    val line get() = palette.line
+    val handle get() = palette.handle
 
     /** The drawers' colours; a drawer stores an index in this list. */
-    val drawerColors = listOf(
-        teal, cyan, Color(0xFFF5B65C), Color(0xFFFF3D9A), Color(0xFFA855F7),
-        Color(0xFF3DDC84), danger, Color(0xFF93A1B5),
-    )
+    val drawerColors get() = palette.drawers
 
     fun drawerColor(i: Int) = drawerColors[Math.floorMod(i, drawerColors.size)]
 
-    val tealGlow = Brush.linearGradient(listOf(teal, cyan))
+    val tealGlow get() = Brush.linearGradient(listOf(teal, cyan))
+
+    /** A closed drawer front: the card colour, a touch lighter at the top. */
+    val front get() = Brush.verticalGradient(listOf(lerp(surface, text, 0.025f), surface))
 }
 
 object Fonts {
@@ -60,8 +131,9 @@ object Fonts {
 
 @Composable
 fun WuTheme(content: @Composable () -> Unit) {
+    val base = if (Wu.palette.light) lightColorScheme() else darkColorScheme()
     MaterialTheme(
-        colorScheme = darkColorScheme(
+        colorScheme = base.copy(
             primary = Wu.teal, onPrimary = Wu.onTeal, secondary = Wu.cyan,
             background = Wu.bg, surface = Wu.surface, onSurface = Wu.text, onBackground = Wu.text,
             surfaceVariant = Wu.elev2, onSurfaceVariant = Wu.text2, outline = Wu.elev3, error = Wu.danger,
@@ -77,7 +149,7 @@ fun WuTheme(content: @Composable () -> Unit) {
     )
 }
 
-/** Night with a turquoise halo at the top and a cyan one lower right, as on cybwu.com. */
+/** The theme's background and its soft halos of light (no lines). */
 @Composable
 fun WuBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
@@ -85,8 +157,9 @@ fun WuBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.()
             .fillMaxSize()
             .background(Wu.bg)
             .drawBehind {
-                drawRect(Brush.radialGradient(listOf(Wu.teal.copy(alpha = 0.15f), Color.Transparent), Offset(size.width / 2, -size.height * 0.05f), size.width * 0.95f))
-                drawRect(Brush.radialGradient(listOf(Wu.cyan.copy(alpha = 0.08f), Color.Transparent), Offset(size.width * 1.05f, size.height * 0.7f), size.width * 0.8f))
+                for (g in Wu.palette.glows) {
+                    drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))
+                }
             },
         content = content,
     )

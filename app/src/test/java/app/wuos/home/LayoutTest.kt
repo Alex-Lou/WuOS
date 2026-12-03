@@ -164,4 +164,48 @@ class LayoutTest {
         assertEquals(listOf("Météo"), search(apps, "METEO").map { it.label })
         assertTrue(search(apps, "  ").isEmpty())
     }
+
+    @Test fun firstDockTakesTheCallAndSmsAppsThenOurs() {
+        val layout = placeNew(Layout(), installed, ours, 4, listOf("com.google.android.dialer", "absent.sms", "com.memocat.app") + ours)
+        assertEquals(listOf("com.google.android.dialer", "com.memocat.app", "app.kitnnote.notes"), layout.dock)
+    }
+
+    @Test fun appsInstalledAfterTheFirstRunAreFresh() {
+        val first = seed()
+        assertTrue(first.fresh.isEmpty())
+        val more = installed + AppInfo("com.new.game", "Nouveau", Category.GAME)
+        val layout = placeNew(first, more, ours, 4)
+        assertEquals(listOf("com.new.game"), layout.fresh)
+        assertTrue(dismissFresh(layout, "com.new.game").fresh.isEmpty())
+        // Uninstalled before being looked at: forgotten.
+        assertTrue(placeNew(layout, installed, ours, 4).fresh.isEmpty())
+    }
+
+    @Test fun dropOnFavoritesInsertsMovesAndTakesItOutOfTheDock() {
+        var layout = Layout(dock = listOf("d1", "x"), favorites = listOf("a", "b", "c"))
+        layout = dropOnFavorites(layout, "x", 1)
+        assertEquals(listOf("a", "x", "b", "c"), layout.favorites)
+        assertEquals(listOf("d1"), layout.dock)
+        assertEquals(listOf("x", "b", "c", "a"), dropOnFavorites(layout, "a", 9).favorites)
+        val full = Layout(favorites = (1..FAVORITES_MAX).map { "f$it" })
+        assertSame(full, dropOnFavorites(full, "new", 0))
+    }
+
+    @Test fun dropOnDockFillsThenSwapsWithTheFavourite() {
+        var layout = Layout(dock = listOf("phone", "sms", "chat"), favorites = listOf("nyx", "fold"))
+        layout = dropOnDock(layout, "nyx", 1, 4)
+        assertEquals(listOf("phone", "nyx", "sms", "chat"), layout.dock)
+        assertEquals(listOf("fold"), layout.favorites)
+        // Full: Fold-Up takes MemoCat's place, which goes where Fold-Up was.
+        layout = Layout(dock = listOf("phone", "sms", "chat", "cat"), favorites = listOf("nyx", "fold", "note"))
+        layout = dropOnDock(layout, "fold", 3, 4)
+        assertEquals(listOf("phone", "sms", "chat", "fold"), layout.dock)
+        assertEquals(listOf("nyx", "cat", "note"), layout.favorites)
+        // From a drawer: the replaced app goes at the end of the favourites.
+        layout = dropOnDock(layout, "steam", 0, 4)
+        assertEquals(listOf("steam", "sms", "chat", "fold"), layout.dock)
+        assertEquals(listOf("nyx", "cat", "note", "phone"), layout.favorites)
+        // Already in the dock: it only moves.
+        assertEquals(listOf("sms", "chat", "steam", "fold"), dropOnDock(layout, "steam", 2, 4).dock)
+    }
 }

@@ -19,6 +19,7 @@ import app.wuos.home.Layout
 import app.wuos.home.Prefs
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
+import app.wuos.system.Device
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -81,12 +82,19 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { layoutStore.load() to prefsStore.load() }.let { (l, p) ->
                     if (l != null) layout = l
                     if (p != null) prefs = p
+                    Wu.palette = Palettes.of(prefs.theme)
                 }
             }
             apps = installed
-            update(placeNew(layout, installed, Family.packages, prefs.dockSize))
+            update(placeNew(layout, installed, Family.packages, prefs.dockSize, firstDock()))
             ready = true
         }
+    }
+
+    /** The dock of a first start: the phone's call and SMS apps, MemoChat, MemoCat, then our other apps. */
+    private fun firstDock(): List<String> {
+        val app = getApplication<Application>()
+        return listOfNotNull(Device.defaultDialer(app), Device.defaultSms(app), Family.MESSENGER, Family.SOCIAL) + Family.packages
     }
 
     fun update(next: Layout) {
@@ -98,6 +106,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     fun updatePrefs(next: Prefs) {
         if (next == prefs) return
         prefs = next
+        Wu.palette = Palettes.of(next.theme)
         viewModelScope.launch(saving) { prefsStore.save(next) }
     }
 

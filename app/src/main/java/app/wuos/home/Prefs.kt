@@ -3,11 +3,13 @@ package app.wuos.home
 import kotlinx.serialization.Serializable
 
 /**
- * What the settings screen changes. Defaults: everything shown, digital
- * clock as the phone sets it, dock of 4, original icons at normal size.
+ * What the settings screen changes. Defaults: the Braise theme, everything
+ * shown, digital clock as the phone sets it, dock of 4, original icons at
+ * normal size.
  */
 @Serializable
 data class Prefs(
+    val theme: Theme = Theme.BRAISE,
     val showAlarm: Boolean = true,
     val showStorage: Boolean = true,
     val showShortcuts: Boolean = true,
@@ -18,10 +20,13 @@ data class Prefs(
     val analogClock: Boolean = false,
     val dockSize: Int = 4,
     val bigIcons: Boolean = false,
-    /** "Icônes WuOS": turquoise on night where the app has a monochrome drawing. */
+    /** "Icônes WuOS": the app's monochrome drawing in the theme's accent, where it has one. */
     val wuIcons: Boolean = false,
 ) {
     enum class Clock { SYSTEM, H24, H12 }
+
+    /** Braise (warm rose and amber), Nébuleuse (Kit-nNote's night), Papier (light), CybWu (turquoise night). */
+    enum class Theme { BRAISE, NEBULA, PAPER, CYBWU }
 
     companion object {
         val DOCK_SIZES = listOf(4, 5)

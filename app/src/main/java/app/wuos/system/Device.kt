@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 
 /** What the home screen reads from Android. Read only: WuOS changes nothing on the phone. */
 object Device {
@@ -47,6 +49,12 @@ object Device {
         }
         return if (isHome(context)) null else Intent(Settings.ACTION_HOME_SETTINGS)
     }
+
+    /** The phone's own call and SMS apps (whatever the brand), for the dock. Null if there is none. */
+    fun defaultDialer(context: Context): String? =
+        runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
+
+    fun defaultSms(context: Context): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
 
     /** Android's home settings: where to go back to the phone's original home screen. */
     val homeSettings get() = Intent(Settings.ACTION_HOME_SETTINGS)

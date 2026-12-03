@@ -1,7 +1,9 @@
 package app.wuos
 
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +17,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,11 +27,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
+import app.wuos.home.FAVORITES_MAX
 import app.wuos.system.Device
+import app.wuos.ui.Carry
+import app.wuos.ui.CarriedTile
+import app.wuos.ui.LocalCarry
+import app.wuos.ui.drop
+import app.wuos.ui.carryHost
 import app.wuos.ui.AppSheet
 import app.wuos.ui.DrawerSheet
 import app.wuos.ui.DrawersScreen
@@ -37,6 +50,7 @@ import app.wuos.ui.LocalWuIcons
 import app.wuos.ui.SettingsScreen
 import app.wuos.ui.Splash
 import app.wuos.ui.TileSizes
+import app.wuos.ui.Wu
 import app.wuos.ui.WuBackground
 import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
@@ -67,6 +81,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             WuTheme {
                 WuBackground {
+                    // The window behind and the status bar icons follow the theme (dark icons on Papier).
+                    val palette = Wu.palette
+                    LaunchedEffect(palette) {
+                        window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = palette.light
+                            isAppearanceLightNavigationBars = palette.light
+                        }
+                    }
                     var splash by rememberSaveable { mutableStateOf(!booted) }
                     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
                     var query by rememberSaveable { mutableStateOf("") }
@@ -108,8 +131,24 @@ class MainActivity : ComponentActivity() {
                         return@WuBackground
                     }
 
+                    // An app carried out of a drawer: the home comes up to take it.
+                    val carry = remember { Carry() }
+                    LaunchedEffect(carry.active) {
+                        if (carry.active && carry.from == null) {
+                            query = ""
+                            screen = Screen.Home
+                        }
+                    }
+
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
-                    CompositionLocalProvider(LocalTileSizes provides sizes, LocalWuIcons provides model.prefs.wuIcons) {
+                    CompositionLocalProvider(LocalTileSizes provides sizes, LocalWuIcons provides model.prefs.wuIcons, LocalCarry provides carry) {
+                      Box(
+                          Modifier.fillMaxSize().carryHost(carry) { pkg, at ->
+                              if (!drop(model, carry, pkg, at)) {
+                                  Toast.makeText(context, "Favoris pleins ($FAVORITES_MAX apps) : retires-en une d'abord", Toast.LENGTH_SHORT).show()
+                              }
+                          },
+                      ) {
                         AnimatedContent(
                             targetState = screen,
                             transitionSpec = {
@@ -123,14 +162,14 @@ class MainActivity : ComponentActivity() {
                         ) { current ->
                             when (current) {
                                 Screen.Home -> HomeScreen(
-                                    model, query, { query = it },
+                                    model,
                                     onOpenDrawers = { query = ""; screen = Screen.Drawers },
                                     onSettings = { query = ""; screen = Screen.Settings },
                                     onAppMenu = { sheet = Sheet.App(it) },
                                 )
                                 Screen.Drawers -> DrawersScreen(
                                     model, query, { query = it },
-                                    onBack = { query = ""; screen = Screen.Home },
+                                    onClose = { query = ""; screen = Screen.Home },
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onEditDrawer = { sheet = Sheet.Drawer(it) },
                                 )
@@ -141,6 +180,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+
+                        CarriedTile(carry)
+                      }
 
                         when (val s = sheet) {
                             is Sheet.App -> AppSheet(model, s.pkg) { sheet = null }
