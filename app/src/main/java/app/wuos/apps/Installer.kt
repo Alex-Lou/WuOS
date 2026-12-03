@@ -100,7 +100,7 @@ class InstallResult : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 Installer.onDone?.invoke(pkg, true)
-                Toast.makeText(context, "C'est installé !", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, done(context, pkg), Toast.LENGTH_SHORT).show()
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.onDone?.invoke(pkg, false)
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
@@ -118,4 +118,12 @@ class InstallResult : BroadcastReceiver() {
             }
         }
     }
+
+    /** "Fold-Up mis à jour", or "Fold-Up est installé" the first time. */
+    private fun done(context: Context, pkg: String): String = runCatching {
+        val pm = context.packageManager
+        val info = pm.getPackageInfo(pkg, 0)
+        val name = info.applicationInfo?.loadLabel(pm)?.toString() ?: pkg
+        if (info.firstInstallTime == info.lastUpdateTime) "$name est installé" else "$name mis à jour"
+    }.getOrDefault("C'est installé !")
 }

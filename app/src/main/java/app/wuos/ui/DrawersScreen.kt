@@ -289,13 +289,14 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(Wu.elev2)
-                    .clickable(enabled = !model.checking, onClickLabel = "Vérifier les mises à jour", role = Role.Button) {
+                    .clickable(onClickLabel = "Vérifier les mises à jour", role = Role.Button) {
+                        if (model.checking) { toast(context, "Vérification en cours…"); return@clickable }
                         model.checkOurApps(force = true) { n ->
                             toast(
                                 context,
                                 when (n) {
                                     null -> "GitHub ne répond pas, réessaie plus tard"
-                                    0 -> "Tout est à jour"
+                                    0 -> "Aucune application à mettre à jour"
                                     1 -> "1 mise à jour"
                                     else -> "$n mises à jour"
                                 },

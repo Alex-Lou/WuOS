@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
             WuTheme {
@@ -206,5 +207,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
+    }
+
+    /**
+     * Android closes WuOS while it updates itself, so its "installed" message
+     * never shows: say it here, on the first start of a newer build.
+     */
+    private fun sayIfUpdated() {
+        val seen = getSharedPreferences("wuos", MODE_PRIVATE)
+        val last = seen.getInt("build", 0)
+        val now = BuildConfig.BUILD_NUMBER
+        if (last != 0 && now > last) Toast.makeText(this, "WuOS mis à jour (build $now)", Toast.LENGTH_LONG).show()
+        if (last != now) seen.edit().putInt("build", now).apply()
     }
 }
