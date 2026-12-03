@@ -123,39 +123,53 @@ object Wu {
 }
 
 object Fonts {
-    val body = FontFamily(
+    private val inter = FontFamily(
         Font(R.font.inter_regular, FontWeight.Normal),
         Font(R.font.inter_medium, FontWeight.Medium),
         Font(R.font.inter_semibold, FontWeight.SemiBold),
     )
+    /** Inter one step thicker ("Épais" and more: it has no variable file here). */
+    private val interThick = FontFamily(
+        Font(R.font.inter_medium, FontWeight.Normal),
+        Font(R.font.inter_semibold, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+    )
     private val spaceGrotesk = FontFamily(Font(R.font.space_grotesk_medium, FontWeight.Medium), Font(R.font.space_grotesk_bold, FontWeight.Bold))
 
-    /** The clock's and the titles' font: the one chosen in Personnaliser (Compose state). */
-    var display by mutableStateOf(spaceGrotesk)
+    /** The text's font (titles, names, words): the one chosen in Personnaliser (Compose state). */
+    var body by mutableStateOf(inter)
+    /** The clock's and the numbers' font, chosen apart. */
+    var digits by mutableStateOf(spaceGrotesk)
     val mono = FontFamily.Monospace
 
-    /** A variable font (one file, every weight) at Medium and Bold. */
+    /**
+     * A variable font (one file, every weight), each weight drawn [boost]
+     * thicker, up to the file's [max]: "Épais" without touching each text.
+     */
     @OptIn(ExperimentalTextApi::class)
-    private fun variable(res: Int) = FontFamily(
-        Font(res, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-        Font(res, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    private fun variable(res: Int, boost: Int, max: Int) = FontFamily(
+        listOf(400, 500, 600, 700, 800).map { w ->
+            Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight((w + boost).coerceAtMost(max))))
+        },
     )
 
-    fun of(choice: Prefs.FontChoice): FontFamily = when (choice) {
-        Prefs.FontChoice.WUOS -> spaceGrotesk
-        Prefs.FontChoice.ROUND -> variable(R.font.nunito)
-        Prefs.FontChoice.SOFT -> variable(R.font.quicksand)
-        Prefs.FontChoice.COMFY -> variable(R.font.comfortaa)
-        Prefs.FontChoice.ELEGANT -> variable(R.font.playfairdisplay)
-        Prefs.FontChoice.HANDWRITTEN -> variable(R.font.caveat)
-        Prefs.FontChoice.TECHNO -> variable(R.font.orbitron)
+    /** [choice] for the text ([forText]: WuOS is Inter) or for the numbers (WuOS is Space Grotesk). */
+    fun of(choice: Prefs.FontChoice, boost: Int = 0, forText: Boolean = false): FontFamily = when (choice) {
+        Prefs.FontChoice.WUOS -> if (!forText) spaceGrotesk else if (boost > 0) interThick else inter
+        Prefs.FontChoice.ROUND -> variable(R.font.nunito, boost, 1000)
+        Prefs.FontChoice.SOFT -> variable(R.font.quicksand, boost, 700)
+        Prefs.FontChoice.COMFY -> variable(R.font.comfortaa, boost, 700)
+        Prefs.FontChoice.ELEGANT -> variable(R.font.playfairdisplay, boost, 900)
+        Prefs.FontChoice.HANDWRITTEN -> variable(R.font.caveat, boost, 700)
+        Prefs.FontChoice.TECHNO -> variable(R.font.orbitron, boost, 900)
     }
 }
 
-/** The theme, its main colour and its font, as chosen: everything redraws. */
+/** The theme, its main colour, its fonts and their thickness, as chosen: everything redraws. */
 fun applyLook(prefs: Prefs) {
     Wu.palette = Palettes.of(prefs.theme).withAccent(prefs.accent)
-    Fonts.display = Fonts.of(prefs.font)
+    Fonts.body = Fonts.of(prefs.font, prefs.weight.boost, forText = true)
+    Fonts.digits = Fonts.of(prefs.digits, prefs.weight.boost)
 }
 
 /** The palette with [accent] (ARGB) as its main colour; unchanged if null. */

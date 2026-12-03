@@ -243,7 +243,7 @@ private fun FreshApp(model: WuModel, onAppMenu: (String) -> Unit) {
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(pkg, 44.dp)
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text(app.label, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+                    Text(app.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
                     Text(where, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
                 }
             }
@@ -338,13 +338,15 @@ private fun Widgets(model: WuModel, resumed: Int) {
         WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             Column {
                 MonoLabel("Mot du jour")
-                Text(word, color = Wu.text, fontFamily = Fonts.display, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(word, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
 
-    if (prefs.showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (prefs.showAlarm) WuCard(
+    // No alarm set: no alarm card (nothing to show).
+    val showAlarm = prefs.showAlarm && alarm != null
+    if (showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (showAlarm) WuCard(
             Modifier.weight(1f),
             onClick = {
                 val show = alarm?.show
@@ -355,7 +357,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
                 MonoLabel("Prochain réveil")
                 Text(
                     alarm?.let { timeOf(it.atMillis, h24) + if (h24) "" else " " + amPm(it.atMillis) } ?: "—",
-                    color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 26.sp,
+                    color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Text(alarm?.let { dayOf(it.atMillis) } ?: "aucun réveil", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
@@ -364,7 +366,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
         if (prefs.showStorage) WuCard(Modifier.weight(1f), onClick = { model.open(context, Family.FILES) }) {
             Column {
                 MonoLabel("Stockage")
-                Text("${(used * 100).toInt()} %", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 26.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("${(used * 100).toInt()} %", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp, modifier = Modifier.padding(top = 4.dp))
                 Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(Wu.elev3)) {
                     Box(Modifier.fillMaxWidth(used.coerceIn(0f, 1f)).height(5.dp).clip(CircleShape).background(Wu.tealGlow))
                 }

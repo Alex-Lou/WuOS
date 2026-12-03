@@ -140,7 +140,7 @@ fun FamilyIcon(app: FamilyApp, size: Dp = LocalTileSizes.current.icon) {
         } else if (downloaded != null) {
             Image(downloaded, contentDescription = null, modifier = Modifier.size(size))
         } else {
-            Text(app.name.take(1), color = Wu.cyan, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            Text(app.name.take(1), color = Wu.cyan, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         }
     }
 }
@@ -259,7 +259,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
 /** A small soft title, in the font chosen in Personnaliser (sentence case: warmer than capitals). */
 @Composable
 fun MonoLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = Wu.teal, fontFamily = Fonts.display, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = modifier)
+    Text(text, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = modifier)
 }
 
 /** A rounded card on night. */
@@ -279,8 +279,8 @@ fun WuCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content
 @Composable
 fun WordMark(size: Int) {
     Row {
-        Text("Wu", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = size.sp)
-        Text("OS", color = Wu.teal, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = size.sp)
+        Text("Wu", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = size.sp)
+        Text("OS", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = size.sp)
     }
 }
 

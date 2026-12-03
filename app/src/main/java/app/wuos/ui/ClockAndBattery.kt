@@ -25,7 +25,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -84,11 +89,11 @@ fun Clock(model: WuModel, modifier: Modifier) {
                 .semantics { contentDescription = timeOf(now, h24) + if (h24) "" else " " + amPm(now) },
         ) {
             if (prefs.analogClock) {
-                AnalogDial(now, Modifier.padding(4.dp).size(132.dp))
+                AnalogDial(now, prefs, Modifier.padding(4.dp).size(132.dp))
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(timeOf(now, h24), color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 60.sp, letterSpacing = (-2).sp, lineHeight = 62.sp)
-                    if (!h24) Text(amPm(now), color = Wu.text2, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
+                    Text(timeOf(now, h24), color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 60.sp, letterSpacing = (-2).sp, lineHeight = 62.sp)
+                    if (!h24) Text(amPm(now), color = Wu.text2, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
                 }
             }
         }
@@ -101,36 +106,92 @@ fun Clock(model: WuModel, modifier: Modifier) {
     }
 }
 
-/** A round dial: night face, twelve marks (12 o'clock in turquoise), white hands, turquoise hub. */
+/** The clock with hands at [now], drawn as chosen in Personnaliser. */
 @Composable
-private fun AnalogDial(now: Long, modifier: Modifier) {
+private fun AnalogDial(now: Long, prefs: Prefs, modifier: Modifier) {
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val minutes = cal.get(Calendar.MINUTE)
-    val hours = cal.get(Calendar.HOUR) + minutes / 60f
+    Dial(cal.get(Calendar.HOUR) + minutes / 60f, minutes, prefs.dialNumbers, prefs.dialStyle, prefs.dialColor, modifier)
+}
+
+private val ROMANS = mapOf(0 to "XII", 3 to "III", 6 to "VI", 9 to "IX")
+
+/**
+ * A round dial: its face ([style]), marks or [numbers] in the numbers'
+ * font, the hands ([color], or the theme's text) and the hub in the main
+ * colour. Halo and Néon glow: the same line drawn wider and fainter below.
+ */
+@Composable
+internal fun Dial(hours: Float, minutes: Int, numbers: Prefs.DialNumbers, style: Prefs.DialStyle, color: Long?, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val family = Fonts.digits
+    val accent = Wu.teal
+    val hand = color?.let { Color(it.toInt()) } ?: if (style == Prefs.DialStyle.NEON) accent else Wu.text
+    val glows = style == Prefs.DialStyle.HALO || style == Prefs.DialStyle.NEON
     Canvas(modifier) {
         val r = size.minDimension / 2
         val c = center
-        drawCircle(Wu.surface, r)
-        drawCircle(Wu.elev3, r, style = Stroke(1.5.dp.toPx()))
+        when (style) {
+            Prefs.DialStyle.CLASSIC -> {
+                drawCircle(Wu.surface, r)
+                drawCircle(Wu.elev3, r, style = Stroke(1.5.dp.toPx()))
+            }
+            Prefs.DialStyle.HALO -> {
+                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), c, r), r)
+                drawCircle(Wu.surface.copy(alpha = 0.85f), r * 0.86f)
+            }
+            Prefs.DialStyle.NEON -> {
+                val ring = r - 4.dp.toPx()
+                for (k in 3 downTo 1) drawCircle(accent.copy(alpha = 0.12f), ring, style = Stroke(k * 3.dp.toPx()))
+                drawCircle(accent, ring, style = Stroke(1.5.dp.toPx()))
+            }
+            Prefs.DialStyle.PASTEL -> drawCircle(accent.copy(alpha = 0.2f), r)
+            Prefs.DialStyle.MINIMAL -> {}
+        }
+
+        // Numbers (in the numbers' font) where chosen, a mark elsewhere.
+        val labelSize = (r * if (numbers == Prefs.DialNumbers.ALL) 0.22f else 0.26f).toSp()
         for (i in 0 until 12) {
-            rotate(i * 30f, c) {
-                val long = i % 3 == 0
-                drawLine(
-                    if (i == 0) Wu.teal else if (long) Wu.text2 else Wu.muted,
-                    Offset(c.x, c.y - r + 7.dp.toPx()),
-                    Offset(c.x, c.y - r + (if (long) 16 else 12).dp.toPx()),
-                    strokeWidth = (if (long) 2.5f else 1.5f).dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
+            val label = when (numbers) {
+                Prefs.DialNumbers.NONE -> null
+                Prefs.DialNumbers.FOUR -> if (i % 3 == 0) (if (i == 0) "12" else i.toString()) else null
+                Prefs.DialNumbers.ALL -> if (i == 0) "12" else i.toString()
+                Prefs.DialNumbers.ROMAN -> ROMANS[i]
+            }
+            val long = i % 3 == 0
+            if (label != null) {
+                val text = measurer.measure(label, TextStyle(color = if (i == 0) accent else Wu.text2, fontFamily = family, fontWeight = FontWeight.Bold, fontSize = labelSize))
+                val a = Math.toRadians(i * 30.0 - 90.0)
+                val d = r * 0.74f
+                drawText(text, topLeft = Offset(
+                    c.x + d * Math.cos(a).toFloat() - text.size.width / 2f,
+                    c.y + d * Math.sin(a).toFloat() - text.size.height / 2f,
+                ))
+            } else if (style == Prefs.DialStyle.MINIMAL || numbers != Prefs.DialNumbers.NONE) {
+                rotate(i * 30f, c) { drawCircle(if (long) Wu.text2 else Wu.muted, (if (long) 2.5f else 1.8f).dp.toPx(), Offset(c.x, c.y - r + 10.dp.toPx())) }
+            } else {
+                rotate(i * 30f, c) {
+                    drawLine(
+                        if (i == 0) accent else if (long) Wu.text2 else Wu.muted,
+                        Offset(c.x, c.y - r + 7.dp.toPx()),
+                        Offset(c.x, c.y - r + (if (long) 16 else 12).dp.toPx()),
+                        strokeWidth = (if (long) 2.5f else 1.5f).dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
         }
-        rotate(hours * 30f, c) {
-            drawLine(Wu.text, c, Offset(c.x, c.y - r * 0.5f), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+
+        // Shorter hands when numbers stand around: they never cross them.
+        val reach = if (numbers == Prefs.DialNumbers.NONE) 1f else 0.82f
+        fun drawHand(angle: Float, length: Float, width: Float) = rotate(angle, c) {
+            val end = Offset(c.x, c.y - r * length * reach)
+            if (glows) for (k in 3 downTo 1) drawLine(hand.copy(alpha = 0.14f), c, end, strokeWidth = (width + k * 4).dp.toPx(), cap = StrokeCap.Round)
+            drawLine(hand, c, end, strokeWidth = width.dp.toPx(), cap = StrokeCap.Round)
         }
-        rotate(minutes * 6f, c) {
-            drawLine(Wu.text, c, Offset(c.x, c.y - r * 0.74f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-        }
-        drawCircle(Wu.teal, 4.5.dp.toPx(), c)
+        drawHand(hours * 30f, 0.5f, 5f)
+        drawHand(minutes * 6f, 0.74f, 3f)
+        drawCircle(accent, 4.5.dp.toPx(), c)
         drawCircle(Wu.bg, 1.8.dp.toPx(), c)
     }
 }

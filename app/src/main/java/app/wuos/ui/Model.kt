@@ -229,15 +229,23 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     /** Left with "Quitter WuOS": it no longer comes back when the screen turns off, until it is opened again. */
     var away = false
 
-    /** "Quitter WuOS": the phone's own home screen, and WuOS stays in the background. */
+    /**
+     * "Quitter WuOS": Android's page "Application d'accueil", to pick the
+     * phone's own home. Opening that home directly did nothing on a real
+     * phone (Android keeps sending Home to the default one, WuOS).
+     */
     fun leave(context: Context) {
-        val other = Device.otherHome(context)
+        val other = Device.otherHomeName(context)
         if (other == null) {
             Toast.makeText(context, "Aucun autre écran d'accueil sur ce téléphone", Toast.LENGTH_LONG).show()
             return
         }
+        val opened = Installed.start(context, Device.homeSettings) ||
+            Installed.start(context, Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) ||
+            Installed.start(context, Intent(android.provider.Settings.ACTION_SETTINGS))
+        if (!opened) return
         away = true
-        Installed.start(context, other)
+        Toast.makeText(context, "Choisis « $other » pour revenir à Android. Pour revenir ensuite à WuOS : ouvre l'app WuOS.", Toast.LENGTH_LONG).show()
     }
 
     fun updatePrefs(next: Prefs) {

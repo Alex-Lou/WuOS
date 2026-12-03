@@ -23,6 +23,9 @@ class PrefsTest {
         assertEquals(Prefs.FontChoice.ROUND, old.font)
         assertEquals(true, old.showWord)
         assertEquals(false, old.showStorage)
+        assertEquals(Prefs.FontChoice.ROUND, old.digits)
+        assertEquals(Prefs.Weight.BOLD, old.weight)
+        assertEquals(Prefs.DialNumbers.NONE, old.dialNumbers)
         assertEquals(Prefs.TextSize.NORMAL, old.textSize)
         assertEquals(null, old.accent)
     }

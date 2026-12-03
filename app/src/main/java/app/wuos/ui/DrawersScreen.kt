@@ -101,7 +101,7 @@ fun DrawersScreen(
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Tiroirs", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            Text("Tiroirs", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
             WordMark(16)
             Box(
                 Modifier.padding(start = 10.dp).size(48.dp).clip(CircleShape).clickable(onClickLabel = "Fermer, revenir à l'accueil", role = Role.Button, onClick = onClose),
@@ -200,14 +200,14 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
                 Text(
                     row.name,
                     color = Wu.text,
-                    fontFamily = Fonts.display,
+                    fontFamily = Fonts.body,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Text(row.count.toString(), color = Wu.muted, fontFamily = Fonts.mono, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                Text(row.count.toString(), color = Wu.muted, fontFamily = Fonts.digits, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
             }
             // The handle, as on a real drawer.
             Box(Modifier.padding(end = 16.dp).width(34.dp).height(5.dp).clip(CircleShape).background(if (isOpen) row.color else Wu.handle))

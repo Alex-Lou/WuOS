@@ -70,7 +70,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour à l'accueil", onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
             }
-            Text("Réglages", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            Text("Réglages", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
             WordMark(16)
         }
 
@@ -106,7 +106,7 @@ private fun CustomizeLink(onClick: () -> Unit) {
     ) {
         Icon(BrushIcon, contentDescription = null, tint = Wu.onTeal)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text("Personnaliser", color = Wu.onTeal, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Personnaliser", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Thème, police, couleurs, formes des apps", color = Wu.onTeal.copy(alpha = 0.8f), fontFamily = Fonts.body, fontSize = 13.sp)
         }
     }
@@ -144,7 +144,7 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
             Line("Ouvrir les liens avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
         }
         // Also: a double tap at the top right of the home shows a small cross that does the same.
-        Line("Quitter WuOS (ouvrir l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
+        Line("Quitter WuOS (revenir à l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
     }
 }
 

@@ -9,8 +9,14 @@ téléphone.
   - **thème** : Braise (rose et ambre, par défaut), Nébuleuse (la nuit de
     Kit-nNote), Papier (clair, crème) et CybWu (turquoise sur nuit). Des
     halos doux, jamais de lignes ;
-  - **police** de l'heure et des titres (Ronde, par défaut, WuOS, Douce, Bulle, Élégante,
-    Manuscrite, Techno) et **taille du texte** (petit à très grand) ;
+  - **police des chiffres** (l'heure, le réveil, les nombres) et **police
+    du texte** (tout le reste), chacune au choix : Ronde (par défaut), WuOS,
+    Douce, Bulle, Élégante, Manuscrite, Techno ; **épaisseur** (normal,
+    épais par défaut, très épais) et **taille du texte** (petit à très
+    grand) ;
+  - **horloge à aiguilles** : chiffres du cadran (sans, 12 · 3 · 6 · 9, tous,
+    romains), style (classique, halo, néon, pastel, épuré) et couleur des
+    aiguilles ;
   - **couleur principale** (celle du thème, ou une autre) ;
   - **forme des apps** (d'origine, rond, carré, goutte, papatte, cœur,
     étoile, fleur, nuage, canard, poule) et **couleur des bulles** (celle de l'app, ou une
@@ -25,7 +31,7 @@ téléphone.
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
   sur l'heure ouvre MemoClock), le prochain réveil (celui de MemoClock ou de
-  n'importe quelle app de réveil), le **mot du jour** (un petit mot doux qui
+  n'importe quelle app de réveil ; rien s'il n'y en a pas), le **mot du jour** (un petit mot doux qui
   change selon l'heure, le jour, la saison et quelques fêtes, écrit dans
   l'app, sans réseau), le stockage si on l'allume, des raccourcis vers nos apps
   puis l'icône de l'appareil photo du téléphone (un double appui sur le fond de l'accueil
@@ -74,8 +80,9 @@ téléphone.
   l'écran d'accueil, une carte le propose sur l'accueil.
 - **Quitter WuOS** : un double appui en haut à droite de l'accueil fait
   apparaître une petite croix (quelques secondes), ou Réglages → Quitter
-  WuOS. Ouvre l'accueil d'Android ; WuOS ne revient plus en sortant de
-  veille jusqu'à ce qu'on le rouvre.
+  WuOS. Ouvre la page d'Android « Application d'accueil » (un message dit
+  quoi choisir, par exemple One UI Home) ; WuOS ne revient plus en sortant
+  de veille jusqu'à ce qu'on le rouvre.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).

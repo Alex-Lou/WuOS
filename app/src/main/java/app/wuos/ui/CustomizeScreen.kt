@@ -49,7 +49,8 @@ import app.wuos.home.Prefs
 /**
  * Personnaliser: how WuOS looks, for anyone. A live preview at the top,
  * big choices to touch below (never a list of words): the theme, the
- * font, the size of the text, the main colour, the apps' bubbles, the
+ * fonts (numbers, text), the thickness, the size of the text, the clock
+ * with hands, the main colour, the apps' bubbles, the
  * icon switches, and the home's widgets. One app on its own: long press on it.
  */
 @Composable
@@ -66,21 +67,41 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour", onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
             }
-            Text("Personnaliser", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            Text("Personnaliser", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
         }
         Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
 
-            Title("Police")
-            FontPicker(prefs.font) { set(prefs.copy(font = it)) }
+            Title("Police des chiffres")
+            FontPicker(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
+
+            Title("Police du texte")
+            FontPicker(prefs.font, "Bonjour", forText = true) { set(prefs.copy(font = it)) }
+
+            Title("Épaisseur")
+            WeightPicker(prefs.weight) { set(prefs.copy(weight = it)) }
 
             Title("Taille du texte")
             SizePicker(prefs.textSize) { set(prefs.copy(textSize = it)) }
 
             Title("Couleur principale")
             ColorPicker(prefs.accent, "Du thème", ACCENTS) { set(prefs.copy(accent = it)) }
+
+            Section("Horloge") {
+                Toggle("Horloge à aiguilles", prefs.analogClock) { set(prefs.copy(analogClock = it)) }
+            }
+            Title("Chiffres du cadran")
+            DialPicker(dialNumberNames.map { it.first }, { it == prefs.dialNumbers }, { n -> dialNumberNames.first { it.first == n }.second }, { set(prefs.copy(dialNumbers = it, analogClock = true)) }) { n ->
+                Dial(10.17f, 10, n, prefs.dialStyle, prefs.dialColor, Modifier.size(64.dp))
+            }
+            Title("Style du cadran")
+            DialPicker(dialStyleNames.map { it.first }, { it == prefs.dialStyle }, { st -> dialStyleNames.first { it.first == st }.second }, { set(prefs.copy(dialStyle = it, analogClock = true)) }) { st ->
+                Dial(10.17f, 10, prefs.dialNumbers, st, prefs.dialColor, Modifier.size(64.dp))
+            }
+            Title("Couleur des aiguilles")
+            ColorPicker(prefs.dialColor, "Du thème", BUBBLE_COLORS) { set(prefs.copy(dialColor = it, analogClock = true)) }
 
             Title("Forme des apps")
             ShapePicker(sample, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
@@ -137,8 +158,14 @@ private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
             }
             .padding(16.dp),
     ) {
-        Text("14:57", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 40.sp)
-        Text("Mercredi 3 décembre", color = Wu.teal, fontFamily = Fonts.display, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        val prefs = model.prefs
+        if (prefs.analogClock) {
+            Dial(2.95f, 57, prefs.dialNumbers, prefs.dialStyle, prefs.dialColor, Modifier.size(84.dp))
+        } else {
+            Text("14:57", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 40.sp)
+        }
+        Text("Mercredi 3 décembre", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text("Un petit mot doux pour toi.", color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             apps.forEach { AppIcon(it, 48.dp) }
         }
@@ -163,7 +190,7 @@ private fun Widget(glyph: String, title: String, text: String, on: Boolean, onCh
             Text(glyph, fontSize = 22.sp)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
         }
         Switch(
@@ -218,17 +245,72 @@ private val fontNames = listOf(
     Prefs.FontChoice.TECHNO to "Techno",
 )
 
-/** Each font shows itself: the time, written in it. */
+/** Each font shows itself: [sample] (the time, or a word), written in it at the chosen thickness. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FontPicker(selected: Prefs.FontChoice, onSelect: (Prefs.FontChoice) -> Unit) {
+private fun FontPicker(selected: Prefs.FontChoice, sample: String, forText: Boolean, onSelect: (Prefs.FontChoice) -> Unit) {
+    val boost = LocalLook.current.weight.boost
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         fontNames.forEach { (choice, name) ->
-            val family = remember(choice) { Fonts.of(choice) }
+            val family = remember(choice, boost, forText) { Fonts.of(choice, boost, forText) }
             Choice(choice == selected, Modifier.width(104.dp), onClick = { onSelect(choice) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("14:57", color = Wu.text, fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 24.sp, maxLines = 1)
+                    Text(sample, color = Wu.text, fontFamily = family, fontWeight = if (forText) FontWeight.Normal else FontWeight.Bold, fontSize = if (forText) 20.sp else 24.sp, maxLines = 1)
                     Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+private val weightNames = listOf(
+    Prefs.Weight.NORMAL to "Normal",
+    Prefs.Weight.BOLD to "Épais",
+    Prefs.Weight.EXTRA to "Très épais",
+)
+
+/** Each thickness shows itself, in the chosen text font. */
+@Composable
+private fun WeightPicker(selected: Prefs.Weight, onSelect: (Prefs.Weight) -> Unit) {
+    val font = LocalLook.current.font
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        weightNames.forEach { (weight, name) ->
+            val family = remember(font, weight) { Fonts.of(font, weight.boost, forText = true) }
+            Choice(weight == selected, Modifier.weight(1f).height(76.dp), onClick = { onSelect(weight) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Aa", color = Wu.text, fontFamily = family, fontSize = 24.sp)
+                    Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+private val dialNumberNames = listOf(
+    Prefs.DialNumbers.NONE to "Sans",
+    Prefs.DialNumbers.FOUR to "12 · 3 · 6 · 9",
+    Prefs.DialNumbers.ALL to "Tous",
+    Prefs.DialNumbers.ROMAN to "Romains",
+)
+
+private val dialStyleNames = listOf(
+    Prefs.DialStyle.CLASSIC to "Classique",
+    Prefs.DialStyle.HALO to "Halo",
+    Prefs.DialStyle.NEON to "Néon",
+    Prefs.DialStyle.PASTEL to "Pastel",
+    Prefs.DialStyle.MINIMAL to "Épuré",
+)
+
+/** Small dials to touch, each drawn as it would be. Touching one also switches to the hands. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> DialPicker(items: List<T>, isOn: (T) -> Boolean, name: (T) -> String, onSelect: (T) -> Unit, dial: @Composable (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { item ->
+            Choice(isOn(item), Modifier.width(104.dp), onClick = { onSelect(item) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    dial(item)
+                    Text(name(item), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -248,7 +330,7 @@ private fun SizePicker(selected: Prefs.TextSize, onSelect: (Prefs.TextSize) -> U
         sizeNames.forEachIndexed { i, (size, name) ->
             Choice(size == selected, Modifier.weight(1f).height(76.dp), onClick = { onSelect(size) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Aa", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = (15 + i * 4).sp)
+                    Text("Aa", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = (15 + i * 4).sp)
                     Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
                 }
             }
@@ -389,7 +471,7 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
                     }
                 },
         ) {
-            Text("14:57", color = p.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.6).sp, modifier = Modifier.padding(start = 10.dp, top = 6.dp))
+            Text("14:57", color = p.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.6).sp, modifier = Modifier.padding(start = 10.dp, top = 6.dp))
             Box(
                 Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 10.dp).size(22.dp).clip(RoundedCornerShape(7.dp))
                     .background(Brush.linearGradient(listOf(p.accent, p.accent2))),

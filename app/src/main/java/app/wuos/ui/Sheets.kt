@@ -73,7 +73,7 @@ private fun WuSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 private fun SheetTitle(text: String) {
-    Text(text, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(bottom = 14.dp))
+    Text(text, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(bottom = 14.dp))
 }
 
 /** A full-width action line. [selected] shows a turquoise dot. */
@@ -106,7 +106,7 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
     WuSheet(onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
             AppIcon(pkg)
-            Text(app.label, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
+            Text(app.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
         }
         var customizing by remember(pkg) { mutableStateOf(false) }
         if (customizing) {

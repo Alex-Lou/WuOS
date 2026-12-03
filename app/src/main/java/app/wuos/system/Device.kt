@@ -42,16 +42,15 @@ object Device {
     }
 
     /**
-     * The phone's own home screen (not WuOS, not Android's "starting" one):
-     * the system's first, else any other. Null if there is none.
+     * The name of the phone's own home screen (not WuOS, not Android's
+     * "starting" one): the system's first, else any other. Null if there is none.
      */
-    fun otherHome(context: Context): Intent? {
+    fun otherHomeName(context: Context): String? {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val others = context.packageManager.queryIntentActivities(home, 0)
-            .map { it.activityInfo }
-            .filter { it.packageName != context.packageName && !it.name.endsWith("FallbackHome") }
-        val pick = others.firstOrNull { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: others.firstOrNull() ?: return null
-        return Intent(home).setClassName(pick.packageName, pick.name)
+            .filter { it.activityInfo.packageName != context.packageName && !it.activityInfo.name.endsWith("FallbackHome") }
+        val pick = others.firstOrNull { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: others.firstOrNull() ?: return null
+        return pick.loadLabel(context.packageManager).toString()
     }
 
     /**

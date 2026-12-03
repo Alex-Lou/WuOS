@@ -24,8 +24,16 @@ data class Prefs(
     val wuIcons: Boolean = false,
     /** The screen turns off: WuOS comes back in front (not during a call), so waking up shows it. */
     val backOnWake: Boolean = true,
-    /** Personnaliser: the font of the clock and the titles. */
+    /** Personnaliser: the font of the text (titles, names, words). */
     val font: FontChoice = FontChoice.ROUND,
+    /** Personnaliser: the font of the clock and the numbers. */
+    val digits: FontChoice = FontChoice.ROUND,
+    /** How thick every text is. */
+    val weight: Weight = Weight.BOLD,
+    /** The clock with hands: its numbers, its look, and its hands' colour (ARGB, or the theme's text). */
+    val dialNumbers: DialNumbers = DialNumbers.NONE,
+    val dialStyle: DialStyle = DialStyle.CLASSIC,
+    val dialColor: Long? = null,
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,
@@ -42,6 +50,15 @@ data class Prefs(
     enum class Theme { BRAISE, NEBULA, PAPER, CYBWU }
 
     enum class FontChoice { WUOS, ROUND, SOFT, COMFY, ELEGANT, HANDWRITTEN, TECHNO }
+
+    /** Added to every weight of the chosen fonts (variable fonts; Inter moves up one file). */
+    enum class Weight(val boost: Int) { NORMAL(0), BOLD(150), EXTRA(300) }
+
+    /** None (marks), 12 · 3 · 6 · 9, all twelve, or XII · III · VI · IX. */
+    enum class DialNumbers { NONE, FOUR, ALL, ROMAN }
+
+    /** Night face; a soft halo of the main colour; neon ring; tinted face; nothing but the hands. */
+    enum class DialStyle { CLASSIC, HALO, NEON, PASTEL, MINIMAL }
 
     enum class TextSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), BIG(1.15f), HUGE(1.3f) }
 
