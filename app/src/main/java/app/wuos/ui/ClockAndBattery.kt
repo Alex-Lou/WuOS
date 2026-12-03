@@ -85,8 +85,9 @@ fun Clock(model: WuModel, modifier: Modifier) {
 
     Column(modifier) {
         if (prefs.showClock && prefs.clockScene != Prefs.ClockScene.NONE) Box(
+            // The scene melts into the background at its edges: no frame cuts it.
             Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .meltEdges()
                 .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
                 .semantics { contentDescription = timeOf(now, h24) + if (h24) "" else " " + amPm(now) },
         ) {

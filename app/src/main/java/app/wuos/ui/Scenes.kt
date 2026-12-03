@@ -57,6 +57,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Paint
 import kotlin.math.sqrt
 
 /**
@@ -88,6 +92,24 @@ fun ClockScene(scene: ClockScene, millis: State<Long>, tilt: State<Offset>, h24:
             }
         }
     }
+}
+
+/**
+ * Fades what is drawn to nothing over [edge] at each side, so a scene melts
+ * into the home's background instead of ending on a hard frame.
+ */
+fun Modifier.meltEdges(edge: Dp = 28.dp): Modifier = drawWithContent {
+    fun fade(length: Float): Array<Pair<Float, Color>> {
+        val e = (edge.toPx() / length).coerceIn(0f, 0.5f)
+        return arrayOf(0f to Color.Transparent, e to Color.Black, 1f - e to Color.Black, 1f to Color.Transparent)
+    }
+    // A layer of its own: the masks below take away only the scene, not the home behind it.
+    val canvas = drawContext.canvas
+    canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+    drawContent()
+    drawRect(Brush.horizontalGradient(*fade(size.width)), blendMode = BlendMode.DstIn)
+    drawRect(Brush.verticalGradient(*fade(size.height)), blendMode = BlendMode.DstIn)
+    canvas.restore()
 }
 
 /** The tilt of the phone, about −1…1 on each side, from where it rests (zero when off or away). */
