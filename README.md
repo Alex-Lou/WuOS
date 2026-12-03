@@ -51,6 +51,12 @@ téléphone.
   ajouter une app : une ligne dans `catalog.json` (nom, package, dépôt, début
   du tag, et `icon` : l'adresse d'une image PNG), poussée sur `main`. WuOS la
   voit au plus tard 6 h après, sans nouvelle version de WuOS.
+- **Priorité à WuOS** (Réglages) : quand l'écran s'éteint, WuOS revient
+  devant (jamais pendant un appel) ; au réveil c'est lui qu'on voit, l'app
+  qui était ouverte reste dans les apps récentes. Si Android le bloque :
+  autoriser WuOS à s'afficher par-dessus les autres apps. Et un raccourci
+  pour faire de Nyx le navigateur par défaut. Tant que WuOS n'est pas
+  l'écran d'accueil, une carte le propose sur l'accueil.
 - **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).

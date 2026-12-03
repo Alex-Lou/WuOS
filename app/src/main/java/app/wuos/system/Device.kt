@@ -5,6 +5,9 @@ import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
@@ -64,6 +67,27 @@ object Device {
 
     /** Opens the camera, ready to take a photo (the phone's own camera, or the one chosen). */
     val cameraIntent get() = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+
+    /** A call in progress or ringing (phone, WhatsApp, MemoChat…): no permission needed. */
+    fun inCall(context: Context): Boolean {
+        val mode = context.getSystemService(AudioManager::class.java)?.mode ?: return false
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE
+    }
+
+    /** The app that opens links, or null when Android asks each time. */
+    fun browser(context: Context): String? = runCatching {
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org")).addCategory(Intent.CATEGORY_BROWSABLE)
+        context.packageManager.resolveActivity(link, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.takeIf { it != "android" }
+    }.getOrNull()
+
+    /** Android's "Applications par défaut" (browser, phone, SMS…). */
+    val defaultAppsSettings get() = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+
+    /** May WuOS show over the other apps (plan B of the return on waking)? */
+    fun canShowOver(context: Context) = Settings.canDrawOverlays(context)
+
+    fun showOverSettings(context: Context) =
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
 
     /** Android's home settings: where to go back to the phone's original home screen. */
     val homeSettings get() = Intent(Settings.ACTION_HOME_SETTINGS)

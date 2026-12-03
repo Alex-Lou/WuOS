@@ -76,6 +76,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
             ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
             HomeAndTidying(model, onBecomeHome)
+            Priority(model)
 
             Section("Affichage de l'accueil") {
                 Toggle("Prochain réveil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
@@ -224,6 +225,43 @@ private fun HomeAndTidying(model: WuModel, onBecomeHome: () -> Unit) {
             Line("Annuler", color = Wu.text2) { confirm = null }
         } else {
             Line("Oublier les apps souvent utilisées", enabled = model.layout.uses.isNotEmpty()) { confirm = FORGET }
+        }
+    }
+}
+
+/**
+ * WuOS first: back in front when the phone wakes (with plan B if Android
+ * refuses it), and Nyx to open the links.
+ */
+@Composable
+private fun Priority(model: WuModel) {
+    val context = LocalContext.current
+    val prefs = model.prefs
+    var showOver by remember { mutableStateOf(Device.canShowOver(context)) }
+    var browser by remember { mutableStateOf(Device.browser(context)) }
+    LifecycleResumeEffect(Unit) {
+        showOver = Device.canShowOver(context)
+        browser = Device.browser(context)
+        onPauseOrDispose { }
+    }
+    Section("Priorité à WuOS") {
+        Toggle("Revenir à WuOS en sortant de veille", prefs.backOnWake) { model.updatePrefs(prefs.copy(backOnWake = it)) }
+        Note(
+            "L'écran s'éteint : WuOS revient devant, l'app ouverte reste dans les apps récentes (le carré). " +
+                "Jamais pendant un appel.",
+        )
+        if (prefs.backOnWake && !showOver) {
+            Note("Si WuOS ne revient pas au réveil, Android le bloque : autorise-le à s'afficher par-dessus les autres apps.")
+            Line("Autoriser l'affichage par-dessus") { Installed.start(context, Device.showOverSettings(context)) }
+        }
+        if (model.isInstalled(Family.BROWSER)) {
+            Divider()
+            if (browser == Family.BROWSER) {
+                Note("Nyx ouvre les liens du téléphone.")
+            } else {
+                Note("Les liens s'ouvrent ailleurs que dans Nyx. Dans « Navigateur » ou « Appli de navigateur », choisis Nyx.")
+                Line("Faire de Nyx le navigateur par défaut", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
+            }
         }
     }
 }

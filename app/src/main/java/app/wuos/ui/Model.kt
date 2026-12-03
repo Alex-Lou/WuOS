@@ -80,7 +80,24 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The screen turns off: WuOS comes back in front, on its home, so that
+     * waking the phone shows it (the app that was open stays in the recent
+     * apps). Never during a call: the screen also turns off at the ear.
+     */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!prefs.backOnWake || Device.inCall(context)) return
+            val home = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Installed.start(context, home)
+        }
+    }
+
     init {
+        ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -98,6 +115,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         getApplication<Application>().unregisterReceiver(packages)
+        getApplication<Application>().unregisterReceiver(screenOff)
         Installer.onDone = null
     }
 

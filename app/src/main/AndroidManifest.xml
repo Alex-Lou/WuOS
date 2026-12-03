@@ -8,12 +8,22 @@
          asks first (and asks once to allow WuOS to install apps). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Plan B for "back to WuOS on waking": only if Android refuses it to the home
+         screen, you can allow WuOS to show over the other apps (asked in its settings). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Which app opens the links (is it Nyx?). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
         <!-- Which app is the phone's camera (the "Photo" shortcut, a double tap on the home). -->
         <intent>

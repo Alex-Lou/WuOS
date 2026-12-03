@@ -115,6 +115,14 @@ class MainActivity : ComponentActivity() {
                     val becomeHome = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                         isHome = Device.isHome(context)
                     }
+                    val askBecomeHome = {
+                        Device.becomeHomeIntent(context)?.let { intent ->
+                            runCatching { becomeHome.launch(intent) }.onFailure { Installed.start(context, Device.homeSettings) }
+                        }
+                        Unit
+                    }
+                    // The card "En faire l'accueil" on the home, until "Plus tard" (asked again at the next start).
+                    var later by rememberSaveable { mutableStateOf(false) }
 
                     BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {
                         when {
@@ -167,6 +175,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenDrawers = { query = ""; screen = Screen.Drawers },
                                     onSettings = { query = ""; screen = Screen.Settings },
                                     onAppMenu = { sheet = Sheet.App(it) },
+                                    onBecomeHome = if (isHome || later) null else askBecomeHome,
+                                    onLater = { later = true },
                                 )
                                 Screen.Drawers -> DrawersScreen(
                                     model, query, { query = it },
@@ -174,11 +184,7 @@ class MainActivity : ComponentActivity() {
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onEditDrawer = { sheet = Sheet.Drawer(it) },
                                 )
-                                Screen.Settings -> SettingsScreen(model, onBack = { screen = Screen.Home }) {
-                                    Device.becomeHomeIntent(context)?.let { intent ->
-                                        runCatching { becomeHome.launch(intent) }.onFailure { Installed.start(context, Device.homeSettings) }
-                                    }
-                                }
+                                Screen.Settings -> SettingsScreen(model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome)
                             }
                         }
 

@@ -76,6 +76,8 @@ fun HomeScreen(
     onOpenDrawers: () -> Unit,
     onSettings: () -> Unit,
     onAppMenu: (String) -> Unit,
+    onBecomeHome: (() -> Unit)? = null,
+    onLater: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // Alarm and storage are read again each time the home comes back.
@@ -138,6 +140,7 @@ fun HomeScreen(
         SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onOpenDrawers)
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
+            if (onBecomeHome != null) BecomeHome(onBecomeHome, onLater)
             FreshApp(model, onAppMenu)
             Widgets(model, resumed)
             if (model.prefs.showFavorites) Favorites(model, onAppMenu)
@@ -212,6 +215,24 @@ private fun FreshApp(model: WuModel, onAppMenu: (String) -> Unit) {
                 }
                 FreshChoice("Ranger…", Modifier.weight(1f)) { done(); onAppMenu(pkg) }
                 FreshChoice("OK", Modifier.weight(0.7f), accent = true) { done() }
+            }
+        }
+    }
+}
+
+/** While WuOS is not the phone's home screen: a card to make it so (Android asks to confirm). */
+@Composable
+private fun BecomeHome(onBecomeHome: () -> Unit, onLater: () -> Unit) {
+    WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Column {
+            MonoLabel("Écran d'accueil")
+            Text(
+                "WuOS n'est pas encore l'écran d'accueil du téléphone : le bouton Accueil et la sortie de veille ramènent ailleurs.",
+                color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FreshChoice("Plus tard", Modifier.weight(1f), onClick = onLater)
+                FreshChoice("En faire l'accueil", Modifier.weight(1.6f), accent = true, onClick = onBecomeHome)
             }
         }
     }

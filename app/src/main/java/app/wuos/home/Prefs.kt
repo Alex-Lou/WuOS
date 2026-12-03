@@ -22,6 +22,8 @@ data class Prefs(
     val bigIcons: Boolean = false,
     /** "Icônes WuOS": the app's monochrome drawing in the theme's accent, where it has one. */
     val wuIcons: Boolean = false,
+    /** The screen turns off: WuOS comes back in front (not during a call), so waking up shows it. */
+    val backOnWake: Boolean = true,
 ) {
     enum class Clock { SYSTEM, H24, H12 }
 
