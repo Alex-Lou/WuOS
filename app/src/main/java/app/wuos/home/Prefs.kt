@@ -41,6 +41,10 @@ data class Prefs(
     val dialColor: Long? = null,
     /** The clock in digits: its look (all but Sobre roll their digits, breathe and count the seconds). */
     val clockStyle: ClockStyle = ClockStyle.GLOW,
+    /** A living clock in place of the digits or the dial (none: digits or dial, as chosen above). */
+    val clockScene: ClockScene = ClockScene.NONE,
+    /** The living clocks move a little with the phone's tilt. */
+    val tilt: Boolean = true,
     /** WuOS Clavier's letters: French AZERTY or Spanish QWERTY (with Ñ). Set in Réglages, never in the keyboard. */
     val keyboard: KeyboardLayout = KeyboardLayout.AZERTY,
     val textSize: TextSize = TextSize.NORMAL,
@@ -75,7 +79,9 @@ data class Prefs(
     enum class DialNumbers { NONE, FOUR, ALL, ROMAN }
 
     /** Night face; a soft halo of the main colour; neon ring; tinted face; nothing but the hands. */
-    enum class DialStyle { CLASSIC, HALO, NEON, PASTEL, MINIMAL }
+    enum class ClockScene { NONE, SPIRAL, PLANET, HOURGLASS, GLASS3D, SWARM, HORIZON, TUBES }
+
+    enum class DialStyle { CLASSIC, HALO, NEON, PASTEL, MINIMAL, LIQUID, ORBITS, INK, GLASS }
 
     enum class TextSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), BIG(1.15f), HUGE(1.3f) }
 

@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -82,7 +84,14 @@ fun Clock(model: WuModel, modifier: Modifier) {
     }
 
     Column(modifier) {
-        if (prefs.showClock) Box(
+        if (prefs.showClock && prefs.clockScene != Prefs.ClockScene.NONE) Box(
+            Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
+                .semantics { contentDescription = timeOf(now, h24) + if (h24) "" else " " + amPm(now) },
+        ) {
+            ClockScene(prefs.clockScene, rememberClockMillis(), rememberTilt(prefs.tilt), h24, Modifier.fillMaxWidth().height(170.dp))
+        } else if (prefs.showClock) Box(
             Modifier
                 .clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
@@ -101,8 +110,9 @@ fun Clock(model: WuModel, modifier: Modifier) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(date, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
-            if (prefs.showClock) SwapButton(if (prefs.analogClock) "Heure en chiffres" else "Heure à aiguilles") {
-                model.updatePrefs(prefs.copy(analogClock = !prefs.analogClock))
+            if (prefs.showClock) SwapButton(if ((prefs.clockScene != Prefs.ClockScene.NONE) == prefs.analogClock) "Heure à aiguilles" else "Heure en chiffres") {
+                // From a living clock: back to the digits or the hands.
+                model.updatePrefs(if (prefs.clockScene != Prefs.ClockScene.NONE) prefs.copy(clockScene = Prefs.ClockScene.NONE) else prefs.copy(analogClock = !prefs.analogClock))
             }
         }
     }
@@ -111,6 +121,7 @@ fun Clock(model: WuModel, modifier: Modifier) {
 /** The clock with hands at [now], drawn as chosen in Personnaliser. */
 @Composable
 private fun AnalogDial(now: Long, prefs: Prefs, modifier: Modifier) {
+    if (prefs.dialStyle.live) return LiveDial(rememberClockMillis(), prefs.dialStyle, prefs.dialColor, modifier)
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val minutes = cal.get(Calendar.MINUTE)
     Dial(cal.get(Calendar.HOUR) + minutes / 60f, minutes, prefs.dialNumbers, prefs.dialStyle, prefs.dialColor, modifier)
@@ -125,6 +136,7 @@ private val ROMANS = mapOf(0 to "XII", 3 to "III", 6 to "VI", 9 to "IX")
  */
 @Composable
 internal fun Dial(hours: Float, minutes: Int, numbers: Prefs.DialNumbers, style: Prefs.DialStyle, color: Long?, modifier: Modifier) {
+    if (style.live) return LiveDialStill(hours, minutes, style, color, modifier)
     val measurer = rememberTextMeasurer()
     val family = Fonts.digits
     val accent = Wu.teal
@@ -148,7 +160,7 @@ internal fun Dial(hours: Float, minutes: Int, numbers: Prefs.DialNumbers, style:
                 drawCircle(accent, ring, style = Stroke(1.5.dp.toPx()))
             }
             Prefs.DialStyle.PASTEL -> drawCircle(accent.copy(alpha = 0.2f), r)
-            Prefs.DialStyle.MINIMAL -> {}
+            else -> {}
         }
 
         // Numbers (in the numbers' font) where chosen, a mark elsewhere.

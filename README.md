@@ -24,9 +24,26 @@ téléphone.
     Verre (carte translucide), Sobre (sans effet, plus calme pour la
     batterie). Sauf Sobre : les chiffres roulent quand ils changent, les
     deux-points respirent, un trait de lumière compte les secondes ;
+  - **horloges vivantes**, une autre façon de voir l'heure, à la place des
+    chiffres ou du cadran : Spirale du jour (la journée en ruban de lumière,
+    un tour par heure, une perle pour maintenant), Planète (un globe éclairé
+    par le soleil selon l'heure, la lune, la maison), Sablier (des grains de
+    lumière, il se retourne à chaque heure), Verre 3D (chiffres de verre en
+    relief), Nuée (des particules qui se dispersent et réécrivent l'heure à
+    chaque minute ; un toucher les disperse), Horizon (un ciel qui suit
+    l'heure réelle, les minutes en vague de lumière sur la mer), Tubes (un
+    tube de liquide par chiffre). Avec le **relief en inclinant le
+    téléphone** (gyroscope, allumé par défaut). Elles bougent à 30 images/s,
+    seulement quand l'accueil est à l'écran ;
   - **horloge à aiguilles** : chiffres du cadran (sans, 12 · 3 · 6 · 9, tous,
-    romains), style (classique, halo, néon, pastel, épuré) et couleur des
-    aiguilles ;
+    romains), style (classique, halo, néon, pastel, épuré, et quatre
+    cadrans vivants : Goutte liquide, une goutte de verre où les couleurs
+    coulent comme de l'encre dans l'eau ; Orbites, l'heure et la minute en
+    planètes sur leurs orbites, les secondes en comète ; Anneaux, deux
+    anneaux de verre qui se remplissent d'encre ; Verre, un disque de verre
+    dépoli aux reflets qui glissent, aiguilles fines) et couleur des
+    aiguilles. Les cadrans vivants bougent doucement (30 images/s), seulement
+    quand l'accueil est à l'écran ;
   - **couleur principale** (celle du thème, ou une autre) ;
   - **forme des apps** (d'origine, rond, carré, goutte, papatte, cœur,
     étoile, fleur, nuage, canard, poule) et **couleur des bulles** (celle de l'app, ou une

@@ -100,23 +100,29 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             ColorPicker(prefs.accent, "Du thème", ACCENTS) { set(prefs.copy(accent = it)) }
 
             Section("Horloge") {
-                Toggle("Horloge à aiguilles", prefs.analogClock) { set(prefs.copy(analogClock = it)) }
+                Toggle("Horloge à aiguilles", prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE) { set(prefs.copy(analogClock = it, clockScene = Prefs.ClockScene.NONE)) }
+                Toggle("Relief en inclinant le téléphone", prefs.tilt) { set(prefs.copy(tilt = it)) }
             }
+            Title("Horloges vivantes")
+            DialPicker(sceneNames.map { it.first }, { it == prefs.clockScene }, { s -> sceneNames.first { it.first == s }.second }, { set(prefs.copy(clockScene = it)) }) { s ->
+                ScenePreview(s, Modifier.size(width = 88.dp, height = 64.dp))
+            }
+            Hint("Une autre façon de voir l'heure, qui bouge doucement. Toucher la Nuée disperse ses particules. Choisir un style ci-dessous ou ⇄ sur l'accueil revient aux chiffres ou aux aiguilles.")
             Title("Style de l'horloge")
-            DialPicker(clockStyleNames.map { it.first }, { it == prefs.clockStyle && !prefs.analogClock }, { st -> clockStyleNames.first { it.first == st }.second }, { set(prefs.copy(clockStyle = it, analogClock = false)) }) { st ->
+            DialPicker(clockStyleNames.map { it.first }, { it == prefs.clockStyle && !prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE }, { st -> clockStyleNames.first { it.first == st }.second }, { set(prefs.copy(clockStyle = it, analogClock = false, clockScene = Prefs.ClockScene.NONE)) }) { st ->
                 Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { DigitalClock(st, "14", "57", 36, animate = false, scale = 0.36f) }
             }
             if (prefs.clockStyle != Prefs.ClockStyle.PLAIN) Hint("Les chiffres roulent, les deux-points respirent, un trait de lumière compte les secondes. « Sobre » : plus calme pour la batterie.")
             Title("Chiffres du cadran")
-            DialPicker(dialNumberNames.map { it.first }, { it == prefs.dialNumbers }, { n -> dialNumberNames.first { it.first == n }.second }, { set(prefs.copy(dialNumbers = it, analogClock = true)) }) { n ->
+            DialPicker(dialNumberNames.map { it.first }, { it == prefs.dialNumbers }, { n -> dialNumberNames.first { it.first == n }.second }, { set(prefs.copy(dialNumbers = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }) { n ->
                 Dial(10.17f, 10, n, prefs.dialStyle, prefs.dialColor, Modifier.size(64.dp))
             }
             Title("Style du cadran")
-            DialPicker(dialStyleNames.map { it.first }, { it == prefs.dialStyle }, { st -> dialStyleNames.first { it.first == st }.second }, { set(prefs.copy(dialStyle = it, analogClock = true)) }) { st ->
+            DialPicker(dialStyleNames.map { it.first }, { it == prefs.dialStyle }, { st -> dialStyleNames.first { it.first == st }.second }, { set(prefs.copy(dialStyle = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }) { st ->
                 Dial(10.17f, 10, prefs.dialNumbers, st, prefs.dialColor, Modifier.size(64.dp))
             }
             Title("Couleur des aiguilles")
-            ColorPicker(prefs.dialColor, "Du thème", BUBBLE_COLORS) { set(prefs.copy(dialColor = it, analogClock = true)) }
+            ColorPicker(prefs.dialColor, "Du thème", BUBBLE_COLORS) { set(prefs.copy(dialColor = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }
 
             Title("Forme des apps")
             ShapePicker(sample, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
@@ -175,7 +181,9 @@ private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
             .padding(16.dp),
     ) {
         val prefs = model.prefs
-        if (prefs.analogClock) {
+        if (prefs.clockScene != Prefs.ClockScene.NONE) {
+            ScenePreview(prefs.clockScene, Modifier.size(width = 200.dp, height = 96.dp))
+        } else if (prefs.analogClock) {
             Dial(2.95f, 57, prefs.dialNumbers, prefs.dialStyle, prefs.dialColor, Modifier.size(84.dp))
         } else {
             DigitalClock(prefs.clockStyle, "14", "57", 36, animate = false, scale = 0.62f)
@@ -378,6 +386,30 @@ private val dialNumberNames = listOf(
     Prefs.DialNumbers.ROMAN to "Romains",
 )
 
+private val sceneNames = listOf(
+    Prefs.ClockScene.SPIRAL to "Spirale",
+    Prefs.ClockScene.PLANET to "Planète",
+    Prefs.ClockScene.HOURGLASS to "Sablier",
+    Prefs.ClockScene.GLASS3D to "Verre 3D",
+    Prefs.ClockScene.SWARM to "Nuée",
+    Prefs.ClockScene.HORIZON to "Horizon",
+    Prefs.ClockScene.TUBES to "Tubes",
+)
+
+/** A living clock, still, at 14:57 (the previews). */
+@Composable
+private fun ScenePreview(scene: Prefs.ClockScene, modifier: Modifier) {
+    val millis = remember {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 14)
+        cal.set(java.util.Calendar.MINUTE, 57)
+        cal.set(java.util.Calendar.SECOND, 20)
+        androidx.compose.runtime.mutableLongStateOf(cal.timeInMillis)
+    }
+    val tilt = remember { mutableStateOf(Offset.Zero) }
+    ClockScene(scene, millis, tilt, true, modifier, still = true)
+}
+
 private val clockStyleNames = listOf(
     Prefs.ClockStyle.GLOW to "Lumineux",
     Prefs.ClockStyle.NEON to "Néon",
@@ -392,6 +424,10 @@ private val dialStyleNames = listOf(
     Prefs.DialStyle.NEON to "Néon",
     Prefs.DialStyle.PASTEL to "Pastel",
     Prefs.DialStyle.MINIMAL to "Épuré",
+    Prefs.DialStyle.LIQUID to "Goutte liquide",
+    Prefs.DialStyle.ORBITS to "Orbites",
+    Prefs.DialStyle.INK to "Anneaux",
+    Prefs.DialStyle.GLASS to "Verre",
 )
 
 /** Small dials to touch, each drawn as it would be. Touching one also switches to the hands. */
