@@ -68,7 +68,10 @@ data class Prefs(
 
 
     /** Braise (warm rose and amber), Nébuleuse (Kit-nNote's night), Papier (light), CybWu (turquoise night). */
-    enum class Theme { BRAISE, NEBULA, PAPER, CYBWU, STARRY, PEACH, FOREST, OCEAN, RETRO, LAVENDER, SAKURA, AMBER, MINE }
+    enum class Theme { BRAISE, NEBULA, PAPER, CYBWU, STARRY, PEACH, FOREST, OCEAN, RETRO, LAVENDER, SAKURA, AMBER,
+        AUTUMN, WINTER, SPRING, SUMMER, MINT, COTTON, VANILLA, SKY, CHERRY, AURORA, VOLCANO, GALAXY,
+        MINE,
+    }
 
     /**
      * « Mon thème »: the background ([bg], to [bg2] in a gradient if set) and

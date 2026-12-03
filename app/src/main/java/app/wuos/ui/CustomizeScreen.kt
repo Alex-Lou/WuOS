@@ -574,6 +574,18 @@ private val themeNames = listOf(
     Prefs.Theme.LAVENDER to "Lavande",
     Prefs.Theme.SAKURA to "Sakura",
     Prefs.Theme.AMBER to "Ambre",
+    Prefs.Theme.AUTUMN to "Automne",
+    Prefs.Theme.WINTER to "Hiver",
+    Prefs.Theme.SPRING to "Printemps",
+    Prefs.Theme.SUMMER to "Été",
+    Prefs.Theme.MINT to "Menthe",
+    Prefs.Theme.COTTON to "Barbe à papa",
+    Prefs.Theme.VANILLA to "Vanille",
+    Prefs.Theme.SKY to "Ciel",
+    Prefs.Theme.CHERRY to "Cerise noire",
+    Prefs.Theme.AURORA to "Aurore boréale",
+    Prefs.Theme.VOLCANO to "Volcan",
+    Prefs.Theme.GALAXY to "Galaxie",
     Prefs.Theme.MINE to "Mon thème",
 )
 
@@ -602,9 +614,9 @@ private fun MineEditor(mine: Prefs.Mine, onChange: (Prefs.Mine) -> Unit) {
     MonoLabel("Dégradé du fond vers", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
     ColorPicker(mine.bg2, "Uni", MINE_BACKGROUNDS) { onChange(mine.copy(bg2 = it)) }
     MonoLabel("Couleur principale", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
-    ColorChoices(mine.accent, ACCENTS) { onChange(mine.copy(accent = it)) }
+    ColorChoices(mine.accent, MINE_ACCENTS) { onChange(mine.copy(accent = it)) }
     MonoLabel("Seconde couleur", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
-    ColorChoices(mine.accent2, ACCENTS) { onChange(mine.copy(accent2 = it)) }
+    ColorChoices(mine.accent2, MINE_ACCENTS) { onChange(mine.copy(accent2 = it)) }
     Hint("WuOS en tire le reste : les cartes, un texte qui se lit, les traits et les halos. Clair ou sombre selon le fond.")
 }
 
@@ -632,14 +644,24 @@ private fun DuoPicker(accent: Long?, accent2: Long?, onSelect: (Long, Long) -> U
 private val MINE_BACKGROUNDS = listOf(
     0xFF140E15, 0xFF0D0B1A, 0xFF0A0E14, 0xFF1A1230, 0xFF3A1D4A, 0xFF2A1650, 0xFF0F1030,
     0xFF16301F, 0xFF0E3B53, 0xFF1C130B, 0xFF3A2410, 0xFF1E1E22,
+    0xFF14070C, 0xFF3A0B1E, 0xFF06141C, 0xFF0F2E3A, 0xFF120807, 0xFF3B0F08, 0xFF070818, 0xFF2B0F4A, 0xFF2A140C, 0xFF4A2412,
     0xFFF2E9DA, 0xFFFFE8D6, 0xFFFFD1DC, 0xFFFFF0F5, 0xFFEDE7F6, 0xFFE3F2EC, 0xFFE6F1FA, 0xFFFFFFFF,
+    0xFFEEF4FA, 0xFFD8E6F3, 0xFFF0F8EC, 0xFFFBE3EC, 0xFFFFF4E0, 0xFFD8F3EE, 0xFFE8F7F1, 0xFFFDEEF6, 0xFFE6EEFF, 0xFFFFF8E7, 0xFFEAF4FF,
 )
+
+/** « Mon thème »'s lit colours: the usual ones, then deeper and softer shades (for light backgrounds too). */
+private val MINE_ACCENTS = ACCENTS + listOf(
+    0xFF3F7FC2, 0xFF3380D0, 0xFF8070E0, 0xFF9A6BD0, 0xFFD95C9C, 0xFFE05A8A, 0xFFFF3B6B, 0xFFFF5A1F,
+    0xFFC07A22, 0xFF4F9A66, 0xFF2F8F72, 0xFF17938A, 0xFF3DF2A6, 0xFFE879F9, 0xFF60A5FA, 0xFFFF9EB5,
+).distinct()
 
 /** The duos: main colour and second colour. */
 private val DUOS = listOf(
     0xFFFF5BAA to 0xFFA86BFA, 0xFF2DE2C0 to 0xFF36C7FF, 0xFFF5D04C to 0xFFFF8A65, 0xFFFF7D96 to 0xFFF6B566,
     0xFF7FC9B4 to 0xFF5B8DEF, 0xFFC98BE0 to 0xFFFF7D96, 0xFF3DDC84 to 0xFFF5D04C, 0xFFFF3D9A to 0xFF22D3EE,
     0xFF9F8CFF to 0xFFFFD45E, 0xFFFF5C6C to 0xFFFFB86B,
+    0xFF3DF2A6 to 0xFFA78BFA, 0xFFE879F9 to 0xFF60A5FA, 0xFFFF5A1F to 0xFFFFC53D, 0xFFFF3B6B to 0xFFFF9EB5,
+    0xFFF08A3C to 0xFFE8C25A, 0xFF3F7FC2 to 0xFF6FA8CC, 0xFF4F9A66 to 0xFFD9709A, 0xFFD95C9C to 0xFF6F8FE0,
 )
 
 @Composable

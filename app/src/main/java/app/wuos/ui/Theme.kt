@@ -93,6 +93,19 @@ object Palettes {
     val lavender = made(0xFFEDE7F6, 0xFFE1D5F5, 0xFF8E6CCF, 0xFFD27BB0)
     val sakura = made(0xFFFFF0F5, 0xFFFFDDE8, 0xFFE05A8A, 0xFF6FA987)
     val amber = made(0xFF1C130B, 0xFF3A2410, 0xFFF5A524, 0xFFFF7A45)
+    // Seasons, soft lights, intense nights.
+    val autumn = made(0xFF2A140C, 0xFF4A2412, 0xFFF08A3C, 0xFFE8C25A)
+    val winter = made(0xFFEEF4FA, 0xFFD8E6F3, 0xFF3F7FC2, 0xFF6FA8CC)
+    val spring = made(0xFFF0F8EC, 0xFFFBE3EC, 0xFF4F9A66, 0xFFD9709A)
+    val summer = made(0xFFFFF4E0, 0xFFD8F3EE, 0xFF17938A, 0xFFE88A3A)
+    val mint = made(0xFFE8F7F1, 0xFFD5EFE6, 0xFF2F8F72, 0xFF6DB8A2)
+    val cotton = made(0xFFFDEEF6, 0xFFE6EEFF, 0xFFD95C9C, 0xFF6F8FE0)
+    val vanilla = made(0xFFFFF8E7, 0xFFFFEFD2, 0xFFC07A22, 0xFFB0705A)
+    val sky = made(0xFFEAF4FF, 0xFFDCEBFF, 0xFF3380D0, 0xFF8070E0)
+    val cherry = made(0xFF14070C, 0xFF3A0B1E, 0xFFFF3B6B, 0xFFFF9EB5)
+    val aurora = made(0xFF06141C, 0xFF0F2E3A, 0xFF3DF2A6, 0xFFA78BFA)
+    val volcano = made(0xFF120807, 0xFF3B0F08, 0xFFFF5A1F, 0xFFFFC53D)
+    val galaxy = made(0xFF070818, 0xFF2B0F4A, 0xFFE879F9, 0xFF60A5FA)
 
     fun of(theme: Prefs.Theme): Palette = when (theme) {
         Prefs.Theme.BRAISE -> braise
@@ -107,6 +120,18 @@ object Palettes {
         Prefs.Theme.LAVENDER -> lavender
         Prefs.Theme.SAKURA -> sakura
         Prefs.Theme.AMBER -> amber
+        Prefs.Theme.AUTUMN -> autumn
+        Prefs.Theme.WINTER -> winter
+        Prefs.Theme.SPRING -> spring
+        Prefs.Theme.SUMMER -> summer
+        Prefs.Theme.MINT -> mint
+        Prefs.Theme.COTTON -> cotton
+        Prefs.Theme.VANILLA -> vanilla
+        Prefs.Theme.SKY -> sky
+        Prefs.Theme.CHERRY -> cherry
+        Prefs.Theme.AURORA -> aurora
+        Prefs.Theme.VOLCANO -> volcano
+        Prefs.Theme.GALAXY -> galaxy
         Prefs.Theme.MINE -> mine(Prefs.Mine())
     }
 
