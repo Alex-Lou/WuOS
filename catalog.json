@@ -7,6 +7,6 @@
     { "name": "Fold-Up", "pkg": "app.foldup", "repo": "Fold-Up" },
     { "name": "Patotube", "pkg": "io.patotube.app", "repo": "Patotube" },
     { "name": "RPSLS", "pkg": "com.alex.rpsls", "repo": "RPSLS", "tag": null },
-    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "Nyx", "tag": null }
+    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "nyx-releases", "asset": "^Nyx\\.apk$" }
   ]
 }

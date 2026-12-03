@@ -31,7 +31,7 @@ object Family {
         FamilyApp("Fold-Up", "app.foldup", R.drawable.fam_foldup, "Fold-Up"),
         FamilyApp("Patotube", "io.patotube.app", R.drawable.fam_patotube, "Patotube"),
         FamilyApp("RPSLS", "com.alex.rpsls", R.drawable.fam_rpsls, "RPSLS", tag = null),
-        FamilyApp("Nyx", "io.nyx.browser", R.drawable.fam_nyx, "Nyx", tag = null),
+        FamilyApp("Nyx", "io.nyx.browser", R.drawable.fam_nyx, "nyx-releases", asset = """^Nyx\.apk$"""), // its APKs are published there
     )
 
     /** Apps still to build: shown as dashed tiles, they do nothing yet. */
