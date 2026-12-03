@@ -14,23 +14,26 @@ import androidx.lifecycle.viewModelScope
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.home.AppInfo
+import app.wuos.home.JsonStore
 import app.wuos.home.Layout
-import app.wuos.home.LayoutStore
-import app.wuos.home.seedLayout
+import app.wuos.home.Prefs
+import app.wuos.home.placeNew
+import app.wuos.home.recordLaunch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The single source of truth: the installed apps (from Android) and the
- * layout (ours, saved on the phone). Screens read [apps] and [layout] and
- * change the layout only through [update].
+ * The single source of truth: the installed apps (from Android), the layout
+ * and the settings (ours, saved on the phone). Screens read [apps], [layout]
+ * and [prefs], and change them only through [update] and [updatePrefs].
  */
 class WuModel(app: Application) : AndroidViewModel(app) {
-    private val store = LayoutStore(app)
+    private val layoutStore = JsonStore(app, "layout.json", Layout.serializer())
+    private val prefsStore = JsonStore(app, "prefs.json", Prefs.serializer())
 
-    /** Saves one at a time, in order: the file always ends up with the latest layout. */
+    /** Saves one at a time, in order: the files always end up with the latest values. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val saving = Dispatchers.IO.limitedParallelism(1)
 
@@ -38,8 +41,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         private set
     var layout by mutableStateOf(Layout())
         private set
+    var prefs by mutableStateOf(Prefs())
+        private set
 
-    /** False until the apps and the layout are read (the splash covers that moment). */
+    /** False until the apps, layout and settings are read (the splash covers that moment). */
     var ready by mutableStateOf(false)
         private set
 
@@ -67,25 +72,38 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().unregisterReceiver(packages)
     }
 
+    /** Reads the app list again and puts away the apps never seen before (all of them, the very first time). */
     fun refresh() {
         viewModelScope.launch {
             val first = !ready
-            val (installed, saved) = withContext(Dispatchers.IO) {
-                Installed.load(getApplication()) to (if (first) store.load() else null)
+            val installed = withContext(Dispatchers.IO) { Installed.load(getApplication()) }
+            if (first) {
+                withContext(Dispatchers.IO) { layoutStore.load() to prefsStore.load() }.let { (l, p) ->
+                    if (l != null) layout = l
+                    if (p != null) prefs = p
+                }
             }
             apps = installed
-            if (first) {
-                // The very first launch sorts the apps into suggested drawers; afterwards, the saved layout rules.
-                if (saved != null) layout = saved else update(seedLayout(installed, Family.packages))
-                ready = true
-            }
+            update(placeNew(layout, installed, Family.packages, prefs.dockSize))
+            ready = true
         }
     }
 
     fun update(next: Layout) {
         if (next == layout) return
         layout = next
-        viewModelScope.launch(saving) { store.save(next) }
+        viewModelScope.launch(saving) { layoutStore.save(next) }
+    }
+
+    fun updatePrefs(next: Prefs) {
+        if (next == prefs) return
+        prefs = next
+        viewModelScope.launch(saving) { prefsStore.save(next) }
+    }
+
+    /** Opens the app and counts it for "Souvent utilisées". */
+    fun open(context: Context, pkg: String) {
+        if (Installed.launch(context, pkg)) update(recordLaunch(layout, pkg))
     }
 
     fun isInstalled(pkg: String?) = pkg != null && apps.any { it.pkg == pkg }

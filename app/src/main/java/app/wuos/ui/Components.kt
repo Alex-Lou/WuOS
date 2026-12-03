@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -66,14 +67,26 @@ import kotlinx.coroutines.withContext
 
 // ------------------------------------------------------------ App tiles --
 
-/** Width of one tile: four per row on any phone, labels cut with "…" so nothing overlaps. */
-val TILE_WIDTH = 68.dp
-private val ICON_SIZE = 50.dp
+/**
+ * Tile and icon sizes. Four tiles per row fit on any phone (a 360 dp wide
+ * screen leaves ~300 dp inside an open drawer); labels are cut with "…"
+ * so nothing overlaps.
+ */
+data class TileSizes(val tile: Dp, val icon: Dp) {
+    companion object {
+        val Normal = TileSizes(68.dp, 50.dp)
+        val Big = TileSizes(74.dp, 58.dp)
+    }
+}
+
+/** Set once at the top from the settings ("Grandes icônes"). */
+val LocalTileSizes = staticCompositionLocalOf { TileSizes.Normal }
+
 private val iconShape = RoundedCornerShape(14.dp)
 
 /** An installed app's own icon, loaded off the main thread. */
 @Composable
-fun AppIcon(pkg: String, size: Dp = ICON_SIZE) {
+fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val icon by produceState<ImageBitmap?>(null, pkg) {
@@ -86,7 +99,7 @@ fun AppIcon(pkg: String, size: Dp = ICON_SIZE) {
 
 /** One of our apps that is not installed: its bundled icon (or its initial), dimmed. */
 @Composable
-fun FamilyIcon(app: FamilyApp, size: Dp = ICON_SIZE) {
+fun FamilyIcon(app: FamilyApp, size: Dp = LocalTileSizes.current.icon) {
     Box(Modifier.size(size).clip(iconShape).background(Wu.elev3), contentAlignment = Alignment.Center) {
         if (app.icon != null) {
             Image(painterResource(app.icon), contentDescription = null, modifier = Modifier.size(size))
@@ -106,11 +119,22 @@ fun Tile(
     dashed: Boolean = false,
     icon: @Composable () -> Unit,
 ) {
+    TileFace(
+        label,
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = label, role = Role.Button),
+        dashed,
+        icon,
+    )
+}
+
+/** What a tile looks like, without its gestures ([modifier] adds them). */
+@Composable
+fun TileFace(label: String, modifier: Modifier = Modifier, dashed: Boolean = false, icon: @Composable () -> Unit) {
     Column(
         Modifier
-            .width(TILE_WIDTH)
+            .width(LocalTileSizes.current.tile)
             .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = label, role = Role.Button)
+            .then(modifier)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -130,7 +154,7 @@ fun Tile(
 
 /** An empty dashed square with an icon: an app still to build. */
 @Composable
-fun UpcomingIcon(icon: ImageVector, size: Dp = ICON_SIZE) {
+fun UpcomingIcon(icon: ImageVector, size: Dp = LocalTileSizes.current.icon) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = Wu.muted, modifier = Modifier.size(22.dp))
     }
@@ -151,7 +175,7 @@ fun <T> TileGrid(items: List<T>, modifier: Modifier = Modifier, tile: @Composabl
         items.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 row.forEach { tile(it) }
-                repeat(4 - row.size) { Spacer(Modifier.width(TILE_WIDTH)) }
+                repeat(4 - row.size) { Spacer(Modifier.width(LocalTileSizes.current.tile)) }
             }
         }
     }

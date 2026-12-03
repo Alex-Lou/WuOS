@@ -7,14 +7,25 @@ n'est changé dans le téléphone.
 - **Splash** : le loup CybWu et sa barre de démarrage (un appui la passe).
 - **Accueil vivant** : l'heure, le prochain réveil (celui de MemoClock ou de
   n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps,
-  la recherche et un dock de 4 apps.
+  « Souvent utilisées » (les apps qu'on ouvre le plus depuis WuOS), la
+  recherche et un dock de 4 ou 5 apps.
 - **La commode** : « Nos apps » (Kit-nNote, MemoCat, MemoClock, Fold-Up,
   Patotube, RPSLS, Nyx ; celles pas encore installées ouvrent leur page de
-  téléchargement), puis nos tiroirs, puis « Tout le reste ». Au premier
-  lancement, les apps sont pré-rangées selon leur catégorie Android ; ensuite
-  c'est nous qui rangeons (appui long sur une app ou sur un tiroir).
+  téléchargement), puis nos tiroirs, puis « Tout le reste ». Chaque nouvelle
+  app est rangée toute seule dans le tiroir de son genre : Appels & messages,
+  Mails (Gmail, Proton…), Argent (BBVA, Santander, Revolut, CaixaBank…),
+  Photo & musique, Jeux, Infos & cartes, Outils. Une app qu'on a déplacée
+  soi-même reste où on l'a mise.
+- **Ranger à la main** : appui long sur une app pour la changer de tiroir, la
+  mettre au dock ou la masquer ; appui long puis glisser pour changer l'ordre
+  dans un tiroir ou dans le dock ; appui long sur un tiroir pour le renommer,
+  le recolorer, le déplacer ou le supprimer.
 - **Recherche** : par nom d'app, accents ignorés, ou sur le web (DuckDuckGo).
-- **Écran d'accueil, en option** : depuis le loup en haut à droite. Android
+- **Réglages** (le loup en haut à droite) : écran d'accueil et rangement
+  (tout ranger à nouveau, oublier les apps souvent utilisées), ce qu'affiche
+  l'accueil (réveil, stockage, raccourcis, souvent utilisées, heure 24 h /
+  12 h), dock de 4 ou 5 apps, grandes icônes, apps masquées.
+- **Écran d'accueil, en option** : depuis les Réglages. Android
   demande de confirmer, et on revient à l'accueil d'origine quand on veut
   (*Paramètres → Applications → Application d'accueil*).
 
@@ -22,7 +33,8 @@ n'est changé dans le téléphone.
 
 Il ne lit les données d'aucune autre app : il voit seulement la liste des apps
 qui ont une icône. Sa seule connexion : vérifier s'il existe une nouvelle
-version. Le rangement est enregistré dans son dossier privé (`layout.json`).
+version. Le rangement et les réglages sont enregistrés dans son dossier privé
+(`layout.json`, `prefs.json`).
 
 ## Stack
 

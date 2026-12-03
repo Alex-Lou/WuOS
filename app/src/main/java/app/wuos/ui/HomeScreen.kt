@@ -21,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
-import app.wuos.apps.Installed
 import app.wuos.apps.Web
+import app.wuos.home.Prefs
+import app.wuos.home.frequent
+import app.wuos.home.reorderDock
 import app.wuos.home.search
 import app.wuos.system.Device
 import kotlinx.coroutines.delay
@@ -84,17 +89,24 @@ fun HomeScreen(
             },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
-            Clock(Modifier.weight(1f))
+            Clock(model.prefs.clock, Modifier.weight(1f))
             Box(
                 Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Réglages", role = Role.Button, onClick = onSettings),
                 contentAlignment = Alignment.Center,
-            ) { WolfMark(Modifier.size(34.dp)) }
+            ) {
+                WolfMark(Modifier.size(34.dp))
+                // A small gear on the wolf: it is where the settings are.
+                Icon(
+                    Icons.Filled.Settings, contentDescription = null, tint = Wu.text2,
+                    modifier = Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Wu.bg).padding(1.dp),
+                )
+            }
         }
         UpdatePill(Modifier.padding(start = 20.dp, top = 8.dp))
         SearchField(
             query, onQuery, "Apps, web…",
             Modifier.padding(horizontal = 16.dp).padding(top = 14.dp),
-            onGo = { search(model.apps, query).firstOrNull()?.let { Installed.launch(context, it.pkg) } },
+            onGo = { search(model.apps, query).firstOrNull()?.let { model.open(context, it.pkg) } },
         )
 
         if (query.isNotBlank()) {
@@ -102,6 +114,7 @@ fun HomeScreen(
         } else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
                 Widgets(model, resumed)
+                if (model.prefs.showFrequent) Frequent(model, onAppMenu)
             }
             Text(
                 "⌃  glisse pour ouvrir les tiroirs",
@@ -119,20 +132,39 @@ fun HomeScreen(
     }
 }
 
+/** 24 h or 12 h, as set in the settings ("Système": as the phone). */
+@Composable
+private fun is24h(clock: Prefs.Clock): Boolean {
+    val context = LocalContext.current
+    return when (clock) {
+        Prefs.Clock.SYSTEM -> DateFormat.is24HourFormat(context)
+        Prefs.Clock.H24 -> true
+        Prefs.Clock.H12 -> false
+    }
+}
+
+private fun timeOf(millis: Long, h24: Boolean): String =
+    java.text.SimpleDateFormat(if (h24) "HH:mm" else "h:mm", Locale.FRENCH).format(millis)
+
+private fun amPm(millis: Long): String =
+    if (Calendar.getInstance().apply { timeInMillis = millis }.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
+
 /** Big time and the date; moves on each minute. */
 @Composable
-private fun Clock(modifier: Modifier) {
+private fun Clock(clock: Prefs.Clock, modifier: Modifier) {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
             delay(60_000 - value % 60_000 + 50)
         }
     }
-    val context = LocalContext.current
-    val time = DateFormat.getTimeFormat(context).format(now)
+    val h24 = is24h(clock)
     val date = java.text.SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(now).replaceFirstChar { it.titlecase(Locale.FRENCH) }
     Column(modifier) {
-        Text(time, color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 60.sp, letterSpacing = (-2).sp, lineHeight = 62.sp)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(timeOf(now, h24), color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 60.sp, letterSpacing = (-2).sp, lineHeight = 62.sp)
+            if (!h24) Text(amPm(now), color = Wu.text2, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
+        }
         Text(date, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
     }
 }
@@ -140,28 +172,30 @@ private fun Clock(modifier: Modifier) {
 @Composable
 private fun Widgets(model: WuModel, resumed: Int) {
     val context = LocalContext.current
+    val prefs = model.prefs
     val alarm = remember(resumed) { Device.nextAlarm(context) }
     val used = remember(resumed) { Device.storageUsed() }
+    val h24 = is24h(prefs.clock)
 
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        WuCard(
+    if (prefs.showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (prefs.showAlarm) WuCard(
             Modifier.weight(1f),
             onClick = {
                 val show = alarm?.show
-                if (show != null) runCatching { show.send() } else Installed.launch(context, Family.CLOCK)
+                if (show != null) runCatching { show.send() } else model.open(context, Family.CLOCK)
             },
         ) {
             Column {
                 MonoLabel("Réveil")
                 Text(
-                    alarm?.let { DateFormat.getTimeFormat(context).format(it.atMillis) } ?: "—",
+                    alarm?.let { timeOf(it.atMillis, h24) + if (h24) "" else " " + amPm(it.atMillis) } ?: "—",
                     color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 26.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Text(alarm?.let { dayOf(it.atMillis) } ?: "aucun réveil", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
             }
         }
-        WuCard(Modifier.weight(1f), onClick = { Installed.launch(context, Family.FILES) }) {
+        if (prefs.showStorage) WuCard(Modifier.weight(1f), onClick = { model.open(context, Family.FILES) }) {
             Column {
                 MonoLabel("Stockage")
                 Text("${(used * 100).toInt()} %", color = Wu.text, fontFamily = Fonts.display, fontWeight = FontWeight.Bold, fontSize = 26.sp, modifier = Modifier.padding(top = 4.dp))
@@ -178,7 +212,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
         Triple("Réveils", Family.CLOCK, "MemoClock"),
         Triple("Fichiers", Family.FILES, "Fold-Up"),
     ).filter { model.isInstalled(it.second) }
-    if (shortcuts.isNotEmpty()) {
+    if (prefs.showShortcuts && shortcuts.isNotEmpty()) {
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shortcuts.forEach { (label, pkg, name) ->
                 Text(
@@ -191,7 +225,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
                         .clip(RoundedCornerShape(12.dp))
                         .background(Wu.elev2)
                         .border(1.dp, Wu.elev3, RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button) { Installed.launch(context, pkg) }
+                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button) { model.open(context, pkg) }
                         .padding(vertical = 11.dp),
                     textAlign = TextAlign.Center,
                 )
@@ -213,7 +247,25 @@ private fun dayOf(millis: Long): String {
     }
 }
 
-/** Up to four apps, always at hand. Long-press one to change it. */
+/** "Souvent utilisées": the apps you open most from WuOS. */
+@Composable
+private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
+    val context = LocalContext.current
+    val apps = remember(model.layout, model.apps) { frequent(model.layout, model.apps, 8) }
+    MonoLabel("Souvent utilisées", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
+    if (apps.isEmpty()) {
+        Text(
+            "Les apps que tu ouvres depuis WuOS viendront se mettre ici.",
+            color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        return
+    }
+    TileGrid(apps) { app ->
+        Tile(app.label, onClick = { model.open(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
+    }
+}
+
+/** The apps always at hand (4 or 5). Long-press and slide to reorder, long-press alone for the menu. */
 @Composable
 private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
@@ -222,20 +274,25 @@ private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
         Spacer(Modifier.height(12.dp))
         return
     }
-    Row(
-        Modifier
+    ReorderTiles(
+        apps, key = { it.pkg }, label = { it.label },
+        onOpen = { model.open(context, it.pkg) },
+        onMenu = { onAppMenu(it.pkg) },
+        onReorder = { model.update(reorderDock(model.layout, it)) },
+        modifier = Modifier
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(Wu.elev2.copy(alpha = 0.92f))
             .border(1.dp, Wu.elev3, RoundedCornerShape(24.dp))
             .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        apps.forEach { app ->
-            Tile(app.label, onClick = { Installed.launch(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
-        }
-    }
+        // Equal cells: 5 tiles fit too (a cell narrower than a tile cuts the label, never overlaps).
+        arrange = { list, cell ->
+            Row(Modifier.fillMaxWidth()) {
+                list.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { cell(it) } }
+            }
+        },
+    ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
 }
 
 /** Matching apps, then "search the web". Shared by the home and the drawers. */
@@ -248,7 +305,7 @@ fun SearchResults(model: WuModel, query: String, onAppMenu: (String) -> Unit, mo
             Text("Aucune app ne s'appelle comme ça.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
         } else {
             TileGrid(found) { app ->
-                Tile(app.label, onClick = { Installed.launch(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
+                Tile(app.label, onClick = { model.open(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
             }
         }
         WuCard(Modifier.padding(top = 18.dp).fillMaxWidth(), onClick = { Web.search(context, query) }) {

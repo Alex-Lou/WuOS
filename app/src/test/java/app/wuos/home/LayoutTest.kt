@@ -13,50 +13,98 @@ class LayoutTest {
         AppInfo("com.memocat.app", "MemoCat", Category.SOCIAL),
         AppInfo("com.google.android.dialer", "Téléphone"),
         AppInfo("com.whatsapp", "WhatsApp", Category.SOCIAL),
-        AppInfo("fr.creditagricole.androidapp", "Ma Banque"),
+        AppInfo("com.google.android.gm", "Gmail", Category.SOCIAL),
+        AppInfo("ch.protonmail.android", "Proton Mail"),
+        AppInfo("com.bbva.bbvacontigo", "BBVA"),
+        AppInfo("es.bancosantander.apps", "Santander"),
+        AppInfo("com.revolut.revolut", "Revolut"),
         AppInfo("com.spotify.music", "Spotify", Category.AUDIO),
         AppInfo("com.supercell.clash", "Clash", Category.GAME),
         AppInfo("org.example.thing", "Truc"),
     )
 
-    @Test fun seedSortsAppsIntoSuggestedDrawers() {
-        val layout = seedLayout(installed, ours)
-        val byName = layout.drawers.associate { it.name to it.apps }
-        assertEquals(listOf("com.google.android.dialer", "com.whatsapp"), byName["Appels & messages"])
-        assertEquals(listOf("fr.creditagricole.androidapp"), byName["Argent"])
-        assertEquals(listOf("com.spotify.music"), byName["Photo & musique"])
-        assertEquals(listOf("com.supercell.clash"), byName["Jeux"])
-    }
+    private fun seed() = placeNew(Layout(), installed, ours, 4)
+    private fun Layout.named(name: String) = drawers.first { it.name == name }
 
-    @Test fun seedKeepsOurAppsOutOfDrawersAndSkipsEmptySuggestions() {
-        val layout = seedLayout(installed, ours)
-        assertTrue(layout.drawers.none { d -> d.apps.any { it in ours } })
-        assertTrue(layout.drawers.none { it.apps.isEmpty() })
-        assertTrue(layout.drawers.none { it.name == "Infos & cartes" })
-    }
-
-    @Test fun seedDockStartsWithOurInstalledApps() {
-        val layout = seedLayout(installed, ours + "app.foldup")
-        assertEquals(ours, layout.dock)
-    }
-
-    @Test fun shortWordsMatchWholePartsOnly() {
-        val apps = listOf(AppInfo("com.google.android.gm", "Gmail"), AppInfo("com.gmx.thing", "Autre"))
-        val layout = seedLayout(apps, emptyList())
-        assertEquals(listOf("com.google.android.gm"), layout.drawers.single().apps)
-    }
-
-    @Test fun restHoldsUnplacedAppsByName() {
-        val layout = seedLayout(installed, ours)
+    @Test fun firstRunSortsBanksMailsAndTheRest() {
+        val layout = seed()
+        assertEquals(listOf("com.google.android.dialer", "com.whatsapp"), layout.named("Appels & messages").apps)
+        assertEquals(listOf("com.google.android.gm", "ch.protonmail.android"), layout.named("Mails").apps)
+        assertEquals(listOf("com.bbva.bbvacontigo", "com.revolut.revolut", "es.bancosantander.apps"), layout.named("Argent").apps)
+        assertEquals(listOf("com.spotify.music"), layout.named("Photo & musique").apps)
+        assertEquals(listOf("com.supercell.clash"), layout.named("Jeux").apps)
         assertEquals(listOf("Truc"), rest(layout, installed, ours).map { it.label })
-        val newApp = AppInfo("net.newapp", "Appli neuve")
-        assertEquals(listOf("Appli neuve", "Truc"), rest(layout, installed + newApp, ours).map { it.label })
     }
 
-    @Test fun shelvesHideUninstalledAppsAndSortByName() {
-        val layout = Layout(listOf(Drawer("d0", "Mix", 0, listOf("b", "gone", "a"))))
-        val apps = listOf(AppInfo("a", "Zèbre"), AppInfo("b", "Écran"))
+    @Test fun firstRunSkipsOurAppsAndEmptySuggestionsAndFillsTheDock() {
+        val layout = seed()
+        assertTrue(layout.drawers.none { d -> d.apps.any { it in ours } })
+        assertTrue(layout.drawers.none { it.name == "Infos & cartes" })
+        assertEquals(ours, layout.dock)
+        assertEquals(installed.map { it.pkg }.toSet(), layout.seen)
+    }
+
+    @Test fun aNewAppLandsInItsDrawerEvenRenamedAndAMissingOneIsMade() {
+        var layout = seed()
+        val argent = layout.named("Argent")
+        layout = editDrawer(layout, argent.id, "Banques", 2)
+        val more = installed + AppInfo("es.caixabank.imagin", "imagin") + AppInfo("com.weather.app", "Météo")
+        layout = placeNew(layout, more, ours, 4)
+        assertEquals("es.caixabank.imagin", layout.named("Banques").apps.last())
+        assertEquals(listOf("com.weather.app"), layout.named("Infos & cartes").apps)
+    }
+
+    @Test fun anAppYouMovedIsNeverSortedAgain() {
+        var layout = seed()
+        layout = moveApp(layout, "com.revolut.revolut", null)
+        layout = placeNew(layout, installed, ours, 4)
+        assertNull(drawerOf(layout, "com.revolut.revolut"))
+        assertEquals(listOf("Revolut", "Truc"), rest(layout, installed, ours).map { it.label })
+    }
+
+    @Test fun anOlderLayoutKeepsItsDrawersByName() {
+        val old = Layout(listOf(Drawer("d1", "Argent", 2, listOf("com.bbva.bbvacontigo"))))
+        val layout = placeNew(old, installed, ours, 4)
+        assertEquals(1, layout.drawers.count { it.name == "Argent" })
+        assertEquals("money", layout.named("Argent").auto)
+        assertEquals(listOf("com.bbva.bbvacontigo", "com.revolut.revolut", "es.bancosantander.apps"), layout.named("Argent").apps)
+    }
+
+    @Test fun resortRebuildsDrawersButKeepsDockHiddenAndUses() {
+        var layout = seed()
+        layout = addDrawer(layout, "Perso", 0)
+        layout = moveApp(layout, "com.whatsapp", layout.named("Perso").id)
+        layout = toggleHidden(recordLaunch(toggleDock(layout, "com.whatsapp", 4), "com.whatsapp"), "org.example.thing")
+        val again = resort(layout, installed, ours, 4)
+        assertTrue(again.drawers.none { it.name == "Perso" })
+        assertEquals("Appels & messages", drawerOf(again, "com.whatsapp")?.name)
+        assertEquals(layout.dock, again.dock)
+        assertEquals(layout.hidden, again.hidden)
+        assertEquals(layout.uses, again.uses)
+    }
+
+    @Test fun shelvesKeepYourOrderAndHideWhatIsGoneOrHidden() {
+        var layout = Layout(listOf(Drawer("d0", "Mix", 0, listOf("b", "gone", "a", "c"))))
+        layout = toggleHidden(layout, "c")
+        val apps = listOf(AppInfo("a", "Zèbre"), AppInfo("b", "Écran"), AppInfo("c", "Caché"))
         assertEquals(listOf("Écran", "Zèbre"), shelves(layout, apps).single().apps.map { it.label })
+        assertTrue(rest(layout, apps, emptyList()).isEmpty())
+    }
+
+    @Test fun reorderKeepsUnshownAppsAtTheEnd() {
+        val layout = Layout(listOf(Drawer("d0", "Mix", 0, listOf("a", "gone", "b", "c"))), dock = listOf("x", "y", "z"))
+        assertEquals(listOf("c", "a", "b", "gone"), reorderDrawer(layout, "d0", listOf("c", "a", "b")).drawers[0].apps)
+        assertEquals(listOf("z", "x", "y"), reorderDock(layout, listOf("z", "x", "y")).dock)
+    }
+
+    @Test fun frequentIsMostOpenedFirstWithoutHiddenOrUnused() {
+        var layout = Layout()
+        repeat(3) { layout = recordLaunch(layout, "b") }
+        layout = recordLaunch(recordLaunch(layout, "a"), "c")
+        layout = toggleHidden(layout, "c")
+        val apps = listOf(AppInfo("a", "Alpha"), AppInfo("b", "Bravo"), AppInfo("c", "Charlie"), AppInfo("d", "Delta"))
+        assertEquals(listOf("Bravo", "Alpha"), frequent(layout, apps, 8).map { it.label })
+        assertTrue(frequent(forgetUses(layout), apps, 8).isEmpty())
     }
 
     @Test fun moveAppTakesItOutOfItsOldDrawer() {
@@ -83,10 +131,11 @@ class LayoutTest {
 
     @Test fun dockTogglesAndRefusesWhenFull() {
         var layout = Layout(dock = listOf("a", "b", "c"))
-        layout = toggleDock(layout, "d")
+        layout = toggleDock(layout, "d", 4)
         assertEquals(listOf("a", "b", "c", "d"), layout.dock)
-        assertSame(layout, toggleDock(layout, "e"))
-        assertEquals(listOf("a", "c", "d"), toggleDock(layout, "b").dock)
+        assertSame(layout, toggleDock(layout, "e", 4))
+        assertEquals(listOf("a", "b", "c", "d", "e"), toggleDock(layout, "e", 5).dock)
+        assertEquals(listOf("a", "c", "d"), toggleDock(layout, "b", 4).dock)
     }
 
     @Test fun searchIgnoresAccentsAndPutsPrefixMatchesFirst() {

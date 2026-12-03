@@ -43,10 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.wuos.BuildConfig
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
-import app.wuos.home.DOCK_SIZE
 import app.wuos.home.addDrawer
 import app.wuos.home.deleteDrawer
 import app.wuos.home.drawerOf
@@ -54,7 +52,7 @@ import app.wuos.home.editDrawer
 import app.wuos.home.moveApp
 import app.wuos.home.shiftDrawer
 import app.wuos.home.toggleDock
-import app.wuos.system.Device
+import app.wuos.home.toggleHidden
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,14 +116,18 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().size(1.dp).background(Wu.elev3))
         }
         val inDock = pkg in layout.dock
+        val dockSize = model.prefs.dockSize
         Action(
             when {
                 inDock -> "Retirer du dock"
-                layout.dock.size >= DOCK_SIZE -> "Dock plein ($DOCK_SIZE apps) : retires-en une d'abord"
+                layout.dock.size >= dockSize -> "Dock plein ($dockSize apps) : retires-en une d'abord"
                 else -> "Mettre dans le dock"
             },
-            enabled = inDock || layout.dock.size < DOCK_SIZE,
-        ) { model.update(toggleDock(layout, pkg)); onDismiss() }
+            enabled = inDock || layout.dock.size < dockSize,
+        ) { model.update(toggleDock(layout, pkg, dockSize)); onDismiss() }
+        Action(if (pkg in layout.hidden) "Ne plus masquer" else "Masquer (reste trouvable par la recherche)") {
+            model.update(toggleHidden(layout, pkg)); onDismiss()
+        }
         Action("Infos de l'app (Android)") { Installed.details(context, pkg); onDismiss() }
     }
 }
@@ -188,37 +190,6 @@ fun DrawerSheet(model: WuModel, id: String?, onDismiss: () -> Unit) {
                 )
                 Action("Oui, supprimer « ${drawer.name} »", color = Wu.danger) { model.update(deleteDrawer(model.layout, drawer.id)); onDismiss() }
             }
-        }
-    }
-}
-
-/** Tap on the wolf: home screen option, version. */
-@Composable
-fun SettingsSheet(onDismiss: () -> Unit, onBecomeHome: () -> Unit) {
-    val context = LocalContext.current
-    val isHome = remember { Device.isHome(context) }
-    WuSheet(onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-            WolfMark(Modifier.size(40.dp))
-            Column(Modifier.padding(start = 12.dp)) {
-                WordMark(24)
-                Text("by CybWu · build ${BuildConfig.BUILD_NUMBER}", color = Wu.muted, fontFamily = Fonts.mono, fontSize = 11.sp)
-            }
-        }
-        MonoLabel("Écran d'accueil", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp))
-        if (isHome) {
-            Text(
-                "WuOS est ton écran d'accueil. Le bouton Accueil du téléphone ramène ici.",
-                color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(8.dp),
-            )
-            Action("Revenir à l'accueil d'origine") { Installed.start(context, Device.homeSettings); onDismiss() }
-        } else {
-            Text(
-                "WuOS peut remplacer l'écran d'accueil du téléphone. Android te demande de confirmer, " +
-                    "et tu peux revenir à l'accueil d'origine quand tu veux. Rien d'autre n'est changé.",
-                color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(8.dp),
-            )
-            Action("Utiliser WuOS comme écran d'accueil", color = Wu.teal) { onBecomeHome(); onDismiss() }
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,20 +32,21 @@ import app.wuos.ui.AppSheet
 import app.wuos.ui.DrawerSheet
 import app.wuos.ui.DrawersScreen
 import app.wuos.ui.HomeScreen
-import app.wuos.ui.SettingsSheet
+import app.wuos.ui.LocalTileSizes
+import app.wuos.ui.SettingsScreen
 import app.wuos.ui.Splash
+import app.wuos.ui.TileSizes
 import app.wuos.ui.WuBackground
 import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
-/** What is on screen: the home, or the drawers. */
-private enum class Screen { Home, Drawers }
+/** What is on screen: the home, the drawers, or the settings. */
+private enum class Screen { Home, Drawers, Settings }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
     data class App(val pkg: String) : Sheet
     data class Drawer(val id: String?) : Sheet
-    data object Settings : Sheet
 }
 
 class MainActivity : ComponentActivity() {
@@ -89,10 +91,10 @@ class MainActivity : ComponentActivity() {
                         isHome = Device.isHome(context)
                     }
 
-                    BackHandler(enabled = !splash && (screen == Screen.Drawers || query.isNotEmpty() || isHome)) {
+                    BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {
                         when {
                             query.isNotEmpty() -> query = ""
-                            screen == Screen.Drawers -> screen = Screen.Home
+                            screen != Screen.Home -> screen = Screen.Home
                             // On the home screen of the phone, Back stays here.
                         }
                     }
@@ -105,42 +107,45 @@ class MainActivity : ComponentActivity() {
                         return@WuBackground
                     }
 
-                    AnimatedContent(
-                        targetState = screen,
-                        transitionSpec = {
-                            if (targetState == Screen.Drawers) {
-                                (slideInVertically { it / 3 } + fadeIn()) togetherWith fadeOut()
-                            } else {
-                                fadeIn() togetherWith (slideOutVertically { it / 3 } + fadeOut())
+                    val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
+                    CompositionLocalProvider(LocalTileSizes provides sizes) {
+                        AnimatedContent(
+                            targetState = screen,
+                            transitionSpec = {
+                                if (targetState != Screen.Home) {
+                                    (slideInVertically { it / 3 } + fadeIn()) togetherWith fadeOut()
+                                } else {
+                                    fadeIn() togetherWith (slideOutVertically { it / 3 } + fadeOut())
+                                }
+                            },
+                            label = "screen",
+                        ) { current ->
+                            when (current) {
+                                Screen.Home -> HomeScreen(
+                                    model, query, { query = it },
+                                    onOpenDrawers = { query = ""; screen = Screen.Drawers },
+                                    onSettings = { query = ""; screen = Screen.Settings },
+                                    onAppMenu = { sheet = Sheet.App(it) },
+                                )
+                                Screen.Drawers -> DrawersScreen(
+                                    model, query, { query = it },
+                                    onBack = { query = ""; screen = Screen.Home },
+                                    onAppMenu = { sheet = Sheet.App(it) },
+                                    onEditDrawer = { sheet = Sheet.Drawer(it) },
+                                )
+                                Screen.Settings -> SettingsScreen(model, onBack = { screen = Screen.Home }) {
+                                    Device.becomeHomeIntent(context)?.let { intent ->
+                                        runCatching { becomeHome.launch(intent) }.onFailure { Installed.start(context, Device.homeSettings) }
+                                    }
+                                }
                             }
-                        },
-                        label = "screen",
-                    ) { current ->
-                        when (current) {
-                            Screen.Home -> HomeScreen(
-                                model, query, { query = it },
-                                onOpenDrawers = { query = ""; screen = Screen.Drawers },
-                                onSettings = { sheet = Sheet.Settings },
-                                onAppMenu = { sheet = Sheet.App(it) },
-                            )
-                            Screen.Drawers -> DrawersScreen(
-                                model, query, { query = it },
-                                onBack = { query = ""; screen = Screen.Home },
-                                onAppMenu = { sheet = Sheet.App(it) },
-                                onEditDrawer = { sheet = Sheet.Drawer(it) },
-                            )
                         }
-                    }
 
-                    when (val s = sheet) {
-                        is Sheet.App -> AppSheet(model, s.pkg) { sheet = null }
-                        is Sheet.Drawer -> DrawerSheet(model, s.id) { sheet = null }
-                        Sheet.Settings -> SettingsSheet({ sheet = null }) {
-                            Device.becomeHomeIntent(context)?.let { intent ->
-                                runCatching { becomeHome.launch(intent) }.onFailure { Installed.start(context, Device.homeSettings) }
-                            }
+                        when (val s = sheet) {
+                            is Sheet.App -> AppSheet(model, s.pkg) { sheet = null }
+                            is Sheet.Drawer -> DrawerSheet(model, s.id) { sheet = null }
+                            null -> {}
                         }
-                        null -> {}
                     }
                 }
             }

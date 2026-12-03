@@ -60,6 +60,7 @@ import app.wuos.apps.Family
 import app.wuos.apps.FamilyApp
 import app.wuos.apps.Installed
 import app.wuos.home.AppInfo
+import app.wuos.home.reorderDrawer
 import app.wuos.home.rest
 import app.wuos.home.shelves
 
@@ -122,8 +123,12 @@ fun DrawersScreen(
                 ) {
                     when (row.id) {
                         OURS -> OurApps(model, onAppMenu)
-                        REST -> AppsGrid(rest, onAppMenu)
-                        else -> AppsGrid(shelves.first { it.drawer.id == row.id }.apps, onAppMenu, empty = "Vide pour l'instant : appui long sur une app pour la ranger ici.")
+                        REST -> AppsGrid(model, rest, onAppMenu)
+                        else -> AppsGrid(
+                            model, shelves.first { it.drawer.id == row.id }.apps, onAppMenu,
+                            empty = "Vide pour l'instant : appui long sur une app pour la ranger ici.",
+                            onReorder = { model.update(reorderDrawer(model.layout, row.id, it)) },
+                        )
                     }
                 }
             }
@@ -195,16 +200,33 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
     }
 }
 
+/** A drawer's apps. With [onReorder], long-press and slide puts them in another order. */
 @Composable
-private fun AppsGrid(apps: List<AppInfo>, onAppMenu: (String) -> Unit, empty: String = "Rien ici.") {
+private fun AppsGrid(
+    model: WuModel,
+    apps: List<AppInfo>,
+    onAppMenu: (String) -> Unit,
+    empty: String = "Rien ici.",
+    onReorder: ((List<String>) -> Unit)? = null,
+) {
     val context = LocalContext.current
     if (apps.isEmpty()) {
         Text(empty, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
         return
     }
-    TileGrid(apps) { app ->
-        Tile(app.label, onClick = { Installed.launch(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
+    if (onReorder == null) {
+        TileGrid(apps) { app ->
+            Tile(app.label, onClick = { model.open(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
+        }
+        return
     }
+    ReorderTiles(
+        apps, key = { it.pkg }, label = { it.label },
+        onOpen = { model.open(context, it.pkg) },
+        onMenu = { onAppMenu(it.pkg) },
+        onReorder = onReorder,
+        arrange = { list, cell -> TileGrid(list) { cell(it) } },
+    ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
 }
 
 /** A tile of "Nos apps": one of our apps, or one still to build. */
@@ -229,7 +251,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                     val app = tile.app
                     val pkg = app.pkg
                     if (pkg != null && model.isInstalled(pkg)) {
-                        Tile(app.name, onClick = { Installed.launch(context, pkg) }, onLongClick = { onAppMenu(pkg) }) { AppIcon(pkg) }
+                        Tile(app.name, onClick = { model.open(context, pkg) }, onLongClick = { onAppMenu(pkg) }) { AppIcon(pkg) }
                     } else {
                         Tile(app.name, onClick = {
                             toast(context, "${app.name} n'est pas installée : voici sa page de téléchargement")

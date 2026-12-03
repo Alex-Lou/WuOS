@@ -4,9 +4,10 @@ import kotlinx.serialization.Serializable
 import java.text.Normalizer
 
 /*
- * How the apps are put away: the drawers (the "commode") and the dock.
- * Pure Kotlin, no Android: the screens show it, the store saves it, the
- * tests check it. Apps are known by their package name.
+ * How the apps are put away: the drawers (the "commode"), the dock, the
+ * hidden apps and how often each app is opened. Pure Kotlin, no Android:
+ * the screens show it, the store saves it, the tests check it. Apps are
+ * known by their package name.
  */
 
 /** An installed app, as the layout sees it. [category] is Android's (ApplicationInfo.category). */
@@ -25,71 +26,138 @@ object Category {
     const val PRODUCTIVITY = 7
 }
 
-/** A drawer: a name, a colour (an index in the screens' palette) and the apps put in it. */
+/**
+ * A drawer: a name, a colour (an index in the screens' palette) and its apps,
+ * in the order shown. [auto]: the suggestion it was made from ("money"…), so
+ * new apps of that kind land in it even once renamed; null for one you made.
+ */
 @Serializable
-data class Drawer(val id: String, val name: String, val color: Int, val apps: List<String> = emptyList())
+data class Drawer(val id: String, val name: String, val color: Int, val apps: List<String> = emptyList(), val auto: String? = null)
 
+/**
+ * [seen]: apps already put away once; only apps never seen are sorted
+ * automatically, so an app you moved yourself stays where you put it.
+ * [uses]: how many times each app was opened from WuOS.
+ */
 @Serializable
-data class Layout(val drawers: List<Drawer> = emptyList(), val dock: List<String> = emptyList())
+data class Layout(
+    val drawers: List<Drawer> = emptyList(),
+    val dock: List<String> = emptyList(),
+    val seen: Set<String> = emptySet(),
+    val hidden: Set<String> = emptySet(),
+    val uses: Map<String, Int> = emptyMap(),
+)
 
-/** A drawer ready to show: the installed apps in it, by name. */
+/** A drawer ready to show: its installed, visible apps, in its order. */
 data class Shelf(val drawer: Drawer, val apps: List<AppInfo>)
 
-const val DOCK_SIZE = 4
-
-/** A first drawer to suggest: which apps go in it (Android's category, or words in the package name). */
-private class Suggestion(val name: String, val color: Int, val categories: Set<Int>, val words: List<String> = emptyList())
+/** A drawer to suggest: which apps go in it (Android's category, or words in the package name). */
+private class Suggestion(val key: String, val name: String, val color: Int, val categories: Set<Int>, val words: List<String> = emptyList())
 
 private val suggestions = listOf(
     Suggestion(
-        "Appels & messages", 1, setOf(Category.SOCIAL),
-        listOf("dialer", "phone", "contacts", "messaging", "mms", "sms", "whatsapp", "telegram", "signal", "messenger", "mail", "gm"),
+        "calls", "Appels & messages", 1, setOf(Category.SOCIAL),
+        listOf("dialer", "phone", "contacts", "messaging", "mms", "sms", "whatsapp", "telegram", "signal", "messenger", "thoughtcrime"),
     ),
     Suggestion(
-        "Argent", 2, emptySet(),
-        listOf("bank", "banque", "paypal", "revolut", "lydia", "boursorama", "bnp", "creditagricole", "societegenerale", "lcl", "n26", "wise", "caisse", "fortuneo"),
+        "mail", "Mails", 0, emptySet(),
+        listOf("gm", "mail", "protonmail", "outlook", "tutanota", "tuta", "k9", "fairemail", "thunderbird", "yahoo"),
     ),
-    Suggestion("Photo & musique", 3, setOf(Category.AUDIO, Category.VIDEO, Category.IMAGE), listOf("camera", "gallery", "photos", "music", "spotify", "deezer")),
-    Suggestion("Jeux", 4, setOf(Category.GAME)),
-    Suggestion("Infos & cartes", 5, setOf(Category.NEWS, Category.MAPS), listOf("weather", "meteo", "maps")),
-    Suggestion("Outils", 6, setOf(Category.PRODUCTIVITY), listOf("calculator", "calendar", "clock", "settings", "files")),
+    Suggestion(
+        "money", "Argent", 2, emptySet(),
+        listOf(
+            // Everywhere
+            "bank", "banco", "banca", "banque", "paypal", "revolut", "n26", "wise", "transferwise", "bizum", "lydia", "wallet", "bunq",
+            // Spain
+            "bbva", "santander", "caixabank", "lacaixa", "imagin", "sabadell", "bancsabadell", "bankinter", "openbank", "ing", "ingdirect",
+            "unicaja", "abanca", "kutxabank", "ibercaja", "cajamar", "evo", "myinvestor",
+            // France
+            "boursorama", "bnp", "bnpparibas", "creditagricole", "societegenerale", "lcl", "caisse", "fortuneo", "creditmutuel", "cic",
+            "laposte", "labanquepostale", "hellobank", "shine", "qonto",
+        ),
+    ),
+    Suggestion("media", "Photo & musique", 3, setOf(Category.AUDIO, Category.VIDEO, Category.IMAGE), listOf("camera", "gallery", "photos", "music", "spotify", "deezer")),
+    Suggestion("games", "Jeux", 4, setOf(Category.GAME)),
+    Suggestion("info", "Infos & cartes", 5, setOf(Category.NEWS, Category.MAPS), listOf("weather", "meteo", "maps")),
+    Suggestion("tools", "Outils", 6, setOf(Category.PRODUCTIVITY), listOf("calculator", "calendar", "clock", "settings", "files")),
 )
 
-/**
- * The first layout: the [installed] apps (ours excepted: they have their own
- * drawer) sorted into suggested drawers; a suggestion nothing fits is left out.
- * What fits none stays in "Tout le reste". The dock starts with our first apps.
- */
-fun seedLayout(installed: List<AppInfo>, ours: List<String>): Layout {
-    val taken = mutableSetOf<String>()
-    val drawers = suggestions.mapIndexedNotNull { i, s ->
-        val apps = installed.filter { a ->
-            a.pkg !in ours && a.pkg !in taken &&
-                (a.category in s.categories || s.words.any { w -> a.pkg.split('.').any { part -> fits(part, w) } })
-        }.map { it.pkg }
-        taken += apps
-        if (apps.isEmpty()) null else Drawer("d$i", s.name, s.color, apps)
-    }
-    val installedPkgs = installed.map { it.pkg }.toSet()
-    return Layout(drawers, ours.filter { it in installedPkgs }.take(DOCK_SIZE))
-}
-
-/** A package name part fits a word: the same short word ("gm", "sms"), or containing a longer one ("protonmail"). */
+/** A package name part fits a word: the same short word ("gm", "ing"), or containing a longer one ("protonmail"). */
 private fun fits(part: String, word: String) = part == word || (word.length >= 4 && part.contains(word))
 
-/** The drawers with their installed apps (an uninstalled app simply disappears from view). */
+/** The first suggestion an app fits (words first: "Gmail" is SOCIAL for Android, but a mail app for us). */
+private fun suggestionFor(app: AppInfo): Suggestion? {
+    val parts = app.pkg.lowercase().split('.')
+    return suggestions.firstOrNull { s -> s.words.any { w -> parts.any { fits(it, w) } } }
+        ?: suggestions.firstOrNull { app.category in it.categories }
+}
+
+/**
+ * Puts away the apps never seen before: each in the drawer of its kind,
+ * made if missing (in the suggestions' order); what fits nothing stays in
+ * "Tout le reste". Ours are skipped (they have their own drawer). Run at
+ * each start and each install; the very first run also fills the dock
+ * with our apps. Apps already in a drawer only get marked as seen.
+ */
+fun placeNew(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int): Layout {
+    val firstRun = layout.seen.isEmpty()
+    val placed = layout.drawers.flatMap { it.apps }.toSet()
+    val fresh = installed.filter { it.pkg !in layout.seen && it.pkg !in placed && it.pkg !in ours }
+    val drawers = layout.drawers.toMutableList()
+    for (s in suggestions) {
+        val apps = fresh.filter { suggestionFor(it) === s }.sortedBy { sortKey(it.label) }.map { it.pkg }
+        if (apps.isEmpty()) continue
+        // An older drawer with the same name counts as the suggestion's (layouts saved before [Drawer.auto]).
+        val i = drawers.indexOfFirst { it.auto == s.key || (it.auto == null && it.name == s.name) }
+        if (i >= 0) {
+            drawers[i] = drawers[i].copy(apps = drawers[i].apps + apps, auto = s.key)
+        } else {
+            drawers += Drawer(nextId(drawers), s.name, s.color, apps, s.key)
+        }
+    }
+    val installedPkgs = installed.map { it.pkg }.toSet()
+    return layout.copy(
+        drawers = drawers,
+        dock = if (firstRun && layout.dock.isEmpty()) ours.filter { it in installedPkgs }.take(dockSize) else layout.dock,
+        seen = layout.seen + installedPkgs,
+    )
+}
+
+/** Starts the sorting afresh (drawers rebuilt from the suggestions); dock, hidden apps and uses are kept. */
+fun resort(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int): Layout =
+    placeNew(layout.copy(drawers = emptyList(), seen = emptySet()), installed, ours, dockSize).copy(dock = layout.dock)
+
+private fun nextId(drawers: List<Drawer>) =
+    "d" + ((drawers.mapNotNull { it.id.drop(1).toIntOrNull() }.maxOrNull() ?: -1) + 1)
+
+/** The drawers with their installed, visible apps, in the order you gave them. */
 fun shelves(layout: Layout, installed: List<AppInfo>): List<Shelf> {
     val byPkg = installed.associateBy { it.pkg }
-    return layout.drawers.map { d -> Shelf(d, d.apps.mapNotNull { byPkg[it] }.sortedBy { sortKey(it.label) }) }
+    return layout.drawers.map { d -> Shelf(d, d.apps.filter { it !in layout.hidden }.mapNotNull { byPkg[it] }) }
 }
 
-/** "Tout le reste": installed apps in no drawer and not ours, by name. New apps land here. */
+/** "Tout le reste": visible installed apps in no drawer and not ours, by name. */
 fun rest(layout: Layout, installed: List<AppInfo>, ours: List<String>): List<AppInfo> {
     val placed = layout.drawers.flatMap { it.apps }.toSet()
-    return installed.filter { it.pkg !in placed && it.pkg !in ours }.sortedBy { sortKey(it.label) }
+    return installed.filter { it.pkg !in placed && it.pkg !in ours && it.pkg !in layout.hidden }.sortedBy { sortKey(it.label) }
 }
 
-/** Puts [pkg] in the drawer [drawerId], or back in "Tout le reste" when null. */
+/** The most opened visible apps (at least once), most opened first, at most [count]. */
+fun frequent(layout: Layout, installed: List<AppInfo>, count: Int): List<AppInfo> =
+    installed.filter { (layout.uses[it.pkg] ?: 0) > 0 && it.pkg !in layout.hidden }
+        .sortedWith(compareByDescending<AppInfo> { layout.uses[it.pkg] }.thenBy { sortKey(it.label) })
+        .take(count)
+
+fun recordLaunch(layout: Layout, pkg: String): Layout =
+    layout.copy(uses = layout.uses + (pkg to (layout.uses[pkg] ?: 0) + 1))
+
+fun forgetUses(layout: Layout): Layout = layout.copy(uses = emptyMap())
+
+/** Hides the app from the drawers (it stays installed, and findable by search), or shows it again. */
+fun toggleHidden(layout: Layout, pkg: String): Layout =
+    layout.copy(hidden = if (pkg in layout.hidden) layout.hidden - pkg else layout.hidden + pkg)
+
+/** Puts [pkg] in the drawer [drawerId] (at its end), or back in "Tout le reste" when null. */
 fun moveApp(layout: Layout, pkg: String, drawerId: String?): Layout = layout.copy(
     drawers = layout.drawers.map { d ->
         val without = d.apps - pkg
@@ -97,13 +165,22 @@ fun moveApp(layout: Layout, pkg: String, drawerId: String?): Layout = layout.cop
     },
 )
 
+/**
+ * The drawer's new order, as dragged on screen ([shown]: its visible apps).
+ * Apps not shown (uninstalled, hidden) keep their place at the end.
+ */
+fun reorderDrawer(layout: Layout, drawerId: String, shown: List<String>): Layout = layout.copy(
+    drawers = layout.drawers.map { d -> if (d.id == drawerId) d.copy(apps = shown + (d.apps - shown.toSet())) else d },
+)
+
+/** The dock's new order, as dragged on screen. */
+fun reorderDock(layout: Layout, shown: List<String>): Layout = layout.copy(dock = shown + (layout.dock - shown.toSet()))
+
 /** The drawer holding [pkg], if any. */
 fun drawerOf(layout: Layout, pkg: String): Drawer? = layout.drawers.firstOrNull { pkg in it.apps }
 
-fun addDrawer(layout: Layout, name: String, color: Int): Layout {
-    val id = "d" + ((layout.drawers.mapNotNull { it.id.drop(1).toIntOrNull() }.maxOrNull() ?: -1) + 1)
-    return layout.copy(drawers = layout.drawers + Drawer(id, name.trim(), color))
-}
+fun addDrawer(layout: Layout, name: String, color: Int): Layout =
+    layout.copy(drawers = layout.drawers + Drawer(nextId(layout.drawers), name.trim(), color))
 
 fun editDrawer(layout: Layout, id: String, name: String, color: Int): Layout =
     layout.copy(drawers = layout.drawers.map { if (it.id == id) it.copy(name = name.trim(), color = color) else it })
@@ -122,9 +199,9 @@ fun shiftDrawer(layout: Layout, id: String, by: Int): Layout {
 }
 
 /** Adds [pkg] to the dock, or takes it out if it is there. A full dock refuses (returns the same layout). */
-fun toggleDock(layout: Layout, pkg: String): Layout = when {
+fun toggleDock(layout: Layout, pkg: String, dockSize: Int): Layout = when {
     pkg in layout.dock -> layout.copy(dock = layout.dock - pkg)
-    layout.dock.size >= DOCK_SIZE -> layout
+    layout.dock.size >= dockSize -> layout
     else -> layout.copy(dock = layout.dock + pkg)
 }
 
