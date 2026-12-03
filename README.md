@@ -12,8 +12,9 @@ téléphone.
 - **Accueil vivant** : l'heure en chiffres ou à aiguilles (bouton ⇄ ; un appui
   sur l'heure ouvre MemoClock), le prochain réveil (celui de MemoClock ou de
   n'importe quelle app de réveil), le stockage, des raccourcis vers nos apps
-  et « Photo » (l'appareil photo du téléphone ; un double appui sur le fond
-  de l'accueil l'ouvre aussi, et il est en Favoris au premier démarrage),
+  (« Photos » ouvre Fold-Up sur toutes les photos) puis l'icône de
+  l'appareil photo du téléphone (un double appui sur le fond de l'accueil
+  l'ouvre aussi, et il est en Favoris au premier démarrage),
   les Favoris (jusqu'à 8 apps qu'on épingle soi-même), « Souvent utilisées »
   (les apps qu'on ouvre le plus depuis WuOS), la
   barre de recherche (un appui ouvre toutes les apps) et la barre du bas :
@@ -35,17 +36,16 @@ téléphone.
 - **Ranger à la main** : appui long sur une app pour la changer de tiroir, la
   mettre au dock ou la masquer ; appui long puis glisser pour changer l'ordre
   dans un tiroir, les Favoris ou le dock ; glisser une app hors de sa rangée
-  (ou hors d'un tiroir) la porte sur l'accueil : on la dépose dans les Favoris
-  ou sur la barre du bas (barre pleine : les deux apps échangent leur place,
-  celle qui sort part dans les Favoris) ; appui long sur un tiroir pour le
+  (ou hors d'un tiroir) la porte sur l'accueil : lâchée n'importe où, elle va
+  dans les Favoris ; sur la barre du bas, elle y prend place (barre pleine :
+  les deux apps échangent leur place, celle qui sort part dans les Favoris) ; appui long sur un tiroir pour le
   renommer, le recolorer, le déplacer ou le supprimer.
 - **Recherche** : par nom d'app, accents ignorés, ou sur le web (DuckDuckGo,
   dans Nyx s'il est installé).
-- **Réglages** (le loup en haut à droite) : écran d'accueil et rangement
-  (tout ranger à nouveau, oublier les apps souvent utilisées), ce qu'affiche
-  l'accueil (réveil, stockage, raccourcis, souvent utilisées, heure 24 h /
-  12 h), dock de 4 ou 5 apps, grandes icônes, icônes « WuOS » (aux couleurs
-  du thème), apps masquées.
+- **Réglages** (le loup en haut à droite), courts : thème ; WuOS (écran
+  d'accueil, retour en sortant de veille, liens dans Nyx) ; ce qu'affiche
+  l'accueil ; icônes (grandes, aux couleurs du thème, 5 apps en bas) ; apps
+  masquées ; rangement. L'heure suit le téléphone (24 h ou 12 h).
 - **Nos apps, sans republier WuOS** : la liste vient de `catalog.json`
   (dans ce dépôt) et chaque APK de la dernière release GitHub de l'app. Pour
   ajouter une app : une ligne dans `catalog.json` (nom, package, dépôt, début

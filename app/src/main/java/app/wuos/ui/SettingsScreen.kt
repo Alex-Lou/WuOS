@@ -56,8 +56,9 @@ import app.wuos.home.toggleHidden
 import app.wuos.system.Device
 
 /**
- * Settings: the theme, the home screen option and tidying up, what the
- * home shows, the dock and icons, the hidden apps.
+ * Settings, kept short: the theme, WuOS first (home screen, back on
+ * waking, Nyx for the links), what the home shows, the icons, the hidden
+ * apps, and the tidying up at the bottom.
  */
 @Composable
 fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit) {
@@ -75,35 +76,28 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
             ThemePicker(prefs.theme) { set(prefs.copy(theme = it)) }
-            HomeAndTidying(model, onBecomeHome)
-            Priority(model)
+            WuosFirst(model, onBecomeHome)
 
-            Section("Affichage de l'accueil") {
+            Section("Accueil") {
                 Toggle("Prochain réveil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
                 Toggle("Stockage", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
-                Toggle("Raccourcis (Note, Réveils, Fichiers)", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
-                Toggle("Favoris", prefs.showFavorites) { set(prefs.copy(showFavorites = it)) }
+                Toggle("Raccourcis et appareil photo", prefs.showShortcuts) { set(prefs.copy(showShortcuts = it)) }
                 Toggle("Souvent utilisées", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
-                Choice("Horloge", listOf(false to "Chiffres", true to "Aiguilles"), prefs.analogClock) { set(prefs.copy(analogClock = it)) }
-                Choice(
-                    "Heure",
-                    listOf(Prefs.Clock.SYSTEM to "Système", Prefs.Clock.H24 to "24 h", Prefs.Clock.H12 to "12 h"),
-                    prefs.clock,
-                ) { set(prefs.copy(clock = it)) }
             }
 
-            Section("Dock et icônes") {
-                Choice("Apps dans le dock", Prefs.DOCK_SIZES.map { it to "$it" }, prefs.dockSize) { size ->
+            Section("Icônes") {
+                Toggle("Grandes icônes", prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
+                Toggle("Icônes aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
+                Toggle("5 apps dans la barre du bas", prefs.dockSize == 5) { five ->
+                    val size = if (five) 5 else 4
                     set(prefs.copy(dockSize = size))
                     // A smaller dock: the apps beyond it leave the dock (they stay in their drawer).
                     if (model.layout.dock.size > size) model.update(model.layout.copy(dock = model.layout.dock.take(size)))
                 }
-                Choice("Taille des icônes", listOf(false to "Normales", true to "Grandes"), prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
-                Choice("Style des icônes", listOf(false to "D'origine", true to "WuOS"), prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
-                Note("WuOS : les apps qui ont un dessin monochrome (Android 13 et plus) prennent la couleur du thème ; les autres gardent leur icône, posée sur la même tuile.")
             }
 
             HiddenApps(model)
+            Tidying(model)
 
             Text(
                 "WuOS by CybWu · build ${BuildConfig.BUILD_NUMBER}",
@@ -113,6 +107,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit)
         }
     }
 }
+
 
 private val themeNames = listOf(
     Prefs.Theme.BRAISE to "Braise",
@@ -179,35 +174,49 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
     }
 }
 
-/** The home screen option, then "start the sorting afresh" and "forget what I open", each with a confirmation. */
+
+/**
+ * WuOS first: the home screen of the phone, back in front when the phone
+ * wakes (plan B if Android refuses it), and Nyx to open the links. Each
+ * line only when there is something to do.
+ */
 @Composable
-private fun HomeAndTidying(model: WuModel, onBecomeHome: () -> Unit) {
+private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
     val context = LocalContext.current
+    val prefs = model.prefs
     var isHome by remember { mutableStateOf(Device.isHome(context)) }
+    var showOver by remember { mutableStateOf(Device.canShowOver(context)) }
+    var browser by remember { mutableStateOf(Device.browser(context)) }
     LifecycleResumeEffect(Unit) {
         isHome = Device.isHome(context)
+        showOver = Device.canShowOver(context)
+        browser = Device.browser(context)
         onPauseOrDispose { }
     }
-    var confirm by remember { mutableStateOf<String?>(null) }
-
-    Section("Écran d'accueil et rangement") {
+    Section("WuOS") {
         if (isHome) {
-            Note("WuOS est ton écran d'accueil. Le bouton Accueil du téléphone ramène ici.")
-            Line("Revenir à l'accueil d'origine") { Installed.start(context, Device.homeSettings) }
+            Note("WuOS est l'écran d'accueil du téléphone.")
         } else {
-            Note(
-                "WuOS peut remplacer l'écran d'accueil du téléphone. Android te demande de confirmer, " +
-                    "et tu peux revenir à l'accueil d'origine quand tu veux. Rien d'autre n'est changé.",
-            )
-            Line("Utiliser WuOS comme écran d'accueil", color = Wu.teal, onClick = onBecomeHome)
+            Line("En faire l'écran d'accueil", color = Wu.teal, onClick = onBecomeHome)
         }
-        Divider()
+        Toggle("Revenir à WuOS en sortant de veille", prefs.backOnWake) { model.updatePrefs(prefs.copy(backOnWake = it)) }
+        if (prefs.backOnWake && !showOver) {
+            Line("Il ne revient pas ? Autoriser l'affichage par-dessus", color = Wu.text2) { Installed.start(context, Device.showOverSettings(context)) }
+        }
+        if (model.isInstalled(Family.BROWSER) && browser != Family.BROWSER) {
+            Line("Ouvrir les liens avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
+        }
+    }
+}
+
+/** At the bottom: start the sorting afresh, forget what I open (each confirmed), back to the phone's own home. */
+@Composable
+private fun Tidying(model: WuModel) {
+    val context = LocalContext.current
+    var confirm by remember { mutableStateOf<String?>(null) }
+    Section("Rangement") {
         if (confirm == RESORT) {
-            Note(
-                "Les tiroirs sont refaits d'après le type de chaque app (banques, mails, jeux…). " +
-                    "Les tiroirs que tu as créés disparaissent, leurs apps sont rangées à nouveau. " +
-                    "Le dock, les apps masquées et « Souvent utilisées » ne bougent pas.",
-            )
+            Note("Les tiroirs sont refaits d'après le type de chaque app. Barre du bas, Favoris et apps masquées ne bougent pas.")
             Line("Oui, tout ranger à nouveau", color = Wu.danger) {
                 model.update(resort(model.layout, model.apps, model.ourPackages, model.prefs.dockSize))
                 confirm = null
@@ -217,8 +226,7 @@ private fun HomeAndTidying(model: WuModel, onBecomeHome: () -> Unit) {
             Line("Tout ranger à nouveau") { confirm = RESORT }
         }
         if (confirm == FORGET) {
-            Note("« Souvent utilisées » repart de zéro. Rien d'autre ne change.")
-            Line("Oui, oublier", color = Wu.danger) {
+            Line("Oui, oublier les apps souvent utilisées", color = Wu.danger) {
                 model.update(forgetUses(model.layout))
                 confirm = null
             }
@@ -226,42 +234,8 @@ private fun HomeAndTidying(model: WuModel, onBecomeHome: () -> Unit) {
         } else {
             Line("Oublier les apps souvent utilisées", enabled = model.layout.uses.isNotEmpty()) { confirm = FORGET }
         }
-    }
-}
-
-/**
- * WuOS first: back in front when the phone wakes (with plan B if Android
- * refuses it), and Nyx to open the links.
- */
-@Composable
-private fun Priority(model: WuModel) {
-    val context = LocalContext.current
-    val prefs = model.prefs
-    var showOver by remember { mutableStateOf(Device.canShowOver(context)) }
-    var browser by remember { mutableStateOf(Device.browser(context)) }
-    LifecycleResumeEffect(Unit) {
-        showOver = Device.canShowOver(context)
-        browser = Device.browser(context)
-        onPauseOrDispose { }
-    }
-    Section("Priorité à WuOS") {
-        Toggle("Revenir à WuOS en sortant de veille", prefs.backOnWake) { model.updatePrefs(prefs.copy(backOnWake = it)) }
-        Note(
-            "L'écran s'éteint : WuOS revient devant, l'app ouverte reste dans les apps récentes (le carré). " +
-                "Jamais pendant un appel.",
-        )
-        if (prefs.backOnWake && !showOver) {
-            Note("Si WuOS ne revient pas au réveil, Android le bloque : autorise-le à s'afficher par-dessus les autres apps.")
-            Line("Autoriser l'affichage par-dessus") { Installed.start(context, Device.showOverSettings(context)) }
-        }
-        if (model.isInstalled(Family.BROWSER)) {
-            Divider()
-            if (browser == Family.BROWSER) {
-                Note("Nyx ouvre les liens du téléphone.")
-            } else {
-                Note("Les liens s'ouvrent ailleurs que dans Nyx. Dans « Navigateur » ou « Appli de navigateur », choisis Nyx.")
-                Line("Faire de Nyx le navigateur par défaut", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
-            }
+        if (Device.isHome(context)) {
+            Line("Revenir à l'accueil d'origine", color = Wu.text2) { Installed.start(context, Device.homeSettings) }
         }
     }
 }
@@ -269,13 +243,14 @@ private fun Priority(model: WuModel) {
 private const val RESORT = "resort"
 private const val FORGET = "forget"
 
+
 /** The apps hidden from the drawers, each with "Afficher". */
 @Composable
 private fun HiddenApps(model: WuModel) {
     val hidden = model.apps.filter { it.pkg in model.layout.hidden }
     Section("Apps masquées") {
         if (hidden.isEmpty()) {
-            Note("Aucune. Pour masquer une app : appui long dessus, puis « Masquer ». Elle reste trouvable par la recherche.")
+            Note("Aucune. Appui long sur une app, puis « Masquer ».")
         }
         hidden.forEach { app ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -314,11 +289,6 @@ private fun Note(text: String) {
     Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
 }
 
-@Composable
-private fun Divider() {
-    Box(Modifier.padding(vertical = 4.dp, horizontal = 8.dp).fillMaxWidth().size(1.dp).background(Wu.elev3))
-}
-
 /** A line you tap. */
 @Composable
 private fun Line(text: String, enabled: Boolean = true, color: Color = Wu.text, onClick: () -> Unit) {
@@ -355,36 +325,5 @@ private fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
                 uncheckedThumbColor = Wu.text2, uncheckedTrackColor = Wu.elev2, uncheckedBorderColor = Wu.elev3,
             ),
         )
-    }
-}
-
-/** A title and a few choices side by side; the chosen one is turquoise. */
-@Composable
-private fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-        Text(title, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Wu.elev2).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            options.forEach { (value, label) ->
-                val on = value == selected
-                Text(
-                    label,
-                    color = if (on) Wu.onTeal else Wu.text2,
-                    fontFamily = Fonts.body,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (on) Wu.teal else Color.Transparent)
-                        .selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
-                        .padding(vertical = 9.dp),
-                )
-            }
-        }
     }
 }

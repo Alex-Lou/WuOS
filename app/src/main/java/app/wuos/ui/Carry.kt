@@ -117,8 +117,9 @@ fun Modifier.carryHost(carry: Carry, onDrop: (pkg: String, at: Offset) -> Unit):
 /**
  * The carried app [pkg] is let go at [at]: on the favourites, before the
  * tile it is dropped before; on the dock, in its place (a full dock
- * swaps). Anywhere else, nothing changes. False when the favourites are
- * full and refused it.
+ * swaps). Anywhere else on the home: at the end of the favourites (one
+ * taken out of the favourites and let go elsewhere stays where it was).
+ * False when the favourites are full and refused it.
  */
 fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset): Boolean {
     val layout = model.layout
@@ -138,7 +139,12 @@ fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset): Boolean {
             }
             model.update(dropOnDock(layout, pkg, index, size))
         }
-        null -> {}
+        null -> {
+            if (carry.from == Zone.FAVORITES) return true
+            val next = dropOnFavorites(layout, pkg, layout.favorites.size)
+            if (next === layout && pkg !in layout.favorites) return false
+            model.update(next)
+        }
     }
     return true
 }

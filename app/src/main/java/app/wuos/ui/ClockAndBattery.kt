@@ -45,16 +45,9 @@ import java.util.Locale
 
 // --------------------------------------------------------------- Clock --
 
-/** 24 h or 12 h, as set in the settings ("Système": as the phone). */
+/** 24 h or 12 h, as the phone is set. */
 @Composable
-fun is24h(clock: Prefs.Clock): Boolean {
-    val context = LocalContext.current
-    return when (clock) {
-        Prefs.Clock.SYSTEM -> DateFormat.is24HourFormat(context)
-        Prefs.Clock.H24 -> true
-        Prefs.Clock.H12 -> false
-    }
-}
+fun is24h(): Boolean = DateFormat.is24HourFormat(LocalContext.current)
 
 fun timeOf(millis: Long, h24: Boolean): String =
     java.text.SimpleDateFormat(if (h24) "HH:mm" else "h:mm", Locale.FRENCH).format(millis)
@@ -77,7 +70,7 @@ fun Clock(model: WuModel, modifier: Modifier) {
             delay(60_000 - value % 60_000 + 50)
         }
     }
-    val h24 = is24h(prefs.clock)
+    val h24 = is24h()
     val date = java.text.SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(now).replaceFirstChar { it.titlecase(Locale.FRENCH) }
     val openClock = {
         if (!model.open(context, Family.CLOCK)) Installed.start(context, Intent(AlarmClock.ACTION_SHOW_ALARMS))

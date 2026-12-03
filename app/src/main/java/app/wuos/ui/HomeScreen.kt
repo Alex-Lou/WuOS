@@ -143,12 +143,12 @@ fun HomeScreen(
             if (onBecomeHome != null) BecomeHome(onBecomeHome, onLater)
             FreshApp(model, onAppMenu)
             Widgets(model, resumed)
-            if (model.prefs.showFavorites) Favorites(model, onAppMenu)
+            Favorites(model, onAppMenu)
             if (model.prefs.showFrequent) Frequent(model, onAppMenu)
         }
         val carrying = LocalCarry.current.active
         Text(
-            "Dépose dans Favoris ou sur la barre du bas",
+            "Lâche-la : elle va dans les Favoris (ou sur la barre du bas)",
             color = Wu.teal,
             fontFamily = Fonts.body,
             fontWeight = FontWeight.SemiBold,
@@ -288,7 +288,7 @@ private fun Widgets(model: WuModel, resumed: Int) {
     val prefs = model.prefs
     val alarm = remember(resumed) { Device.nextAlarm(context) }
     val used = remember(resumed) { Device.storageUsed() }
-    val h24 = is24h(prefs.clock)
+    val h24 = is24h()
 
     if (prefs.showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (prefs.showAlarm) WuCard(
@@ -319,36 +319,53 @@ private fun Widgets(model: WuModel, resumed: Int) {
         }
     }
 
-    // Shortcuts to our apps (those installed), and the camera.
+    // Shortcuts to our apps (those installed), then the camera's own icon.
     val camera = remember(model.apps) { Device.camera(context) }
-    val shortcuts = listOf(
-        Triple("+  Note", Family.NOTES, "Kit-nNote"),
-        Triple("Réveils", Family.CLOCK, "MemoClock"),
-        Triple("Fichiers", Family.FILES, "Fold-Up"),
-    ).filter { model.isInstalled(it.second) } + listOfNotNull(camera?.let { Triple("Photo", it, "l'appareil photo") })
-    if (prefs.showShortcuts && shortcuts.isNotEmpty()) {
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            shortcuts.forEach { (label, pkg, name) ->
+    val shortcuts = listOfNotNull<Triple<String, String, () -> Unit>>(
+        Triple("+  Note", "Kit-nNote") { model.open(context, Family.NOTES); Unit }.takeIf { model.isInstalled(Family.NOTES) },
+        Triple("Réveils", "MemoClock") { model.open(context, Family.CLOCK); Unit }.takeIf { model.isInstalled(Family.CLOCK) },
+        Triple("Fichiers", "Fold-Up") { model.open(context, Family.FILES); Unit }.takeIf { model.isInstalled(Family.FILES) },
+        Triple("Photos", "toutes les photos dans Fold-Up") { openPhotos(context) }.takeIf { model.isInstalled(Family.FILES) },
+    )
+    if (prefs.showShortcuts && (shortcuts.isNotEmpty() || camera != null)) {
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            shortcuts.forEach { (label, name, open) ->
                 Text(
                     label,
                     color = Wu.text,
                     fontFamily = Fonts.body,
                     fontSize = 13.sp,
+                    maxLines = 1,
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Wu.elev2)
                         .border(1.dp, Wu.line, RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button) {
-                            if (pkg == camera) openCamera(context) else model.open(context, pkg)
-                        }
+                        .clickable(onClickLabel = "Ouvrir $name", role = Role.Button, onClick = open)
                         .padding(vertical = 11.dp),
                     textAlign = TextAlign.Center,
                 )
             }
+            if (camera != null) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = "Ouvrir l'appareil photo", role = Role.Button) { openCamera(context) }
+                        .padding(2.dp),
+                ) { AppIcon(camera, 38.dp) }
+            }
         }
     }
 }
+
+/** Fold-Up, straight on all the photos (an older Fold-Up opens on its home). */
+private fun openPhotos(context: android.content.Context) {
+    val intent = context.packageManager.getLaunchIntentForPackage(Family.FILES) ?: return
+    intent.putExtra(FOLDUP_OPEN, "photos").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    Installed.start(context, intent)
+}
+
+private const val FOLDUP_OPEN = "app.foldup.extra.OPEN"
 
 /** The phone's camera, ready to take a photo; its app if that fails. */
 private fun openCamera(context: android.content.Context) {
