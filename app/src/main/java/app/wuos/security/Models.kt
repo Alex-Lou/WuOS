@@ -74,6 +74,8 @@ data class Ban(
     val strikes: Int = 0,
     /** false: over, kept 90 days for repeat offences. */
     val active: Boolean = true,
+    /** When it was reported to AbuseIPDB (traps, honeytokens, decoys, repeated failures), or null. */
+    val reportedAt: String? = null,
 )
 
 @Serializable
@@ -107,4 +109,10 @@ data class Stops(
     val lock: Int = 0,
     val password: Int = 0,
     val inside: Int = 0,
+    /** What the traps cost them: fake pages served in the endless maze. */
+    val maze: Int = 0,
+    /** Seconds robots spent waiting in the quicksand. */
+    val drip: Int = 0,
+    /** Fake credentials (honeytokens) used. */
+    val honeytoken: Int = 0,
 )

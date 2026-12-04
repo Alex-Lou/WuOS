@@ -377,7 +377,36 @@ fun WhereTheyStop(stops: Stops, period: String, onPeriod: (String) -> Unit) {
             }
             Text("$value", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
         }
+        // What the traps cost them (maze pages, waiting time, fake credentials).
+        if (stops.maze > 0 || stops.drip > 0 || stops.honeytoken > 0) {
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp).height(1.dp).background(Wu.line))
+            Text("Ce que les pièges leur ont coûté", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TrapCost("Fausses pages", "${stops.maze}", Modifier.weight(1f))
+                TrapCost("Temps perdu", dripTime(stops.drip), Modifier.weight(1f))
+                TrapCost("Faux identifiants", "${stops.honeytoken}", Modifier.weight(1f))
+            }
+        }
     }
+}
+
+/** A small tile: a big number and what it counts (the traps' cost). */
+@Composable
+private fun TrapCost(name: String, value: String, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Wu.elev2).padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
+        Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+/** Seconds into "45 s", "12 min", "3 h 20". */
+private fun dripTime(seconds: Int): String = when {
+    seconds < 60 -> "$seconds s"
+    seconds < 3600 -> "${seconds / 60} min"
+    else -> "${seconds / 3600} h ${(seconds % 3600) / 60}"
 }
 
 @Composable

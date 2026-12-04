@@ -444,6 +444,7 @@ private fun BanRow(b: Ban, zone: ZoneId, onLift: (() -> Unit)?) {
                 if (b.active) Feed.until(b, zone) else "terminé",
                 if (b.strikes > 1) "${b.strikes}ᵉ bannissement" else null,
                 if (b.attempts > 0) "${b.attempts} essai${if (b.attempts > 1) "s" else ""} depuis" else null,
+                b.reportedAt?.let { "signalé le " + Feed.ago(it, Instant.now(), zone) },
             ).joinToString(" · ")
             Text(facts, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
         }

@@ -19,6 +19,7 @@ object Maze {
     data class Stop(val spot: Spot, val mark: String, val neutral: Boolean = false)
 
     const val CROSS = "✖"
+    const val TRAP_MARK = "🪤"
     const val SAND_MARK = "⌛"
     const val LOCK_MARK = "🔒"
     const val HEART_MARK = "💗"
@@ -28,6 +29,7 @@ object Maze {
     /** By kind (the table of § 7); the door only for a kind we don't know; null: nowhere to draw it. */
     fun stopOf(e: Event): Stop? = when (e.kind) {
         "TRAP" -> Stop(if (trapOnLeft(e)) Spot.TRAP_LEFT else Spot.TRAP_RIGHT, CROSS)
+        "HONEYTOKEN" -> Stop(if (trapOnLeft(e)) Spot.TRAP_LEFT else Spot.TRAP_RIGHT, TRAP_MARK)
         "IP_BANNED" -> Stop(Spot.SAND, SAND_MARK)
         "LOCKED" -> Stop(Spot.LOCK, LOCK_MARK)
         "LOGIN_FAILED", "UNKNOWN_USER", "PASSWORD_CHANGE_FAILED" -> Stop(Spot.PASSWORD, CROSS)
@@ -82,6 +84,7 @@ object Maze {
         fun b(t: String) = Part(t, bold = true)
         return when (e.kind) {
             "TRAP" -> listOf(p("🤖 Un robot a ouvert la fausse porte "), b(detail.ifEmpty { "?" }), p(" → "), b("piégé"), p(", banni 7 jours"))
+            "HONEYTOKEN" -> listOf(p("🪤 Un robot a utilisé un "), b("faux identifiant"), p(detail.ifEmpty { "" }.let { if (it.isEmpty()) "" else " ($it)" }), p(" → banni 1 an"))
             "IP_BANNED" -> listOf(p("🛰️ Adresse ${e.ip ?: "?"} "), b("bannie")) + (if (detail.isEmpty()) emptyList() else listOf(p(" : $detail"))) + p(" → envoyée dans les sables mouvants")
             "UNKNOWN_USER" -> listOf(p("🕵️ Quelqu'un a tenté le nom « ${e.username ?: "?"} » → "), b("refusé"), p(" au mot de passe"))
             "LOGIN_FAILED" -> listOf(p("🔑 Mauvais mot de passe pour "), b(account), p(" → refusé"))

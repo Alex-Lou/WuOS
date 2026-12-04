@@ -35,6 +35,7 @@ object Feed {
         "LOGOUT_ALL" -> "Tout déconnecter"
         "IP_BANNED" -> "Adresse bannie"
         "TRAP" -> "Tombé dans un piège"
+        "HONEYTOKEN" -> "Faux identifiant utilisé"
         else -> when (e.result) {
             "success" -> "Réussi"
             "blocked" -> "Bloqué"
