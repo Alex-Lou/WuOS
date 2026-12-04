@@ -49,6 +49,8 @@ data class Prefs(
     val clockScene: ClockScene = ClockScene.NONE,
     /** The living clocks move a little with the phone's tilt. */
     val tilt: Boolean = true,
+    /** An animated background behind the home (Nyx's scenes), or none. */
+    val liveScene: LiveScene = LiveScene.NONE,
     /** WuOS Clavier's letters: French AZERTY or Spanish QWERTY (with Ñ). Set in Réglages, never in the keyboard. */
     val keyboard: KeyboardLayout = KeyboardLayout.AZERTY,
     val textSize: TextSize = TextSize.NORMAL,
@@ -103,6 +105,12 @@ data class Prefs(
 
     /** Night face; a soft halo of the main colour; neon ring; tinted face; nothing but the hands. */
     enum class ClockScene { NONE, SPIRAL, PLANET, HOURGLASS, GLASS3D, SWARM, HORIZON, TUBES }
+
+    /** Nyx's animated scenes, by their Nyx id (assets/scenes/). */
+    enum class LiveScene(val id: String) {
+        NONE(""), VORTEX("vortex"), FLUX("flux"), SPHERE("sphere"), TESS("tess"),
+        GEODE("geode"), TOPO("topo"), MEDUSES("meduses"), SOLAIRE("solaire"),
+    }
 
     enum class DialStyle { CLASSIC, HALO, NEON, PASTEL, MINIMAL, LIQUID, ORBITS, INK, GLASS }
 

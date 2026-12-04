@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--
+  WuOS's animated backgrounds: Nyx's own scenes (assets/newtab/ of the Nyx
+  repository, branch develop, commit 49bb98c), copied as they are. Only
+  this page is WuOS's: the colours come from the address (?t=, the theme's
+  --nyx-* tokens), the scene from its end (#flux), and the frames are
+  halved (30 a second) to spare the battery.
+-->
+<style id="nyx-tokens"></style>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--nyx-bg, #05070b); }
+#fx, #vortex-fx { position: fixed; inset: 0; width: 100%; height: 100%; display: none; }
+</style>
+<script>
+(function () {
+    'use strict';
+    document.getElementById('nyx-tokens').textContent = new URLSearchParams(location.search).get('t') || '';
+    // One frame out of two: each callback waits for a second frame (30 a second).
+    const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+    const pending = new Map();
+    let next = 0;
+    window.requestAnimationFrame = function (cb) {
+        const id = ++next;
+        pending.set(id, raf(function () {
+            pending.set(id, raf(function (t) { pending.delete(id); cb(t); }));
+        }));
+        return id;
+    };
+    window.cancelAnimationFrame = function (id) {
+        const r = pending.get(id);
+        if (r !== undefined) { caf(r); pending.delete(id); }
+    };
+})();
+</script>
+</head>
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+<canvas id="vortex-fx" aria-hidden="true"></canvas>
+<script defer src="core.js"></script>
+<script defer src="wuos.js"></script>
+<script defer src="gl-util.js"></script>
+<script defer src="stage3d.js"></script>
+<script defer src="theme-vortex.js"></script>
+<script defer src="theme-flux.js"></script>
+<script defer src="theme-sphere.js"></script>
+<script defer src="theme-tess.js"></script>
+<script defer src="theme-geode.js"></script>
+<script defer src="theme-topo.js"></script>
+<script defer src="theme-meduses.js"></script>
+<script defer src="theme-solaire.js"></script>
+</body>
+</html>

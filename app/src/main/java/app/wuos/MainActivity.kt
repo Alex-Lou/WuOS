@@ -58,6 +58,7 @@ import app.wuos.ui.SettingsScreen
 import app.wuos.ui.Splash
 import app.wuos.ui.TileSizes
 import app.wuos.ui.Wu
+import app.wuos.ui.LiveScene
 import app.wuos.ui.WuBackground
 import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
@@ -193,6 +194,8 @@ class MainActivity : ComponentActivity() {
                             screen = Screen.Home
                         }
                     }
+
+                    LiveScene(model.prefs.liveScene, running = screen == Screen.Home, Modifier.fillMaxSize())
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
                     // Personnaliser's text size: every text grows, the icons stay as they are.

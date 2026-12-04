@@ -54,6 +54,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Personnaliser: how WuOS looks, for anyone. A live preview at the top,
@@ -83,6 +91,12 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             ThemePicker(prefs.theme, prefs.mine) { set(prefs.copy(theme = it)) }
             if (prefs.theme == Prefs.Theme.MINE) MineEditor(prefs.mine) { set(prefs.copy(mine = it)) }
+
+            Title("Fond animé")
+            DialPicker(liveSceneNames.map { it.first }, { it == prefs.liveScene }, { s -> liveSceneNames.first { it.first == s }.second }, { set(prefs.copy(liveScene = it)) }) { s ->
+                SceneGlyph(s, Modifier.size(width = 88.dp, height = 56.dp))
+            }
+            if (prefs.liveScene != Prefs.LiveScene.NONE) Hint("Il bouge derrière l'accueil, aux couleurs du thème. Pour la batterie : 30 images par seconde, en pause dès que l'accueil est caché, et remplacé par le fond du thème en économie d'énergie ou sous 20 %.")
 
             Title("Police des chiffres")
             FontDropdown(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
@@ -399,6 +413,87 @@ private val sceneNames = listOf(
     Prefs.ClockScene.HORIZON to "Horizon",
     Prefs.ClockScene.TUBES to "Tubes",
 )
+
+private val liveSceneNames = listOf(
+    Prefs.LiveScene.NONE to "Aucun",
+    Prefs.LiveScene.VORTEX to "Tourbillon",
+    Prefs.LiveScene.FLUX to "Flux",
+    Prefs.LiveScene.SPHERE to "Sphère",
+    Prefs.LiveScene.TESS to "Tesseract",
+    Prefs.LiveScene.GEODE to "Géode",
+    Prefs.LiveScene.TOPO to "Topographie",
+    Prefs.LiveScene.MEDUSES to "Méduses",
+    Prefs.LiveScene.SOLAIRE to "Système solaire",
+)
+
+/** A small still drawing of each animated background (the scenes themselves run only on the home). */
+@Composable
+private fun SceneGlyph(scene: Prefs.LiveScene, modifier: Modifier) {
+    val a = Wu.teal
+    val b = Wu.cyan
+    val muted = Wu.muted
+    Canvas(modifier) {
+        val c = center
+        val r = size.minDimension * 0.4f
+        val thin = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
+        when (scene) {
+            Prefs.LiveScene.NONE -> drawLine(muted, Offset(c.x - r, c.y), Offset(c.x + r, c.y), 2.dp.toPx(), StrokeCap.Round)
+            Prefs.LiveScene.VORTEX -> for (arm in 0 until 3) {
+                val path = Path()
+                for (i in 0..40) {
+                    val t = i / 40f
+                    val ang = arm * 2.094f + t * 4.2f
+                    val p = Offset(c.x + cos(ang) * r * t, c.y + sin(ang) * r * t)
+                    if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+                drawPath(path, if (arm == 1) b else a, style = thin)
+            }
+            Prefs.LiveScene.FLUX -> for (k in 0 until 4) {
+                val path = Path()
+                for (i in 0..40) {
+                    val x = c.x - r * 1.4f + i / 40f * r * 2.8f
+                    val y = c.y + (k - 1.5f) * r * 0.35f + sin(i / 40f * 6.28f + k) * r * 0.25f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, lerp(a, b, k / 3f), style = thin)
+            }
+            Prefs.LiveScene.SPHERE -> {
+                drawCircle(a, r, c, style = thin)
+                for (k in 1..2) drawOval(b, Offset(c.x - r, c.y - r * k / 3f), Size(r * 2, r * 2 * k / 3f), style = thin)
+                drawOval(b, Offset(c.x - r / 3f, c.y - r), Size(r * 2 / 3f, r * 2), style = thin)
+            }
+            Prefs.LiveScene.TESS -> {
+                val o = r * 0.9f
+                val i = r * 0.45f
+                drawRect(a, Offset(c.x - o, c.y - o), Size(o * 2, o * 2), style = thin)
+                drawRect(b, Offset(c.x - i, c.y - i), Size(i * 2, i * 2), style = thin)
+                for ((sx, sy) in listOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f)) drawLine(lerp(a, b, 0.5f), Offset(c.x + sx * o, c.y + sy * o), Offset(c.x + sx * i, c.y + sy * i), thin.width)
+            }
+            Prefs.LiveScene.GEODE -> {
+                val pts = (0 until 6).map { Offset(c.x + cos(it * 1.047f) * r, c.y + sin(it * 1.047f) * r) }
+                pts.forEachIndexed { k, p -> drawLine(a, p, pts[(k + 1) % 6], thin.width); drawLine(b, p, c, thin.width) }
+            }
+            Prefs.LiveScene.TOPO -> for (k in 1..4) {
+                val f = k / 4f
+                drawOval(lerp(b, a, f), Offset(c.x - r * 1.3f * f, c.y - r * f + (1 - f) * r * 0.2f), Size(r * 2.6f * f, r * 2 * f), style = thin)
+            }
+            Prefs.LiveScene.MEDUSES -> for ((dx, col) in listOf(-0.6f to a, 0.6f to b)) {
+                val x = c.x + dx * r
+                val top = c.y - r * 0.6f
+                drawArc(col, 180f, 180f, false, Offset(x - r * 0.4f, top), Size(r * 0.8f, r * 0.8f), style = thin)
+                for (t in -1..1) drawLine(col, Offset(x + t * r * 0.22f, top + r * 0.4f), Offset(x + t * r * 0.26f, top + r * 1.3f), thin.width)
+            }
+            Prefs.LiveScene.SOLAIRE -> {
+                drawCircle(a, r * 0.18f, c)
+                for (k in 1..3) {
+                    val d = r * (0.35f + k * 0.22f)
+                    drawCircle(muted.copy(alpha = 0.6f), d, c, style = Stroke(1.dp.toPx()))
+                    drawCircle(if (k == 2) a else b, r * 0.07f + k, Offset(c.x + cos(k * 2.1f) * d, c.y + sin(k * 2.1f) * d))
+                }
+            }
+        }
+    }
+}
 
 /** A living clock, still, at 14:57 (the previews). */
 @Composable
