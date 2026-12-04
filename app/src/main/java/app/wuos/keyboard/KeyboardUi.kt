@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -310,7 +311,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         val r = CornerRadius(RADIUS.toPx())
         val keyFill = lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0f else 0.07f)
         val specialFill = lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0.1f else 0.02f)
-        val shadow = Color.Black.copy(alpha = if (Wu.palette.light) 0.18f else 0.35f)
         for (k in placed) {
             val key = k.key
             val isPressed = k in pressed
@@ -323,10 +323,11 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 else -> specialFill
             }
             if (isPressed) fill = lerp(fill, Wu.text, 0.16f)
-            val tl = Offset(k.left + gx, k.top + gy)
-            val sz = Size(k.width - 2 * gx, k.height - 2 * gy)
-            drawRoundRect(shadow, tl + Offset(0f, 1.3.dp.toPx()), sz, r)
-            drawRoundRect(fill, tl, sz, r)
+            // Pressed: the glass sinks a little.
+            val sink = if (isPressed) 1.dp.toPx() else 0f
+            val tl = Offset(k.left + gx + sink, k.top + gy + sink)
+            val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
+            glassKey(tl, sz, r, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed)
 
             val color = when {
                 action || (shiftOn && state.shift == KeyboardState.Shift.LOCK) -> Wu.onTeal
@@ -407,11 +408,66 @@ private fun DrawScope.drawDrop(d: Drop, now: Long) {
     drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f * fade), Color.Transparent), shine, radius * 0.3f), radius * 0.3f, shine)
 }
 
-/** The rounded bubble the big letter or the accents stand in, with a soft shadow. */
+/** The rounded bubble the big letter or the accents stand in: the same glass, a little lighter. */
 private fun DrawScope.bubble(left: Float, top: Float, w: Float, h: Float) {
-    val r = CornerRadius(12.dp.toPx())
-    drawRoundRect(Color.Black.copy(alpha = 0.3f), Offset(left, top + 2.dp.toPx()), Size(w, h), r)
-    drawRoundRect(lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0f else 0.12f), Offset(left, top), Size(w, h), r)
+    glassKey(Offset(left, top), Size(w, h), CornerRadius(12.dp.toPx()), lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0f else 0.12f), glossy = false, pressed = false)
+}
+
+/**
+ * One key in glass, as MemoChat's call buttons: a soft shadow under it,
+ * a sheen from top to bottom, a darker depth at its foot, a fine bright
+ * edge and a shine across its top. [glossy]: the coloured key (Envoyer,
+ * capitals locked), deeper and with a glow of its colour.
+ */
+private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Color, glossy: Boolean, pressed: Boolean) {
+    val light = Wu.palette.light
+    val px = 1.dp.toPx()
+    // Shadow: two soft layers (a blur would cost each frame).
+    val shadow = if (glossy) fill.copy(alpha = if (light) 0.28f else 0.4f) else Color.Black.copy(alpha = if (light) 0.10f else 0.28f)
+    if (!pressed) {
+        drawRoundRect(shadow.copy(alpha = shadow.alpha * 0.45f), tl + Offset(0f, 3.5f * px), sz, r)
+        drawRoundRect(shadow, tl + Offset(0f, 1.5f * px), sz, r)
+    }
+    // Body: glossy keys go from a lighter top to a deeper foot.
+    if (glossy) {
+        drawRoundRect(Brush.verticalGradient(listOf(lerp(fill, Color.White, 0.28f), fill, lerp(fill, Color.Black, 0.22f)), tl.y, tl.y + sz.height), tl, sz, r)
+    } else {
+        drawRoundRect(fill, tl, sz, r)
+    }
+    // The glass sheen (bright at the top, faint in the middle, a little again at the foot).
+    val sheen = if (light) 0.55f else 0.20f
+    drawRoundRect(
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = sheen),
+            0.55f to Color.White.copy(alpha = sheen * 0.2f),
+            1f to Color.White.copy(alpha = sheen * 0.55f),
+            startY = tl.y, endY = tl.y + sz.height,
+        ),
+        tl, sz, r,
+    )
+    // Depth at the foot.
+    drawRoundRect(
+        Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (light) 0.07f else 0.22f), startY = tl.y, endY = tl.y + sz.height),
+        tl, sz, r,
+    )
+    // The fine edge, brighter at the top.
+    drawRoundRect(
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (light) 0.9f else 0.42f), Color.White.copy(alpha = if (light) 0.25f else 0.10f)),
+            tl.y, tl.y + sz.height,
+        ),
+        tl + Offset(px / 2, px / 2), Size(sz.width - px, sz.height - px), r, style = Stroke(px),
+    )
+    if (light) drawRoundRect(Color.Black.copy(alpha = 0.07f), tl, sz, r, style = Stroke(px * 0.8f))
+    // The shine across the top.
+    val sw = sz.width * 0.6f
+    val sh = sz.height * 0.28f
+    val so = Offset(tl.x + (sz.width - sw) / 2, tl.y + sz.height * 0.06f)
+    drawOval(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (glossy) 0.38f else if (light) 0.5f else 0.15f), Color.Transparent), so.y, so.y + sh),
+        so, Size(sw, sh),
+    )
+    if (pressed) drawRoundRect(Color.White.copy(alpha = if (light) 0.18f else 0.08f), tl, sz, r)
 }
 
 /** The emojis: the recent ones first, then by family; ABC and delete below. */
