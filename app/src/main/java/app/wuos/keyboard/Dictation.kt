@@ -94,7 +94,7 @@ class Dictation(private val context: Context) {
         private val client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS) // the server may have a phrase or two before ours
+            .readTimeout(120, TimeUnit.SECONDS) // up to 30 s in the server's queue, then up to 90 s of work
             .build()
 
         /** The MemoCat account's key, asked from WuOS itself (the keyboard runs in a process of its own). */
@@ -110,18 +110,18 @@ class Dictation(private val context: Context) {
                     .post(file.asRequestBody(mime.toMediaType()))
                     .build()
                 client.newCall(request).execute().use { r ->
+                    val body = r.body?.string().orEmpty()
+                    fun field(k: String) = runCatching { Json.parseToJsonElement(body).jsonObject[k]?.jsonPrimitive?.content }.getOrNull()
+                    // The server's own « message » is in French, to be shown as it is.
+                    val said = field("message")?.trim()?.takeIf { it.isNotEmpty() }
                     when (r.code) {
-                        200 -> {
-                            val body = r.body?.string().orEmpty()
-                            val text = runCatching { Json.parseToJsonElement(body).jsonObject["texte"]?.jsonPrimitive?.content }.getOrNull()
-                            Answer.Text(text.orEmpty().trim())
-                        }
+                        200 -> Answer.Text(field("texte").orEmpty().trim())
                         401, 403 -> Answer.Problem("Connecte-toi à MemoCat dans WuOS (Dash)")
                         404 -> Answer.Problem("La dictée n'est pas encore prête sur le serveur")
-                        413 -> Answer.Problem("Trop long : une minute au plus")
-                        429 -> Answer.Problem("Trop de dictées d'un coup, attends un peu")
-                        503 -> Answer.Problem("Serveur occupé, réessaie")
-                        else -> Answer.Problem("Le serveur n'a pas pu (${r.code})")
+                        413 -> Answer.Problem(said ?: "Trop long : une minute au plus")
+                        429 -> Answer.Problem(said ?: "Trop de dictées d'un coup, attends un peu")
+                        503 -> Answer.Problem(said ?: "Serveur occupé, réessaie")
+                        else -> Answer.Problem(said ?: "Le serveur n'a pas pu (${r.code})")
                     }
                 }
             } catch (e: java.io.IOException) {
