@@ -167,8 +167,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Reads the online list of our apps and their newest APKs on GitHub (at
-     * most every hour unless [force]: GitHub's API answers 60 times an hour
-     * per connection, so its web pages are asked first): new apps of ours
+     * most every hour unless [force]; each app down the ladder of
+     * [Catalog.latestRelease]): new apps of ours
      * show up, and those installed with a newer APK are marked to update.
      * [onDone] gets the number of updates, or null when GitHub could not be reached.
      */
@@ -186,9 +186,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             }
             val found = mutableMapOf<String, Release>()
             for (a in ours.filter { it.tag != null }) {
-                Catalog.latestRelease(a.repo, a.tag!!, a.asset)?.let { found[a.pkg] = it }
+                Catalog.latestRelease(app, a.name, a.repo, a.tag!!, a.asset)?.let { found[a.pkg] = it }
             }
-            val reached = found.isNotEmpty()
+            val reached = found.values.any { !it.remembered }
             releases = releases + found // an app not reached keeps what we knew
             findUpdates()
             checking = false

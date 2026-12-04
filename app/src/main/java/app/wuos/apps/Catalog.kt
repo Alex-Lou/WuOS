@@ -4,6 +4,9 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -31,8 +34,12 @@ data class CatalogEntry(
 @Serializable
 data class CatalogFile(val apps: List<CatalogEntry> = emptyList())
 
-/** The newest APK of an app on GitHub. [publishedAt]: epoch millis. */
-data class Release(val tag: String, val apkUrl: String, val publishedAt: Long)
+/**
+ * The newest APK of an app (on our server or GitHub). [publishedAt]: epoch
+ * millis. [remembered]: no step answered, this is the last answer kept on the phone.
+ */
+@Serializable
+data class Release(val tag: String, val apkUrl: String, val publishedAt: Long, @Transient val remembered: Boolean = false)
 
 /**
  * "Nos apps", kept up to date from GitHub: the list itself (so a new app
@@ -42,6 +49,12 @@ data class Release(val tag: String, val apkUrl: String, val publishedAt: Long)
  */
 object Catalog {
     const val URL = "https://raw.githubusercontent.com/Alex-Lou/WuOS/main/catalog.json"
+    /**
+     * Our own server (the VPS), asked first: a folder per app with its
+     * latest.json, and the list itself. Until it is set up it does not
+     * answer, and the next step is asked.
+     */
+    const val VPS = "https://apps.memocat.fr"
     private const val API = "https://api.github.com/repos/Alex-Lou"
     /** GitHub's web pages: unlike the API (60 questions an hour per connection), they are not counted. */
     private const val SITE = "https://github.com"
@@ -105,6 +118,24 @@ object Catalog {
         return Release(tag, SITE + link.groupValues[1], at)
     }
 
+    /** An app's folder on our server: its name in lower case, letters and digits only (Fold-Up → foldup). */
+    fun folderOf(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * An app's latest.json on our server (`{ "version": "0.1.25", "build": 25,
+     * "apk": "WuOS-25.apk", … }`), put up at [modifiedAt] (the file's
+     * Last-Modified): the release, its APK in the same folder. Null if it is
+     * not that, or names a file outside the folder.
+     */
+    fun fromLatestJson(text: String, folder: String, modifiedAt: Long): Release? {
+        if (modifiedAt <= 0L) return null
+        val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+        val build = o["build"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val version = o["version"]?.jsonPrimitive?.contentOrNull ?: return null
+        val apk = o["apk"]?.jsonPrimitive?.contentOrNull?.takeIf { Regex("""^[A-Za-z0-9._-]+\.apk$""").matches(it) && ".." !in it } ?: return null
+        return Release("v$version-build.$build", "$VPS/$folder/$apk", modifiedAt)
+    }
+
     /**
      * Is [release] newer than the installed app, last installed or updated
      * at [installedAt]? Published more than an hour after it: yes (an APK
@@ -114,21 +145,70 @@ object Catalog {
 
     // ------------------------------------------------------------- network
 
-    /** The online list, saved for when there is no network; the saved one if the download fails. */
+    /** The online list (our server, else GitHub), saved for when there is no network; the saved one if both fail. */
     suspend fun fetch(context: Context): List<CatalogEntry>? = withContext(Dispatchers.IO) {
         val saved = File(context.filesDir, "catalog.json")
-        val text = get(URL)?.takeIf { parse(it) != null }?.also { runCatching { saved.writeText(it) } }
+        val text = (get("$VPS/catalog.json", timeout = VPS_TIMEOUT)?.takeIf { parse(it) != null } ?: get(URL)?.takeIf { parse(it) != null })
+            ?.also { runCatching { saved.writeText(it) } }
             ?: runCatching { saved.readText() }.getOrNull()
         text?.let(::parse)
     }
 
     /**
-     * The newest APK of an app: from GitHub's web pages first (not counted),
-     * from the API if they fail or if the newest release is of another tag
-     * family (MemoCat and MemoChat share a repository). Null if neither answers.
+     * The newest APK of an app, down a ladder, each step only if the one
+     * before fails:
+     *  1. our server (latest.json in the app's folder);
+     *  2. GitHub's web pages (not counted in the API's 60 an hour);
+     *  3. GitHub's API (also when the newest release is of another tag
+     *     family: MemoCat and MemoChat share a repository);
+     *  4. the last answer kept on the phone ([Release.remembered]).
+     * A real answer is kept for step 4. Null if there is none at all.
      */
-    suspend fun latestRelease(repo: String, tag: String, asset: String): Release? =
-        latestFromSite(repo, tag, asset) ?: releases(repo)?.let { latest(it, tag, asset) }
+    suspend fun latestRelease(context: Context, name: String, repo: String, tag: String, asset: String): Release? {
+        val key = "$repo $tag $asset"
+        val found = latestFromVps(folderOf(name))
+            ?: latestFromSite(repo, tag, asset)
+            ?: releases(repo)?.let { latest(it, tag, asset) }
+        if (found != null) {
+            Known.save(context, key, found)
+            return found
+        }
+        return Known.load(context, key)?.copy(remembered = true)
+    }
+
+    private suspend fun latestFromVps(folder: String): Release? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = URL("$VPS/$folder/latest.json").openConnection() as HttpURLConnection
+            c.connectTimeout = VPS_TIMEOUT; c.readTimeout = VPS_TIMEOUT
+            try {
+                if (c.responseCode != 200) null
+                else fromLatestJson(c.inputStream.bufferedReader().readText(), folder, c.lastModified)
+            } finally {
+                c.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /** Our server is near: if it does not answer quickly, it is not there (yet). */
+    private const val VPS_TIMEOUT = 4000
+
+    /** Step 4: the last real answer for each app, in a small file. */
+    private object Known {
+        private val serializer = MapSerializer(String.serializer(), Release.serializer())
+
+        private fun file(context: Context) = File(context.filesDir, "releases-known.json")
+
+        @Synchronized
+        fun load(context: Context, key: String): Release? =
+            runCatching { json.decodeFromString(serializer, file(context).readText())[key] }.getOrNull()
+
+        @Synchronized
+        fun save(context: Context, key: String, release: Release) {
+            val all = runCatching { json.decodeFromString(serializer, file(context).readText()) }.getOrDefault(emptyMap())
+            if (all[key] == release) return
+            runCatching { file(context).writeText(json.encodeToString(serializer, all + (key to release))) }
+        }
+    }
 
     private suspend fun latestFromSite(repo: String, tag: String, asset: String): Release? {
         val newest = latestTag(repo)?.takeIf { it.startsWith(tag) } ?: return null
@@ -175,9 +255,9 @@ object Catalog {
         }
     }
 
-    private fun get(url: String, accept: String? = null): String? = runCatching {
+    private fun get(url: String, accept: String? = null, timeout: Int = 8000): String? = runCatching {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 8000
+        c.connectTimeout = timeout; c.readTimeout = timeout
         accept?.let { c.setRequestProperty("Accept", it) }
         try {
             if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null

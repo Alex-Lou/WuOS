@@ -43,7 +43,7 @@ import java.io.File
 /**
  * « Mettre à jour » in one of our apps: the app asks WuOS (action
  * app.wuos.action.UPDATE_APP, extra "package"), WuOS downloads that app's
- * newest APK from its own GitHub releases and hands it to Android, which
+ * newest APK (our server, else its own GitHub releases) and hands it to Android, which
  * asks « Mettre à jour ? ». Only the apps of [Family], only from their
  * repository: the caller chooses nothing else. A small card over the app.
  */
@@ -84,9 +84,9 @@ class UpdateActivity : ComponentActivity() {
             status = "Recherche de la dernière version…"
             val entry = Catalog.fetch(this@UpdateActivity)?.let { Catalog.merge(Family.apps, it) }?.firstOrNull { it.pkg == app.pkg } ?: app
             val tag = entry.tag
-            val release = if (tag == null) null else Catalog.latestRelease(entry.repo, tag, entry.asset)
+            val release = if (tag == null) null else Catalog.latestRelease(this@UpdateActivity, entry.name, entry.repo, tag, entry.asset)
             if (release == null) {
-                status = "GitHub ne donne pas la dernière version pour l'instant. Réessaie dans un moment."
+                status = "Impossible de trouver la dernière version pour l'instant. Réessaie dans un moment."
                 return@launch
             }
             percent = 0

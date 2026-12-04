@@ -289,8 +289,8 @@ fun WordMark(size: Int) {
 fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var available by remember { mutableStateOf(false) }
-    // Asked again each time the home comes back: WuOS stays open for days (UpdateCheck asks GitHub at most every 10 min).
-    LaunchedEffect(resumed) { available = UpdateCheck.isUpdateAvailable() }
+    // Asked again each time the home comes back: WuOS stays open for days (UpdateCheck asks at most every 10 min).
+    LaunchedEffect(resumed) { available = UpdateCheck.isUpdateAvailable(context) }
     if (!available) return
     Text(
         "↓  Nouvelle version disponible",
@@ -301,7 +301,7 @@ fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(CircleShape)
             .background(Wu.teal)
-            .clickable(role = Role.Button) { model.install(context, context.packageName, UpdateCheck.APK_URL) }
+            .clickable(role = Role.Button) { model.install(context, context.packageName, UpdateCheck.apkUrl) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }

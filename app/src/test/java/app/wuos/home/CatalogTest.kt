@@ -94,4 +94,27 @@ class CatalogTest {
         assertEquals(java.time.Instant.parse("2026-12-03T22:03:51Z").toEpochMilli(), r.publishedAt)
         assertNull(Catalog.assetFromPage(html, "v0.1.9-build.9", """^Nyx\.apk$"""))
     }
+
+    @Test
+    fun eachAppHasItsFolderOnOurServer() {
+        assertEquals("wuos", Catalog.folderOf("WuOS"))
+        assertEquals("foldup", Catalog.folderOf("Fold-Up"))
+        assertEquals("kitnnote", Catalog.folderOf("Kit-nNote"))
+        assertEquals("memochat", Catalog.folderOf("MemoChat"))
+    }
+
+    @Test
+    fun theLatestJsonOfOurServerIsRead() {
+        val text = """{ "version": "0.1.25", "build": 25, "apk": "WuOS-25.apk", "sha256": "ab", "size": 21734912 }"""
+        val r = Catalog.fromLatestJson(text, "wuos", modifiedAt = 1_000L)!!
+        assertEquals("v0.1.25-build.25", r.tag)
+        assertEquals("https://apps.memocat.fr/wuos/WuOS-25.apk", r.apkUrl)
+        assertEquals(1_000L, r.publishedAt)
+        // No date, no build, or a file outside the folder: not taken.
+        assertNull(Catalog.fromLatestJson(text, "wuos", modifiedAt = 0L))
+        assertNull(Catalog.fromLatestJson("""{ "version": "1", "apk": "WuOS-25.apk" }""", "wuos", 1_000L))
+        assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "../evil.apk" }""", "wuos", 1_000L))
+        assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "https://x/evil.apk" }""", "wuos", 1_000L))
+        assertNull(Catalog.fromLatestJson("<html>", "wuos", 1_000L))
+    }
 }

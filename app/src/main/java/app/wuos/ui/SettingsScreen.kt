@@ -107,12 +107,12 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
 private sealed interface Check {
     data object Idle : Check
     data object Asking : Check
-    data object UpToDate : Check
-    data class Newer(val build: Int) : Check
+    data class UpToDate(val remembered: Boolean) : Check
+    data class Newer(val build: Int, val apkUrl: String) : Check
     data object Failed : Check
 }
 
-/** At the very bottom: ask GitHub now whether WuOS is up to date, and update it from here. */
+/** At the very bottom: ask now whether WuOS is up to date (our server, else GitHub), and update it from here. */
 @Composable
 private fun Updates(model: WuModel) {
     val context = LocalContext.current
@@ -126,19 +126,22 @@ private fun Updates(model: WuModel) {
             else -> when (val c = check) {
                 Check.Asking -> Note("Vérification…")
                 is Check.Newer -> Line("Mettre à jour vers le build ${c.build}", color = Wu.teal) {
-                    model.install(context, context.packageName, UpdateCheck.APK_URL)
+                    model.install(context, context.packageName, c.apkUrl)
                 }
                 else -> {
-                    if (c == Check.UpToDate) Note("WuOS est à jour (build ${BuildConfig.BUILD_NUMBER}).")
+                    if (c is Check.UpToDate) Note(
+                        if (c.remembered) "Pas de réponse en ligne pour l'instant. D'après la dernière vérification, WuOS est à jour (build ${BuildConfig.BUILD_NUMBER})."
+                        else "WuOS est à jour (build ${BuildConfig.BUILD_NUMBER}).",
+                    )
                     if (c == Check.Failed) Note("Vérification impossible : vérifie la connexion et réessaie.")
                     Line("Vérifier les mises à jour") {
                         check = Check.Asking
                         scope.launch {
-                            val latest = UpdateCheck.latestBuild()
+                            val latest = UpdateCheck.latest(context)
                             check = when {
                                 latest == null -> Check.Failed
-                                latest > BuildConfig.BUILD_NUMBER -> Check.Newer(latest)
-                                else -> Check.UpToDate
+                                UpdateCheck.isNewer(latest) -> Check.Newer(UpdateCheck.buildOfTag(latest.tag) ?: 0, latest.apkUrl)
+                                else -> Check.UpToDate(latest.remembered)
                             }
                         }
                     }
