@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -135,7 +136,8 @@ fun HomeScreen(
                 })
             },
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
+        PanelHint(onPullDown)
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.Top) {
             Clock(model, Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
               Row(verticalAlignment = Alignment.CenterVertically) {
@@ -622,6 +624,34 @@ fun SearchResults(model: WuModel, query: String, onAppMenu: (String) -> Unit, mo
         }
         WuCard(Modifier.padding(top = 18.dp).fillMaxWidth(), onClick = { Web.search(context, query) }) {
             Text("Chercher « ${query.trim()} » sur le web", color = Wu.cyan, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
+    }
+}
+
+/**
+ * The tip of an arrow pointing down, at the top of the home, in the theme's
+ * colour and see-through: touched (or pulled down), the WuOS panel comes,
+ * not Android's (which a pull from the very top of the screen brings).
+ */
+@Composable
+private fun PanelHint(onOpen: () -> Unit) {
+    val tint = Wu.teal.copy(alpha = 0.55f)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(width = 72.dp, height = 24.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = "Ouvrir le panneau WuOS", role = Role.Button, onClick = onOpen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(width = 22.dp, height = 8.dp)) {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(size.width / 2, size.height)
+                    lineTo(size.width, 0f)
+                }
+                drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
         }
     }
 }
