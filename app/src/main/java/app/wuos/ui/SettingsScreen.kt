@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,8 @@ import app.wuos.home.forgetUses
 import app.wuos.home.resort
 import app.wuos.home.toggleHidden
 import app.wuos.system.Device
+import app.wuos.update.UpdateCheck
+import kotlinx.coroutines.launch
 
 /**
  * Settings, kept short: the way to Personnaliser (the looks), WuOS first
@@ -88,6 +91,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
 
             HiddenApps(model)
             Tidying(model)
+            Updates(model)
 
             Text(
                 "WuOS by CybWu · build ${BuildConfig.BUILD_NUMBER}",
@@ -98,6 +102,51 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
     }
 }
 
+
+/** What the « Mise à jour » line knows. */
+private sealed interface Check {
+    data object Idle : Check
+    data object Asking : Check
+    data object UpToDate : Check
+    data class Newer(val build: Int) : Check
+    data object Failed : Check
+}
+
+/** At the very bottom: ask GitHub now whether WuOS is up to date, and update it from here. */
+@Composable
+private fun Updates(model: WuModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var check by remember { mutableStateOf<Check>(Check.Idle) }
+    val progress = model.installing[context.packageName]
+    Section("Mise à jour") {
+        when {
+            !BuildConfig.FROM_CI -> Note("Build local : il ne cherche pas de mise à jour.")
+            progress != null -> Note(if (progress < 100) "Téléchargement… $progress %" else "Installation…")
+            else -> when (val c = check) {
+                Check.Asking -> Note("Vérification…")
+                is Check.Newer -> Line("Mettre à jour vers le build ${c.build}", color = Wu.teal) {
+                    model.install(context, context.packageName, UpdateCheck.APK_URL)
+                }
+                else -> {
+                    if (c == Check.UpToDate) Note("WuOS est à jour (build ${BuildConfig.BUILD_NUMBER}).")
+                    if (c == Check.Failed) Note("Vérification impossible : vérifie la connexion et réessaie.")
+                    Line("Vérifier les mises à jour") {
+                        check = Check.Asking
+                        scope.launch {
+                            val latest = UpdateCheck.latestBuild()
+                            check = when {
+                                latest == null -> Check.Failed
+                                latest > BuildConfig.BUILD_NUMBER -> Check.Newer(latest)
+                                else -> Check.UpToDate
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** The first line: the colours, fonts and bubbles have their own screen. */
 @Composable

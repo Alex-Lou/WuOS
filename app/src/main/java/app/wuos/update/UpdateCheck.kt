@@ -25,17 +25,31 @@ object UpdateCheck {
         val now = System.currentTimeMillis()
         if (lastAt != 0L && now - lastAt < PAUSE_MS) return@withContext last
         lastAt = now
-        last = runCatching {
+        last = (latestBuild() ?: 0) > BuildConfig.BUILD_NUMBER
+        last
+    }
+
+    /**
+     * The build number of the newest release, asked right now (the « Vérifier »
+     * of Réglages), or null if GitHub could not be reached. A real answer also
+     * refreshes what the home's pill shows.
+     */
+    suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
+        val build = runCatching {
             val c = URL(LATEST_API).openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
             c.setRequestProperty("Accept", "application/vnd.github+json")
             try {
-                if (c.responseCode != 200) return@runCatching false
-                (buildOfTag(JSONObject(c.inputStream.bufferedReader().readText()).optString("tag_name")) ?: 0) > BuildConfig.BUILD_NUMBER
+                if (c.responseCode != 200) null
+                else buildOfTag(JSONObject(c.inputStream.bufferedReader().readText()).optString("tag_name"))
             } finally {
                 c.disconnect()
             }
-        }.getOrDefault(false)
-        last
+        }.getOrNull()
+        if (build != null) {
+            last = build > BuildConfig.BUILD_NUMBER
+            lastAt = System.currentTimeMillis()
+        }
+        build
     }
 }
