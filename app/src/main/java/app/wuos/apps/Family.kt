@@ -50,6 +50,9 @@ object Family {
     /** Not an APK: WuOS's own Contacts app, opened inside WuOS (the phone's contacts). */
     const val CONTACTS = "wuos.contacts"
 
+    /** Not an APK: WuOS's own Agenda (the phone's calendars, and « WuOS », one on the phone only). */
+    const val AGENDA = "wuos.agenda"
+
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"
     const val NOTES = "app.kitnnote.notes"

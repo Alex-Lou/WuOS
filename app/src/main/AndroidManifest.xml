@@ -19,6 +19,8 @@
     <!-- The Agenda widget (off until switched on in Personnaliser): reads the phone's agenda
          to show the next events. Read only; nothing leaves the phone. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- WuOS's Agenda: adds events (by default to « WuOS », a calendar on the phone only). -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <!-- Téléphone and Messages in WuOS (asked the first time they open): read the contacts,
          the call log and the SMS/MMS, call (Android's own call screen) and send SMS, choose

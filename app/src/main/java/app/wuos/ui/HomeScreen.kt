@@ -342,11 +342,11 @@ fun carryFrom(from: Zone?): (pkg: String, label: String, at: Offset, grab: Offse
 
 /**
  * The next 3 events of the phone's agenda (read again each time the home
- * comes back). Touch one: it opens in the phone's agenda app. Permission
+ * comes back). Touch: WuOS's Agenda opens. Permission
  * taken back in Android: a line to give it again.
  */
 @Composable
-private fun AgendaCard(resumed: Int) {
+private fun AgendaCard(resumed: Int, onOpen: () -> Unit) {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(Agenda.allowed(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
@@ -358,7 +358,7 @@ private fun AgendaCard(resumed: Int) {
     val zone = remember { ZoneId.systemDefault() }
     val next = remember(events, now) { Upcoming.next(events, now, zone) }
 
-    WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp), onClick = { Installed.start(context, Agenda.openToday()) }) {
+    WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp), onClick = onOpen) {
         Column {
             MonoLabel("Agenda")
             when {
@@ -374,7 +374,7 @@ private fun AgendaCard(resumed: Int) {
                             .fillMaxWidth()
                             .padding(top = 6.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { Installed.start(context, Agenda.open(e)) },
+                            .clickable(onClick = onOpen),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The calendar's colour; a full dot for a whole day, a ring for an hour.
@@ -424,7 +424,7 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
         }
     }
 
-    if (prefs.showAgenda) AgendaCard(resumed)
+    if (prefs.showAgenda) AgendaCard(resumed) { model.open(context, Family.AGENDA) }
 
     if (prefs.showSecurity && model.security.admin) SecurityWidget(model.security, onSecurity)
 

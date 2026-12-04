@@ -1,0 +1,22 @@
+<!-- Agenda: a calendar page on a dark WuOS tile (WuOS's own Agenda, shown as an app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M30,32 L78,32 A6,6 0 0 1 84,38 L84,78 A6,6 0 0 1 78,84 L30,84 A6,6 0 0 1 24,78 L24,38 A6,6 0 0 1 30,32 Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M30,32 L78,32 A6,6 0 0 1 84,38 L84,46 L24,46 L24,38 A6,6 0 0 1 30,32 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M38,24 L42,24 L42,38 L38,38 Z M66,24 L70,24 L70,38 L66,38 Z" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M48,56 L60,56 L60,68 L48,68 Z" />
+</vector>
