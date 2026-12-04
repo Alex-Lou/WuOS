@@ -52,11 +52,17 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     private val typist = object : Typist {
         override fun type(text: String) {
+            val started = System.nanoTime()
+            try { typeNow(text) } finally { slow("Une touche", started, 40) }
+        }
+
+        private fun typeNow(text: String) {
             state.clip = null // typing: the 📋 bar goes
             forgetProposal() // the next letter: the proposal goes
             val ic = currentInputConnection ?: return
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
-            val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && ic.getSelectedText(0).isNullOrEmpty()
+            // Each question to the app waits for it (slow when it is busy): the selection is known from onUpdateSelection.
+            val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
             val before = if (french) ic.getTextBeforeCursor(40, 0) ?: "" else ""
             // At a space or a mark: the hand list first (ça, j'ai…), then the accents with only one way.
             val word = if (french) lastWord(if (ends) before else "$before$text") else null
@@ -72,6 +78,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 undo = null
                 if (ends && word != null) learn(word, prev)
                 ic.commitText(text, 1)
+                if (french) justBefore = "$before$text"
                 // Words joined by a full stop (the key beside the space bar): spaces proposed.
                 val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
@@ -84,6 +91,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             ic.deleteSurroundingText(done.word.length, 0)
             ic.commitText(done.replacement + text, 1)
             ic.endBatchEdit()
+            justBefore = before.dropLast(done.word.length).toString() + done.replacement + text
             undo = Undo(done.word, done.replacement + text, text)
         }
 
@@ -164,7 +172,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             repeat(Math.abs(steps)) { sendDownUpKeyEvents(key) }
         }
 
-        override fun before(): CharSequence = currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
+        // Just after typing, the text is already known (no question to the app); else asked.
+        override fun before(): CharSequence = justBefore?.also { justBefore = null }?.takeLast(4)
+            ?: currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
         override fun newLine() { undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
@@ -198,6 +208,33 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     @Volatile private var speller: Speller? = null
     private var reading = false
     private var proposing: kotlinx.coroutines.Job? = null
+
+    /** Text is selected in the field (told by onUpdateSelection: not asked at each letter). */
+    private var selecting = false
+    /** The text before the cursor just after our own typing, for the one before() that follows at once. */
+    private var justBefore: String? = null
+    /** The app being typed in (its package), for the journal. */
+    private var editor = ""
+    private var lastSlowAt = 0L
+
+    /** Too slow (more than [limitMs]): one line in Dash's journal (at most every 30 s; never what is typed). */
+    private fun slow(what: String, started: Long, limitMs: Long) {
+        val ms = (System.nanoTime() - started) / 1_000_000
+        if (ms <= limitMs) return
+        val now = System.currentTimeMillis()
+        if (now - lastSlowAt < 30_000) return
+        lastSlowAt = now
+        val text = "$what : $ms ms" + if (editor.isNotEmpty()) " (dans $editor)" else ""
+        // The keyboard runs in a process of its own: through WuOS's journal provider, off the main thread.
+        Thread {
+            runCatching {
+                contentResolver.call(
+                    android.net.Uri.parse("content://app.wuos.journal"), "log", null,
+                    android.os.Bundle().apply { putString("level", "WARN"); putString("text", "Clavier — $text") },
+                )
+            }
+        }.start()
+    }
 
     private fun readWords() {
         if (speller != null || reading) return
@@ -257,10 +294,13 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         proposing = scope.launch {
             // Typing fast inside a word: wait for a short pause (each letter would start it all again).
             if (end == null) delay(50)
+            val started = System.nanoTime()
             val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 // Stopped as soon as the next letter comes (it no longer runs for nothing behind).
                 s.propose(word, prev, learned) { isActive }
-            } ?: return@launch
+            }
+            slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
+            if (found == null) return@launch
             state.proposal = Proposal(word, found, end)
         }
     }
@@ -393,6 +433,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         correct = prefs.keyboardCorrect && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
         undo = null
         kept = null
+        justBefore = null
+        selecting = info.initialSelStart != info.initialSelEnd
+        editor = info.packageName.orEmpty()
         forgetProposal()
         state.suggesting = correct
         if (correct) { readWords(); readLearned() }
@@ -420,6 +463,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     // The cursor moved (a tap in the text, or our own typing): a capital if a sentence starts there.
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selecting = newSelStart != newSelEnd
+        justBefore = null // the cursor may have moved since: ask
         state.refreshCaps(typist)
         // The cursor went elsewhere (a tap in the text): the proposal goes.
         state.proposal?.let { p ->
