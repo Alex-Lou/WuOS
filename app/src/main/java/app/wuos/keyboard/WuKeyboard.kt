@@ -102,6 +102,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     private fun clipboard() = getSystemService(android.content.ClipboardManager::class.java)
 
+    /** A copy while the keyboard is open: the 📋 bar shows at once. */
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { state.clip = freshClip() }
+
     /** The copy already pasted or hidden (its time): not offered again. */
     private var pastedAt = 0L
 
@@ -163,10 +166,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
         super.onCreate()
         savedState.performRestore(null)
+        clipboard()?.addPrimaryClipChangedListener(clipListener)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
     override fun onDestroy() {
+        clipboard()?.removePrimaryClipChangedListener(clipListener)
         scope.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
