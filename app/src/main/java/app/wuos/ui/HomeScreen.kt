@@ -245,7 +245,7 @@ private fun FreshApp(model: WuModel, onAppMenu: (String) -> Unit) {
     val pkg = app.pkg
     val done = { model.update(dismissFresh(model.layout, pkg)) }
     val where = when {
-        pkg in model.ourPackages -> "rangée dans Nos apps"
+        pkg in model.ourPackages -> "rangée dans Applications"
         else -> drawerOf(layout, pkg)?.let { "rangée dans ${it.name}" } ?: "rangée dans Tout le reste"
     }
     val more = layout.fresh.count { p -> p != pkg && model.isInstalled(p) }

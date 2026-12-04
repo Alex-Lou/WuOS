@@ -50,7 +50,7 @@ data class Release(
 )
 
 /**
- * "Nos apps", kept up to date from GitHub: the list itself (so a new app
+ * "Applications", kept up to date from GitHub: the list itself (so a new app
  * shows up without a new WuOS) and each app's newest APK (to install it
  * or update it from WuOS). The parsing and comparing are plain Kotlin
  * (tested); the fetching is at the bottom.

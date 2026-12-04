@@ -4,7 +4,7 @@ import androidx.annotation.DrawableRes
 import app.wuos.R
 
 /**
- * One of our apps, in the "Nos apps" drawer. [pkg] is the Android
+ * One of our apps, in the "Applications" drawer. [pkg] is the Android
  * identifier; [icon] a copy of its icon, shown while it is not installed.
  * Its APKs are published on GitHub in [repo]: the newest release whose tag
  * starts with [tag] and that holds an asset matching [asset]. [tag] null:

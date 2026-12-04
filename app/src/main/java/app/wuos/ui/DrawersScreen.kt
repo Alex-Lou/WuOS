@@ -74,7 +74,7 @@ private const val REST = "rest"
 private data class Front(val id: String, val name: String, val color: Color, val count: Int, val editable: Boolean)
 
 /**
- * All the apps, in the commode: "Nos apps", the drawers, then "Tout le
+ * All the apps, in the commode: "Applications", the drawers, then "Tout le
  * reste". Tap a drawer to pull it open (one at a time); long-press a
  * drawer to rename, recolour, move or remove it; long-press an app for its
  * menu, or long-press and slide it out to carry it to the home (favourites
@@ -94,7 +94,7 @@ fun DrawersScreen(
     val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
 
     val rows = buildList {
-        add(Front(OURS, "Nos apps", Wu.teal, model.ours.count { model.isInstalled(it.pkg) }, editable = false))
+        add(Front(OURS, "Applications", Wu.teal, model.ours.count { model.isInstalled(it.pkg) }, editable = false))
         shelves.forEach { add(Front(it.drawer.id, it.drawer.name, Wu.drawerColor(it.drawer.color), it.apps.size, editable = true)) }
         add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
     }
@@ -243,7 +243,7 @@ private fun AppsGrid(
     ) { app -> TileFace(app.label) { AppIcon(app.pkg) } }
 }
 
-/** A tile of "Nos apps": one of our apps, or one still to build. */
+/** A tile of "Applications": one of our apps, or one still to build. */
 private sealed interface Ours {
     data class App(val app: FamilyApp) : Ours
     data class Soon(val name: String) : Ours
