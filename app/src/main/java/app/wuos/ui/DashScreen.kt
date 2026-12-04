@@ -109,6 +109,7 @@ private fun Overview(store: SecurityStore, onTab: (DashTab) -> Unit) {
     val live = rememberDevice()
     val entries by Journal.entries.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(store.waiting, key = { "entry-" + it.id }) { EntryRequestCard(store, it, now) }
         item { MonoLabel("MemoCat") }
         item { SecurityWidget(store) { onTab(DashTab.MEMOCAT) } }
         store.overview?.let { o -> item { SecurityMaze(o, store, now) } }

@@ -149,3 +149,24 @@ data class Count(val label: String = "", val value: Int = 0, val tone: String? =
 /** One titled block of the report; its [lines] are plain text, shown as text. */
 @Serializable
 data class ReportSection(val title: String = "", val lines: List<String> = emptyList())
+
+/** Someone waits to come in (an unknown device, or stopped at the door): yes or no, from the console. */
+@Serializable
+data class EntryRequest(
+    val id: Long,
+    val account: String = "",
+    val label: String = "",
+    val ip: String? = null,
+    val createdAt: String = "",
+    val expiresAt: String = "",
+    /** null: a new device; else why she is stopped (« adresse bannie »…). */
+    val reason: String? = null,
+    val passwordOk: Boolean = false,
+    val location: String? = null,
+    val newDevice: Boolean = false,
+    /** The number her screen shows (only after many wrong tries), to check it is her. */
+    val check: Int? = null,
+)
+
+@Serializable
+data class DevicesView(val manager: Boolean = false, val requests: List<EntryRequest> = emptyList())

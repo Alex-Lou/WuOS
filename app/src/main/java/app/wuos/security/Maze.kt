@@ -99,7 +99,7 @@ object Maze {
             "LOGOUT_ALL" -> listOf(p("🔁 $account a déconnecté tous ses appareils → "), b("c'était vous ?"))
             "DEVICE_PENDING" -> listOf(p("📱 Un appareil inconnu ($detail) a donné le "), b("bon mot de passe"), p(" de $account → il attend un oui"))
             "DEVICE_APPROVED" -> listOf(p("✅ Nouvel appareil de confiance pour $account : $detail"))
-            "DEVICE_REFUSED" -> listOf(p("⛔ Appareil "), b("refusé"), p(" pour $account ($detail) → changez le mot de passe"))
+            "DEVICE_REFUSED" -> listOf(p("⛔ Appareil "), b("refusé"), p(" pour $account ($detail) : si ce n'était pas elle, changez le mot de passe"))
             "DEVICE_REMOVED" -> listOf(p("🗑️ $account a retiré « $detail »"))
             "DEVICE_ADOPTED" -> listOf(p("📱 $detail de $account devient de confiance"))
             else -> listOf(p(Feed.kindName(e) + (Feed.doorName(e.door)?.let { " · porte : $it" } ?: "")))

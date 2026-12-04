@@ -60,6 +60,14 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     var stuck by mutableStateOf<List<Stuck>>(emptyList()); private set
     var freshStuck by mutableStateOf<Stuck?>(null); private set
 
+    /** The entry requests waiting (newest first), and those « Ignorer » hid on this phone. */
+    var requests by mutableStateOf<List<EntryRequest>>(emptyList()); private set
+    private var ignored by mutableStateOf<Set<Long>>(emptySet())
+    /** The requests to show: waiting, not ignored. */
+    val waiting: List<EntryRequest> get() = requests.filter { it.id !in ignored }
+    /** A yes or no being sent (its buttons wait). */
+    var deciding by mutableStateOf<Long?>(null); private set
+
     private var watchers = 0
     private var socket: WebSocket? = null
     private var poller: Job? = null
@@ -127,6 +135,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         bans = emptyList()
         nextBefore = null
         report = null
+        requests = emptyList()
     }
 
     fun filter(level: String?) {
@@ -163,6 +172,29 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         return ok
     }
 
+    /** Oui (true) or Non (false) to the request [id]; then read again. False if the server refused. */
+    suspend fun decide(id: Long, yes: Boolean): Boolean {
+        val token = vault.token ?: run { signedOutNow(); return false }
+        deciding = id
+        var ok = false
+        handle(if (yes) api.approve(token, id) else api.refuse(token, id)) { ok = true }
+        deciding = null
+        if (ok) app.wuos.dash.Journal.info(appContext, "Console", if (yes) "Entrée accordée (demande $id)" else "Entrée refusée (demande $id), adresse bannie 7 jours")
+        loadRequests()
+        refreshOverview()
+        return ok
+    }
+
+    /** « Ignorer »: hidden here, nothing decided (it expires by itself). */
+    fun ignore(id: Long) { ignored = ignored + id }
+
+    private suspend fun loadRequests() {
+        val token = vault.token ?: return
+        // An older server, or not the guardian: nothing to show.
+        val r = api.devices(token)
+        if (r is Reply.Ok) requests = r.value.requests.sortedByDescending { it.createdAt }
+    }
+
     // ------------------------------------------------------------------ the link
 
     private fun start() {
@@ -187,6 +219,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     private suspend fun refreshAll() {
         refreshOverview()
         loadEvents(fresh = true)
+        loadRequests()
         val token = vault.token ?: return
         handle(api.bans(token)) { bans = it }
     }
@@ -261,6 +294,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         when (frame.command) {
             "CONNECTED" -> {
                 ws.send(Stomp.subscribe("security", SecurityApi.QUEUE))
+                ws.send(Stomp.subscribe("devices", SecurityApi.DEVICES_QUEUE))
                 if (link != Link.LIVE) app.wuos.dash.Journal.info(appContext, "Console", "MemoCat en direct")
                 link = Link.LIVE
                 poller?.cancel()
@@ -268,7 +302,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
                 beat?.cancel()
                 beat = scope.launch { while (isActive) { delay(10_000); socket?.send("\n") } }
             }
-            "MESSAGE" -> runCatching { SecurityJson.decodeFromString(Push.serializer(), frame.body) }.getOrNull()?.let { push ->
+            "MESSAGE" -> if (frame.headers["subscription"] == "devices") scope.launch { loadRequests() } else runCatching { SecurityJson.decodeFromString(Push.serializer(), frame.body) }.getOrNull()?.let { push ->
                 when (push.type) {
                     "event" -> runCatching { SecurityJson.decodeFromJsonElement(Event.serializer(), push.data) }.getOrNull()?.let { e ->
                         if (severity == null || e.severity == severity) events = Feed.merge(events, listOf(e))
@@ -310,6 +344,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
                 delay(10_000)
                 refreshOverview()
                 loadEvents(fresh = false)
+                loadRequests()
                 vault.token?.let { t -> handle(api.bans(t)) { bans = it } }
             }
         }

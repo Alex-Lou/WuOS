@@ -232,6 +232,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}, onOp
         store.problem?.let { p ->
             item { Banner(p) }
         }
+        items(store.waiting, key = { "entry-" + it.id }) { EntryRequestCard(store, it, now) }
         item { Hero(store, now, zone) }
         if (overview != null) {
             item { Counts(overview) { showSuccesses = true } }
@@ -618,5 +619,66 @@ private fun OpenReport(onOpen: () -> Unit) {
             modifier = Modifier.weight(1f).padding(start = 10.dp),
         )
         Text("→", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
+}
+
+/**
+ * Someone waits to come in, shown big: who, from which device and where,
+ * and three buttons: Oui (lets in), Non (refuses, the address banned 7 days),
+ * Ignorer (hides it here, nothing decided; it expires by itself).
+ */
+@Composable
+fun EntryRequestCard(store: SecurityStore, r: app.wuos.security.EntryRequest, now: Instant) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val busy = store.deciding == r.id
+    val left = runCatching { java.time.Duration.between(now, Instant.parse(r.expiresAt)).toMinutes() }.getOrNull()
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(Amber.copy(alpha = 0.22f), Wu.surface)))
+            .border(2.dp, Amber.copy(alpha = 0.7f), RoundedCornerShape(22.dp)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            (r.account.ifBlank { "Quelqu'un" }) + " veut entrer", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Black, fontSize = 24.sp,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (r.label.isNotBlank()) Text(r.label, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp)
+        Text(
+            listOfNotNull(
+                if (r.newDevice) "Appareil inconnu" else null,
+                r.reason,
+                if (r.passwordOk) "bon mot de passe" else null,
+            ).joinToString(" · ").ifBlank { "Demande d'entrée" },
+            color = Amber, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+        )
+        Text(
+            listOfNotNull(r.location, r.ip).joinToString(" · ") + (left?.let { if (it > 0) " · encore $it min" else " · expire" } ?: ""),
+            color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
+        )
+        r.check?.let { Text("Son écran montre le nombre $it : vérifie avec elle si tu veux.", color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp) }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            fun send(yes: Boolean) = scope.launch {
+                if (!store.decide(r.id, yes)) android.widget.Toast.makeText(context, store.problem ?: "Le serveur n'a pas pris la réponse", android.widget.Toast.LENGTH_LONG).show()
+            }
+            DecideButton("Oui", SuccessGreen, Modifier.weight(1f), enabled = !busy) { send(true) }
+            DecideButton("Non", Wu.danger, Modifier.weight(1f), enabled = !busy) { send(false) }
+        }
+        Text(
+            "Ignorer", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, enabled = !busy) { store.ignore(r.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun DecideButton(text: String, color: Color, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier.height(56.dp).clip(RoundedCornerShape(16.dp)).background(if (enabled) color else color.copy(alpha = 0.4f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (enabled) text else "…", color = Color.Black, fontFamily = Fonts.body, fontWeight = FontWeight.Black, fontSize = 20.sp)
     }
 }

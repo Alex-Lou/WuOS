@@ -62,6 +62,22 @@ class SecurityApi(val client: OkHttpClient = OkHttpClient.Builder().connectTimeo
         }.getOrElse { Reply.Failed(OFFLINE) }
     }
 
+    /** The devices and the entry requests waiting (the guardian only). */
+    suspend fun devices(token: String) = call(get("/api/devices", token), DevicesView.serializer())
+
+    /** Lets the request [id] in (any time, no number). */
+    suspend fun approve(token: String, id: Long) = post("/api/devices/requests/$id/approve", token, "{}")
+
+    /** Refuses the request [id]: its address is banned 7 days. */
+    suspend fun refuse(token: String, id: Long) = post("/api/devices/requests/$id/refuse", token, "")
+
+    private suspend fun post(path: String, token: String, body: String): Reply<Unit> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(BASE + path).post(body.toRequestBody(JSON)).header("Authorization", "Bearer $token").build()
+        runCatching {
+            client.newCall(request).execute().use { r -> if (r.isSuccessful) Reply.Ok(Unit) else failure(r.code, r.body?.string()) }
+        }.getOrElse { Reply.Failed(OFFLINE) }
+    }
+
     private fun get(path: String, token: String) = Request.Builder().url(BASE + path).header("Authorization", "Bearer $token").build()
 
     private suspend fun <T> call(request: Request, serializer: KSerializer<T>): Reply<T> = withContext(Dispatchers.IO) {
@@ -86,6 +102,8 @@ class SecurityApi(val client: OkHttpClient = OkHttpClient.Builder().connectTimeo
         const val BASE = "https://$HOST"
         const val SOCKET = "wss://$HOST/ws"
         const val QUEUE = "/user/queue/security"
+        /** `{ "type": "changed" }` when an entry request comes or is decided: read /api/devices again. */
+        const val DEVICES_QUEUE = "/user/queue/devices"
         const val OFFLINE = "Pas de réseau, ou MemoCat ne répond pas"
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
