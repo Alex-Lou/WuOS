@@ -209,6 +209,19 @@ fun SecurityMaze(overview: Overview, store: SecurityStore, now: Instant) {
             Text("${Maze.CROSS} arrêté ici", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
         }
         shown?.let { Text(words(it.words), color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, start = 2.dp)) }
+        // A device waiting for a yes: its Oui / Non right here, or why there is nothing to answer.
+        val pending = shown?.key?.removePrefix("e")?.toLongOrNull()?.let { id -> events.firstOrNull { it.id == id && it.kind == "DEVICE_PENDING" } }
+        if (pending != null) {
+            val request = store.waiting.firstOrNull { it.account.equals(pending.account ?: "", ignoreCase = true) } ?: store.waiting.firstOrNull()
+            if (request != null) {
+                Box(Modifier.padding(top = 10.dp)) { EntryRequestCard(store, request, now) }
+            } else {
+                Text(
+                    "Plus rien à répondre : la demande a expiré ou a déjà eu sa réponse.",
+                    color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                )
+            }
+        }
     }
 }
 
