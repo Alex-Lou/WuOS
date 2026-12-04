@@ -116,7 +116,6 @@ private fun FullScreen(onExit: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onExit)
     DisposableEffect(Unit) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
-        val before = activity?.requestedOrientation
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val bars = activity?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -125,7 +124,8 @@ private fun FullScreen(onExit: () -> Unit) {
             // Turning the phone rebuilds the screen: stay as we are then.
             if (activity?.isChangingConfigurations != true) {
                 bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                activity?.requestedOrientation = before ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                // Not « as it was before »: after the turn, that would be the landscape itself.
+                activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
