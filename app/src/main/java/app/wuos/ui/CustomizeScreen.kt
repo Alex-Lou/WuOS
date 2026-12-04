@@ -310,7 +310,7 @@ private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
         Text("Mercredi 3 décembre", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 14.sp)
         Text("Un petit mot doux pour toi.", color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            apps.forEach { AppIcon(it, 48.dp) }
+            apps.forEach { AppIcon(it, 48.dp, badge = false) }
         }
     }
 }
@@ -712,7 +712,7 @@ internal fun ShapePicker(sample: String?, selected: Prefs.Shape, color: Long?, o
             Choice(shape == selected, Modifier.width(84.dp), onClick = { onSelect(shape) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (sample != null) {
-                        AppIcon(sample, 46.dp, Prefs.Bubble(shape, color))
+                        AppIcon(sample, 46.dp, Prefs.Bubble(shape, color), badge = false)
                     } else {
                         ShapeGlyph(shape, color, Modifier.size(46.dp))
                     }
@@ -748,7 +748,7 @@ fun AppBubbleEditor(model: WuModel, pkg: String) {
     val bubble = own ?: prefs.bubble
     fun set(b: Prefs.Bubble?) = model.updatePrefs(prefs.copy(bubbles = if (b == null) prefs.bubbles - pkg else prefs.bubbles + (pkg to b)))
 
-    Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) { AppIcon(pkg, 72.dp) }
+    Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) { AppIcon(pkg, 72.dp, badge = false) }
     MonoLabel("Forme", Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp))
     ShapePicker(pkg, bubble.shape, bubble.color) { set(bubble.copy(shape = it)) }
     if (bubble.shape != Prefs.Shape.NATURAL) {

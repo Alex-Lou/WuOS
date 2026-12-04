@@ -328,7 +328,7 @@ private fun HiddenApps(model: WuModel, fold: Fold) {
         }
         hidden.forEach { app ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(app.pkg, 36.dp)
+                AppIcon(app.pkg, 36.dp, badge = false)
                 Text(app.label, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
                 Text(
                     "Afficher",

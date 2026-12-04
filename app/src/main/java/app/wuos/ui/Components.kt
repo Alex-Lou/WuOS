@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
+import app.wuos.panel.NotificationStore
 import app.wuos.R
 import app.wuos.apps.Catalog
 import app.wuos.apps.Family
@@ -116,7 +117,23 @@ private val iconShape = RoundedCornerShape(14.dp)
  * even for an instant, the icon of the app that was in its place.
  */
 @Composable
-fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon, bubble: Prefs.Bubble? = null) {
+fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon, bubble: Prefs.Bubble? = null, badge: Boolean = true) {
+    Box(Modifier.size(size)) {
+        AppIconImage(pkg, size, bubble)
+        // A notification waiting (MemoChat, MemoCat, any app): a dot in the theme's colour.
+        if (badge && NotificationStore.items.any { it.pkg == pkg && it.clearable }) NotificationDot(size, Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** The dot of an app with a notification waiting: the theme's main colour, ringed with the background. */
+@Composable
+private fun NotificationDot(icon: Dp, modifier: Modifier) {
+    val d = icon * 0.26f
+    Box(modifier.size(d).clip(CircleShape).background(Wu.bg).padding(d * 0.14f).clip(CircleShape).background(Wu.teal))
+}
+
+@Composable
+private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
     // Memo Dash is WuOS's own security console shown as an app: its bundled icon, not a package's.
     if (pkg == Family.DASH) {
         Box(Modifier.size(size).clip(iconShape)) {
