@@ -158,6 +158,9 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
             model.update(toggleHidden(layout, pkg)); onDismiss()
         }
         Action("Infos de l'app (Android)") { Installed.details(context, pkg); onDismiss() }
+        if (pkg != Family.DASH && pkg != context.packageName) {
+            Action("Désinstaller", color = Wu.danger) { Installed.uninstall(context, pkg); onDismiss() }
+        }
         }
     }
 }

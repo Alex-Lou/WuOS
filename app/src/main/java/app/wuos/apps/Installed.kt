@@ -204,6 +204,10 @@ object Installed {
     fun details(context: Context, pkg: String) =
         start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
 
+    /** Asks Android to uninstall the app (Android shows its own confirmation). */
+    fun uninstall(context: Context, pkg: String) =
+        start(context, Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+
     fun openUrl(context: Context, url: String) = start(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     fun start(context: Context, intent: Intent): Boolean = try {
