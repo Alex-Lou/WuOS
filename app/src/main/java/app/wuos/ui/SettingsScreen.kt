@@ -94,7 +94,8 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                         Note(if (prefs.wuPhone) "Les icônes Téléphone et Messages ouvrent ceux de WuOS. Les appels et les SMS arrivent comme d'habitude." else "Les icônes Téléphone et Messages ouvrent les apps habituelles du téléphone.")
                     }
                 }
-                at("memocat").let { f ->
+                // Only on the admin's phone (see SecurityStore.admin).
+                if (model.security.admin) at("memocat").let { f ->
                     Category("🐱", "MemoCat", "Sécurité", f.open, f.toggle) { Line("Sécurité MemoCat", onClick = onSecurity) }
                 }
                 HiddenApps(model, at("hidden"))
@@ -102,10 +103,13 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                 Updates(model, at("update"))
             }
 
+            // The admin's secret way in: 5 taps here open MemoCat's sign-in.
+            var taps by remember { mutableStateOf(0) }
             Text(
                 "WuOS by CybWu · build ${BuildConfig.BUILD_NUMBER}",
                 color = Wu.muted, fontFamily = Fonts.mono, fontSize = 11.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
+                    .clickable(interactionSource = null, indication = null) { if (++taps >= 5) { taps = 0; onSecurity() } },
             )
         }
     }

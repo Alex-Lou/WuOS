@@ -102,7 +102,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             prefs.analogClock -> "Aiguilles · " + dialStyleNames.first { it.first == prefs.dialStyle }.second
             else -> clockStyleNames.first { it.first == prefs.clockStyle }.second
         }
-        val widgets = listOf(prefs.showClock, prefs.showWord, prefs.showAgenda, prefs.showAlarm, prefs.showFrequent, prefs.showStorage, prefs.showSecurity).count { it }
+        val widgets = listOf(prefs.showClock, prefs.showWord, prefs.showAgenda, prefs.showAlarm, prefs.showFrequent, prefs.showStorage, prefs.showSecurity && model.security.admin).count { it }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Category("🎨", "Thème et couleurs", themeNames.first { it.first == prefs.theme }.second + (if (prefs.liveScene != Prefs.LiveScene.NONE) " · " + liveSceneNames.first { it.first == prefs.liveScene }.second else ""), open == "theme", { toggle("theme") }) {
@@ -190,7 +190,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
                 Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
                 Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
-                Widget("🛡️", "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
+                if (model.security.admin) Widget("🛡️", "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
                 Hint("Bientôt : la météo.")
             }
         }

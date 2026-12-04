@@ -29,6 +29,11 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
 
     var signedIn by mutableStateOf(vault.token != null); private set
     var username by mutableStateOf(vault.username); private set
+    /**
+     * The admin's phone: the console account already signed in here once
+     * (the server lets no other account in). Elsewhere, the security stays hidden.
+     */
+    val admin: Boolean get() = username != null
     var overview by mutableStateOf<Overview?>(null); private set
     var events by mutableStateOf<List<Event>>(emptyList()); private set
     var nextBefore by mutableStateOf<Long?>(null); private set

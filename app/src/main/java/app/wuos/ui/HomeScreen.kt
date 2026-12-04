@@ -425,7 +425,7 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
 
     if (prefs.showAgenda) AgendaCard(resumed)
 
-    if (prefs.showSecurity) SecurityWidget(model.security, onSecurity)
+    if (prefs.showSecurity && model.security.admin) SecurityWidget(model.security, onSecurity)
 
     // No alarm set: no alarm card (nothing to show).
     val showAlarm = prefs.showAlarm && (alarm != null || snoozing != null)
