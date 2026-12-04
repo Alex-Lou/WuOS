@@ -1,5 +1,9 @@
 package app.wuos.keyboard
 
+import app.wuos.ui.WuIconImage
+import app.wuos.ui.WuIcons
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -137,9 +141,12 @@ private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
     var job: Job? = null
 }
 
-/** The accents held up above a key, and the one under the finger. */
-private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float) {
-    var selected by mutableStateOf(0)
+/**
+ * The accents held up above a key, and the one chosen: the first accent at
+ * once (held then lifted, E gives é), the others by sliding from [origin].
+ */
+private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float, val origin: Float) {
+    var selected by mutableStateOf(1)
 }
 
 /** A drop where a finger touched: it spreads and fades (the "wet bubble"). */
@@ -315,9 +322,10 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                                 tap()
                                                 val cell = maxOf(k.width, 38.dp.toPx())
                                                 val width = cell * choices.size
-                                                val left = (k.centerX - cell / 2).coerceIn(0f, maxOf(0f, size.width - width))
+                                                // The first accent right above the key, the key's own just left of it.
+                                                val left = (k.centerX - cell * 1.5f).coerceIn(0f, maxOf(0f, size.width - width))
                                                 val h = k.height * 0.95f
-                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h)
+                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h, t.x)
                                             }
                                         }
                                         else -> {}
@@ -328,7 +336,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                     val kind = t.placed?.key?.kind
                                     val p = popup
                                     when {
-                                        t.long && p != null -> p.selected = ((pos.x - p.left) / p.cell).toInt().coerceIn(0, p.choices.lastIndex)
+                                        t.long && p != null -> p.selected = (1 + Math.round((pos.x - p.origin) / p.cell)).coerceIn(0, p.choices.lastIndex)
                                         kind == Kind.SPACE -> {
                                             val dx = pos.x - t.x
                                             if (!t.cursor && Math.abs(dx) > slide) t.cursor = true
@@ -556,19 +564,50 @@ private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Colo
     if (pressed) drawRoundRect(Color.White.copy(alpha = if (light) 0.18f else 0.08f), tl, sz, r)
 }
 
-/** The emojis: the recent ones first, then by family; ABC and delete below. */
+/** Each family's tab icon. */
+private val familyIcons = mapOf(
+    Emojis.RECENT to WuIcons.clock, Emojis.SMILEYS to WuIcons.smile, Emojis.PEOPLE to WuIcons.hand,
+    Emojis.NATURE to WuIcons.paw, Emojis.FOOD to WuIcons.apple, Emojis.TRAVEL to WuIcons.car,
+    Emojis.ACTIVITIES to WuIcons.ball, Emojis.OBJECTS to WuIcons.bulb, Emojis.SYMBOLS to WuIcons.hash, Emojis.FLAGS to WuIcons.flag,
+)
+
+/**
+ * The emojis, as on Android: a tab per family on top (touched, it jumps
+ * there; the family in view is lit), the recent ones first; ABC and delete below.
+ */
 @Composable
 private fun EmojiPanel(typist: Typist, state: KeyboardState) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     var recent by remember { mutableStateOf(Emojis.recent(context)) }
+    val families = (if (recent.isNotEmpty()) listOf(Emojis.RECENT to recent) else emptyList()) + Emojis.families
+    // Where each family's title is in the grid (the title, then its emojis).
+    val starts = families.runningFold(0) { at, (_, list) -> at + 1 + list.size }.dropLast(1)
+    val grid = rememberLazyGridState()
+    val inView by remember(starts) { derivedStateOf { starts.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceAtLeast(0) } }
     Column {
+        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            families.forEachIndexed { i, (name, _) ->
+                val on = i == inView
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (on) Wu.teal.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable(onClickLabel = name) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            scope.launch { grid.scrollToItem(starts[i]) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    familyIcons[name]?.let { WuIconImage(it, 21.dp, if (on) Wu.teal else Wu.text2, if (on) Wu.cyan.copy(alpha = 0.22f) else Color.Transparent) }
+                }
+            }
+        }
         // Bigger than the letters' rows: 7 by line, large, and a taller panel to look through.
-        LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(ROW * 4.2f)) {
+        LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(ROW * 4.2f - 40.dp), state = grid) {
             fun header(name: String) = item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
             }
-            val families = (if (recent.isNotEmpty()) listOf("Récents" to recent) else emptyList()) + Emojis.families
             families.forEach { (name, list) ->
                 header(name)
                 items(list) { e ->
