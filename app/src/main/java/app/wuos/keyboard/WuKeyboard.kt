@@ -53,7 +53,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun newLine() { currentInputConnection?.commitText("\n", 1) }
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
+        override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
+
         override fun nextLanguage() {
+            // One language only: 🌐 offers the other keyboards instead.
+            if (!bothLanguages()) return chooseKeyboard()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 switchToNextInputMethod(true)
             } else {
@@ -139,7 +143,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
         applyLook(prefs)
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
-        state.globe = bothLanguages()
+        state.globe = true // always there: another language, or (held) another keyboard
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME

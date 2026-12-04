@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -75,6 +78,8 @@ interface Typist {
     fun before(): CharSequence
     /** The keyboard's other language (🌐). */
     fun nextLanguage()
+    /** Android's window to choose another keyboard (🌐 held down). */
+    fun chooseKeyboard()
     /** A new line, even where the enter key sends (held down). */
     fun newLine()
 }
@@ -268,6 +273,14 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             typist.newLine()
                                             state.refreshCaps(typist)
                                         }
+                                        // 🌐 held down: Android's window to choose another keyboard (Gboard…).
+                                        Kind.GLOBE -> t.job = scope.launch {
+                                            delay(420)
+                                            t.long = true
+                                            t.done = true
+                                            tap()
+                                            typist.chooseKeyboard()
+                                        }
                                         Kind.CHAR -> {
                                             val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
                                             if (choices.size > 1) t.job = scope.launch {
@@ -370,11 +383,16 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             if (text.size.width > room) {
                 text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize * (room / text.size.width)))
             }
-            drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2))
+            // The ↵ is drawn, not written: the font's own arrow is tiny.
+            if (label == "↵") {
+                enterArrow(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 22.dp.toPx(), color, 2.4.dp.toPx())
+            } else {
+                drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2))
+            }
             // A small ↵ in the corner: held down, it goes to the line.
             if (action) {
-                val hint = measurer.measure("↵", TextStyle(color = color.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 10.sp))
-                drawText(hint, topLeft = Offset(tl.x + sz.width - hint.size.width - 4.dp.toPx(), tl.y + 1.dp.toPx()))
+                val w = 11.dp.toPx()
+                enterArrow(Offset(tl.x + sz.width - w / 2 - 5.dp.toPx(), tl.y + w / 2 + 4.dp.toPx()), w, color.copy(alpha = 0.85f), 1.6.dp.toPx())
             }
         }
 
@@ -542,4 +560,23 @@ private fun SmallKey(label: String, modifier: Modifier, onClick: () -> Unit) {
             .clickable { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() },
         contentAlignment = Alignment.Center,
     ) { Text(label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 16.sp) }
+}
+
+/** The ↵ arrow, [w] wide around [center]: down from the top right, then left to the arrowhead. */
+private fun DrawScope.enterArrow(center: Offset, w: Float, color: Color, stroke: Float) {
+    val h = w * 0.7f
+    val right = center.x + w / 2
+    val left = center.x - w / 2
+    val top = center.y - h / 2
+    val bottom = center.y + h / 2
+    val head = h * 0.45f
+    val path = Path().apply {
+        moveTo(right, top)
+        lineTo(right, bottom)
+        lineTo(left, bottom)
+        moveTo(left + head, bottom - head)
+        lineTo(left, bottom)
+        lineTo(left + head, bottom + head)
+    }
+    drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
