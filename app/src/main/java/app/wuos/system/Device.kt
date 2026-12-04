@@ -84,6 +84,17 @@ object Device {
     fun defaultDialer(context: Context): String? =
         runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
 
+    /** Android's question « WuOS as the phone app? » (null if WuOS already is, or it cannot be asked). */
+    fun becomeDialerIntent(context: Context): Intent? {
+        if (defaultDialer(context) == context.packageName) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = context.getSystemService(RoleManager::class.java) ?: return null
+            return if (roles.isRoleAvailable(RoleManager.ROLE_DIALER)) roles.createRequestRoleIntent(RoleManager.ROLE_DIALER) else null
+        }
+        @Suppress("DEPRECATION")
+        return Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
+    }
+
     fun defaultSms(context: Context): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
 
     /** The phone's camera app (whatever the brand), or null if there is none. */

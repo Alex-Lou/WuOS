@@ -29,6 +29,8 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
     var people by mutableStateOf<List<Person>>(emptyList()); private set
     var directory by mutableStateOf<Map<String, Person>>(emptyMap()); private set
     var calls by mutableStateOf<List<CallGroup>>(emptyList()); private set
+    /** A number another app asked to compose (DialActivity): the keypad opens with it. */
+    var dialing by mutableStateOf<String?>(null)
     var sims by mutableStateOf<List<Sim>>(emptyList()); private set
     var conversations by mutableStateOf<List<Conversation>>(emptyList()); private set
     /** Read once at least (to tell « loading » from « nothing »). */

@@ -101,6 +101,7 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
     var tab by rememberSaveable { mutableStateOf(Tab.RECENT) }
     var shown by remember { mutableStateOf<Who?>(null) }
     val ask = remember { SimAsk() }
+    LaunchedEffect(store.dialing) { if (store.dialing != null) tab = Tab.PAD }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Header("Téléphone", onBack)
@@ -332,6 +333,7 @@ private val keys = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "
 @Composable
 private fun Pad(store: PhoneStore, onCall: (String) -> Unit) {
     var number by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(store.dialing) { store.dialing?.let { number = it; store.dialing = null } }
     val matches = remember(store.people, number) {
         if (number.length < 3) emptyList() else store.people.filter { p -> p.numbers.any { it.number.filter(Char::isDigit).contains(number.filter(Char::isDigit)) } }.take(3)
     }
@@ -502,7 +504,7 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
     }
 
     fun block() {
-        if (ContactWrite.block(context, number)) say("Numéro copié : collez-le dans « Numéros bloqués »")
+        if (ContactWrite.block(context, number)) say(if (ContactWrite.blockedHere) "Numéro bloqué" else "Numéro copié : collez-le dans « Numéros bloqués »")
         else say("Ce téléphone n'a pas de liste de numéros bloqués")
     }
 

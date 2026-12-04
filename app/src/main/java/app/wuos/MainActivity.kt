@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
+        app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
         // the Home button then only brings this app back, and Android doesn't treat it as
         // going home (videos can't shrink into their little floating window). Start again as

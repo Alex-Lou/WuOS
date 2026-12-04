@@ -118,10 +118,16 @@ object ContactWrite {
      * opened (only the phone's default call app may block). False if there is none.
      */
     fun block(context: Context, number: String): Boolean {
+        // WuOS is the phone app: blocked here, at once.
+        if (Blocked.allowed(context)) return Blocked.block(context, number).also { if (it) blockedHere = true }
+        blockedHere = false
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Numéro", number))
         val intent = context.getSystemService(TelecomManager::class.java)?.createManageBlockedNumbersIntent() ?: return false
         return app.wuos.apps.Installed.start(context, intent)
     }
+
+    /** The last [block] was done in WuOS itself (not Android's list). */
+    var blockedHere = false; private set
 
     /** The photo shown for a contact (its small one), to be read again once changed. */
     fun photoUri(id: Long): String = Uri.withAppendedPath(contactUri(id), Contacts.Photo.CONTENT_DIRECTORY).toString()
