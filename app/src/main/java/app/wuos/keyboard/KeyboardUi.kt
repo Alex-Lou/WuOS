@@ -1,5 +1,8 @@
 package app.wuos.keyboard
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -81,6 +84,10 @@ interface Typist {
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
     fun chooseKeyboard()
+    /** Pastes what was copied (the 📋 bar). */
+    fun paste()
+    /** Hides the 📋 bar until something new is copied. */
+    fun dismissClip()
     /** The next style (☺ held down), kept for the next times. */
     fun nextStyle()
     /** A new line, even where the enter key sends (held down). */
@@ -103,6 +110,8 @@ class KeyboardState {
     var globe by mutableStateOf(false)
     /** The style chosen in Personnaliser, or with ☺ held down (in the theme's colours). */
     var style by mutableStateOf(KeyboardStyle.MATCHED)
+    /** Something copied a moment ago: its first words (or dots if sensitive), offered to paste. */
+    var clip by mutableStateOf<String?>(null)
     /** A word shown a moment on the space bar (the new style's name). */
     var notice by mutableStateOf<String?>(null)
     var enterIsAction by mutableStateOf(false)
@@ -140,6 +149,7 @@ private class Drop(val x: Float, val y: Float, val start: Long)
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
     val bg = keyLook(state.style).bg
     Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
+        state.clip?.let { if (!state.emojis) ClipBar(it, typist) }
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }
 }
@@ -553,9 +563,10 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
     val view = LocalView.current
     var recent by remember { mutableStateOf(Emojis.recent(context)) }
     Column {
-        LazyVerticalGrid(GridCells.Fixed(8), Modifier.fillMaxWidth().height(ROW * 3)) {
+        // Bigger than the letters' rows: 7 by line, large, and a taller panel to look through.
+        LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(ROW * 4.2f)) {
             fun header(name: String) = item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp))
+                Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
             }
             val families = (if (recent.isNotEmpty()) listOf("Récents" to recent) else emptyList()) + Emojis.families
             families.forEach { (name, list) ->
@@ -568,7 +579,7 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
                             Emojis.used(context, e)
                         },
                         contentAlignment = Alignment.Center,
-                    ) { Text(e, fontSize = 26.sp) }
+                    ) { Text(e, fontSize = 32.sp) }
                 }
             }
         }
@@ -664,5 +675,37 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette):
             text = Color.White, specialText = Color.White, actionText = Color.Black,
             light = false, glass = false, bold = true,
         )
+    }
+}
+
+/** Above the keys, just after a copy: « 📋 Coller · its first words », and ✕ to hide it. */
+@Composable
+private fun ClipBar(preview: String, typist: Typist) {
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Wu.teal.copy(alpha = 0.16f))
+                .clickable(onClickLabel = "Coller") { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); typist.paste() }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("📋 Coller", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(
+                " · « $preview »", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            Modifier.padding(start = 6.dp).size(40.dp).clip(CircleShape)
+                .clickable(onClickLabel = "Masquer") { typist.dismissClip() },
+            contentAlignment = Alignment.Center,
+        ) { Text("✕", color = Wu.text2, fontSize = 16.sp) }
     }
 }
