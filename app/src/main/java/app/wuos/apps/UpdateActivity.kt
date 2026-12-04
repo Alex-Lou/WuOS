@@ -45,7 +45,9 @@ import java.io.File
  * app.wuos.action.UPDATE_APP, extra "package"), WuOS downloads that app's
  * newest APK (our server, else its own GitHub releases) and hands it to Android, which
  * asks « Mettre à jour ? ». Only the apps of [Family], only from their
- * repository: the caller chooses nothing else. A small card over the app.
+ * repository: the caller chooses nothing else. A small card over the app,
+ * in a task of its own (Android closes the app to replace it): it stays until
+ * Android has finished, then opens the app again.
  */
 class UpdateActivity : ComponentActivity() {
     private var status by mutableStateOf("")
@@ -53,6 +55,22 @@ class UpdateActivity : ComponentActivity() {
     private var needsAllow by mutableStateOf(false)
     private var job: Job? = null
     private var app: FamilyApp? = null
+    /** Handed to Android: wait for its answer, never start again by itself. */
+    private var installing = false
+
+    /** Android's answer: installed, the app opens again; else the card says so. */
+    private val done: (String, Boolean) -> Unit = { pkg, ok ->
+        if (pkg == app?.pkg) runOnUiThread {
+            installing = false
+            if (ok) {
+                Installed.launch(this, pkg)
+                finish()
+            } else {
+                percent = -1
+                status = "Pas installé. Tu peux réessayer depuis l'app."
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,13 +81,19 @@ class UpdateActivity : ComponentActivity() {
             finish()
             return
         }
+        Installer.onDone += done
         setContent { WuTheme { Card() } }
+    }
+
+    override fun onDestroy() {
+        Installer.onDone -= done
+        super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         // Back from Android's page « installer des apps »: carry on.
-        if (job?.isActive != true && app != null && percent < 0) start()
+        if (job?.isActive != true && app != null && percent < 0 && !installing) start()
     }
 
     private fun start() {
@@ -105,10 +129,10 @@ class UpdateActivity : ComponentActivity() {
                 return@launch
             }
             percent = 100
-            status = "Android va te demander de confirmer…"
+            status = "Installation… L'app se rouvrira toute seule."
+            installing = true
             runCatching { Installer.install(this@UpdateActivity, app.pkg, file) }
-                .onSuccess { finish() }
-                .onFailure { percent = -1; status = "Installation impossible." }
+                .onFailure { installing = false; percent = -1; status = "Installation impossible." }
         }
     }
 

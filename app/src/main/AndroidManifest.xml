@@ -101,7 +101,8 @@
             android:name=".apps.UpdateActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:taskAffinity="app.wuos.update"
             android:theme="@style/Theme.WuOS.Card">
             <intent-filter>
                 <action android:name="app.wuos.action.UPDATE_APP" />

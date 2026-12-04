@@ -23,8 +23,10 @@ import java.net.URL
  * Android asks too.
  */
 object Installer {
-    /** Told when Android has finished: installed (true) or not. */
-    var onDone: ((pkg: String, ok: Boolean) -> Unit)? = null
+    /** Told when Android has finished: installed (true) or not (the home's list, the update card…). */
+    val onDone = mutableSetOf<(pkg: String, ok: Boolean) -> Unit>()
+
+    fun done(pkg: String, ok: Boolean) = onDone.toList().forEach { it(pkg, ok) }
 
     fun allowed(context: Context) = context.packageManager.canRequestPackageInstalls()
 
@@ -118,12 +120,12 @@ class InstallResult : BroadcastReceiver() {
                 Installed.start(context, ask)
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                Installer.onDone?.invoke(pkg, true)
+                Installer.done(pkg, true)
                 Toast.makeText(context, done(context, pkg), Toast.LENGTH_SHORT).show()
             }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.onDone?.invoke(pkg, false)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.done(pkg, false)
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
-                Installer.onDone?.invoke(pkg, false)
+                Installer.done(pkg, false)
                 Toast.makeText(
                     context,
                     "Pas installé : la version du téléphone n'est pas signée pareil. Désinstalle-la d'abord, puis réessaie.",
@@ -131,7 +133,7 @@ class InstallResult : BroadcastReceiver() {
                 ).show()
             }
             else -> {
-                Installer.onDone?.invoke(pkg, false)
+                Installer.done(pkg, false)
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 Toast.makeText(context, "Pas installé. $why".trim(), Toast.LENGTH_LONG).show()
             }

@@ -119,6 +119,13 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Android finished installing one of ours: the next one, and the updates read again. */
+    private val installed: (String, Boolean) -> Unit = { pkg, _ ->
+        installing = installing - pkg
+        findUpdates()
+        next()
+    }
+
     init {
         ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         val filter = IntentFilter().apply {
@@ -129,18 +136,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(app, packages, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        Installer.onDone = { pkg, _ ->
-            installing = installing - pkg
-            findUpdates()
-            next()
-        }
+        Installer.onDone += installed
         refresh()
     }
 
     override fun onCleared() {
         getApplication<Application>().unregisterReceiver(packages)
         getApplication<Application>().unregisterReceiver(screenOff)
-        Installer.onDone = null
+        Installer.onDone -= installed
     }
 
     /** Reads the app list again and puts away the apps never seen before (all of them, the very first time). */
