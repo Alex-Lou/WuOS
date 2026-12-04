@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -82,7 +83,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** The amber of « vigilance » and of warnings (the same in every theme). */
-private val Amber = Color(0xFFF5B84C)
+internal val Amber = Color(0xFFF5B84C)
 
 /** The colour of a state (calm, watch, alert), a severity or a door's status. */
 private fun stateColor(state: String?) = when (state) {
@@ -219,7 +220,9 @@ private fun Console(store: SecurityStore) {
         if (overview != null) {
             item { Counts(overview) }
             item { Heading("Les portes du labyrinthe") }
-            items(overview.gates, key = { "gate-" + it.id }) { GateRow(it) }
+            item { SecurityMaze(overview.gates, store.events, store.fresh, now, zone) }
+            item { Spacer(Modifier.height(10.dp)) }
+            itemsIndexed(overview.gates, key = { _, g -> "gate-" + g.id }) { i, g -> GateRow(i + 1, g) }
         }
         item { Heading("Journal") }
         item { Filters(store.severity) { store.filter(it) } }
@@ -360,13 +363,16 @@ private fun Count(label: String, value: Int, color: Color, modifier: Modifier) {
 }
 
 @Composable
-private fun GateRow(g: Gate) {
+private fun GateRow(number: Int, g: Gate) {
     val color = stateColor(g.status)
     Row(
         Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(14.dp)).background(Wu.surface).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        // Its number, as on the drawing above, in its state's colour.
+        Box(Modifier.size(20.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Text("$number", color = Wu.bg, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(g.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             if (g.detail.isNotBlank()) Text(g.detail, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
