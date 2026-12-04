@@ -140,6 +140,8 @@ class Speller private constructor(private val words: Array<String>, private val 
     private fun piece(x: String, deep: Boolean, alive: () -> Boolean): Pair<String, Double>? {
         frequency(x).takeIf { it >= 0 }?.let { return x to it.toDouble() }
         Corrector.hand(x)?.let { h -> return h to frequency(h).coerceAtLeast(10) - 0.5 }
+        // Two letters with a slip could be too many common words (« oe » → le, te, oh…): only exact ones.
+        if (x.length < 3) return null
         var found: Pair<String, Double>? = null
         val near = edits(x)
         for ((c, cost) in near) {

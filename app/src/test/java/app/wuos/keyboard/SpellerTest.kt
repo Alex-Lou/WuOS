@@ -60,6 +60,8 @@ class SpellerTest {
         assertEquals("corriger des", fr.propose("corrigerndes"))
         assertEquals("devrait", fr.propose("devrzit"))
         assertEquals("capable", fr.propose("czpable"))
+        // A letter of the word, not a slip of the space bar: « oe » + « sss » made « le ses ».
+        assertEquals("penses", fr.propose("oensss"))
     }
 
     @Test fun fullStopInsteadOfSpace() {

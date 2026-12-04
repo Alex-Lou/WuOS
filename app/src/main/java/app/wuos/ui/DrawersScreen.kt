@@ -32,9 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -246,7 +243,7 @@ private fun AppsGrid(
 /** A tile of "Applications": one of our apps, or one still to build. */
 private sealed interface Ours {
     data class App(val app: FamilyApp) : Ours
-    data class Soon(val name: String) : Ours
+    data class Own(val pkg: String, val name: String) : Ours
 }
 
 /**
@@ -257,16 +254,16 @@ private sealed interface Ours {
 @Composable
 private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
-    val tiles = model.ours.map { Ours.App(it) } + Family.upcoming.map { Ours.Soon(it) }
+    val tiles = model.ours.map { Ours.App(it) } + Family.own.map { (pkg, name) -> Ours.Own(pkg, name) }
     val hand = carryFrom(null)
     fun installed(t: Ours) = t is Ours.App && model.isInstalled(t.app.pkg)
     fun name(t: Ours) = when (t) {
         is Ours.App -> t.app.name
-        is Ours.Soon -> t.name
+        is Ours.Own -> t.name
     }
     Column {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            MonoLabel("made by Lou", Modifier.offset(x = 4.dp).weight(1f))
+            MonoLabel("made by Cybwu", Modifier.offset(x = 4.dp).weight(1f))
             val behind = model.updates.filter { it !in model.installing && it !in model.waiting }
             val going = updatesInProgress(model, context.packageName)
             if (going != null) {
@@ -332,7 +329,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
             tiles, key = ::name, label = ::name,
             onOpen = { t ->
                 when {
-                    t is Ours.Soon -> toast(context, "${t.name} : bientôt, on la construit !")
+                    t is Ours.Own -> model.open(context, t.pkg)
                     t is Ours.App && installed(t) -> model.open(context, t.app.pkg)
                     t is Ours.App && (t.app.pkg in model.installing || t.app.pkg in model.waiting) -> {}
                     t is Ours.App && t.app.pkg in model.releases -> {
@@ -357,11 +354,16 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
             },
             onMenu = { t -> if (t is Ours.App && installed(t)) onAppMenu(t.app.pkg) },
             onReorder = null,
-            onCarry = { t, at, grab -> t is Ours.App && installed(t) && hand(t.app.pkg, t.app.name, at, grab) },
+            onCarry = { t, at, grab ->
+                when (t) {
+                    is Ours.Own -> hand(t.pkg, t.name, at, grab)
+                    is Ours.App -> installed(t) && hand(t.app.pkg, t.app.name, at, grab)
+                }
+            },
             arrange = { list, cell -> TileGrid(list) { cell(it) } },
         ) { t ->
             when {
-                t is Ours.Soon -> TileFace(t.name, dashed = true) { UpcomingIcon(upcomingIcon(t.name)) }
+                t is Ours.Own -> TileFace(t.name) { AppIcon(t.pkg) }
                 t is Ours.App -> {
                     val pkg = t.app.pkg
                     val progress = model.installing[pkg]
@@ -395,9 +397,3 @@ private fun UpdateDot(modifier: Modifier) {
 }
 
 private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-
-private fun upcomingIcon(name: String) = when (name) {
-    "Téléphone" -> Icons.Filled.Phone
-    "SMS" -> Icons.Filled.Email
-    else -> Icons.Filled.Person
-}
