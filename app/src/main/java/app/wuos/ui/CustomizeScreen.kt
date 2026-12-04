@@ -202,7 +202,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
  * open, its settings below. The caller keeps one open at a time.
  */
 @Composable
-private fun Category(glyph: String, title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+internal fun Category(glyph: String, title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(
         Modifier

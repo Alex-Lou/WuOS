@@ -31,6 +31,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,17 +82,25 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
             CustomizeLink(onCustomize)
-            WuosFirst(model, onBecomeHome)
-            KeyboardSettings(model)
-            Section("MemoCat") { Line("Sécurité MemoCat", onClick = onSecurity) }
-            Section("Téléphone et messages") {
-                Toggle("Téléphone et Messages de WuOS", prefs.wuPhone) { set(prefs.copy(wuPhone = it)) }
-                Note(if (prefs.wuPhone) "Les icônes Téléphone et Messages ouvrent ceux de WuOS. L'écran d'appel et la réception des SMS restent ceux d'Android." else "Les icônes Téléphone et Messages ouvrent les apps du téléphone.")
+            // One category open at a time, as in Personnaliser: short titles, a summary, plain words.
+            var open by rememberSaveable { mutableStateOf<String?>(null) }
+            fun at(key: String) = Fold(open == key) { open = if (open == key) null else key }
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                WuosFirst(model, onBecomeHome, at("home"))
+                KeyboardSettings(model, at("keyboard"))
+                at("phone").let { f ->
+                    Category("📞", "Téléphone et messages", if (prefs.wuPhone) "Ceux de WuOS" else "Ceux du téléphone", f.open, f.toggle) {
+                        Toggle("Utiliser Téléphone et Messages de WuOS", prefs.wuPhone) { set(prefs.copy(wuPhone = it)) }
+                        Note(if (prefs.wuPhone) "Les icônes Téléphone et Messages ouvrent ceux de WuOS. Les appels et les SMS arrivent comme d'habitude." else "Les icônes Téléphone et Messages ouvrent les apps habituelles du téléphone.")
+                    }
+                }
+                at("memocat").let { f ->
+                    Category("🐱", "MemoCat", "Sécurité", f.open, f.toggle) { Line("Sécurité MemoCat", onClick = onSecurity) }
+                }
+                HiddenApps(model, at("hidden"))
+                Tidying(model, at("tidy"))
+                Updates(model, at("update"))
             }
-
-            HiddenApps(model)
-            Tidying(model)
-            Updates(model)
 
             Text(
                 "WuOS by CybWu · build ${BuildConfig.BUILD_NUMBER}",
@@ -102,6 +111,9 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
     }
 }
 
+
+/** A category's place: open or not, and how to open or close it. */
+private class Fold(val open: Boolean, val toggle: () -> Unit)
 
 /** What the « Mise à jour » line knows. */
 private sealed interface Check {
@@ -114,12 +126,12 @@ private sealed interface Check {
 
 /** At the very bottom: ask now whether WuOS is up to date (our server, else GitHub), and update it from here. */
 @Composable
-private fun Updates(model: WuModel) {
+private fun Updates(model: WuModel, fold: Fold) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var check by remember { mutableStateOf<Check>(Check.Idle) }
     val progress = model.installing[context.packageName]
-    Section("Mise à jour") {
+    Category("⬆️", "Mise à jour de WuOS", "Version ${BuildConfig.BUILD_NUMBER}", fold.open, fold.toggle) {
         when {
             !BuildConfig.FROM_CI -> Note("Build local : il ne cherche pas de mise à jour.")
             progress != null -> Note(if (progress < 100) "Téléchargement… $progress %" else "Installation…")
@@ -178,7 +190,7 @@ private fun CustomizeLink(onClick: () -> Unit) {
  * line only when there is something to do.
  */
 @Composable
-private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
+private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit, fold: Fold) {
     val context = LocalContext.current
     val prefs = model.prefs
     var isHome by remember { mutableStateOf(Device.isHome(context)) }
@@ -190,18 +202,18 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
         browser = Device.browser(context)
         onPauseOrDispose { }
     }
-    Section("WuOS") {
+    Category("🏠", "Écran d'accueil", if (isHome) "WuOS est l'accueil du téléphone" else "WuOS n'est pas encore l'accueil", fold.open, fold.toggle) {
         if (isHome) {
             Note("WuOS est l'écran d'accueil du téléphone.")
         } else {
-            Line("En faire l'écran d'accueil", color = Wu.teal, onClick = onBecomeHome)
+            Line("Utiliser WuOS comme écran d'accueil", color = Wu.teal, onClick = onBecomeHome)
         }
-        Toggle("Revenir à WuOS en sortant de veille", prefs.backOnWake) { model.updatePrefs(prefs.copy(backOnWake = it)) }
+        Toggle("Retrouver WuOS quand je rallume l'écran", prefs.backOnWake) { model.updatePrefs(prefs.copy(backOnWake = it)) }
         if (prefs.backOnWake && !showOver) {
-            Line("Il ne revient pas ? Autoriser l'affichage par-dessus", color = Wu.text2) { Installed.start(context, Device.showOverSettings(context)) }
+            Line("Ça ne marche pas ? Donner la permission à WuOS", color = Wu.text2) { Installed.start(context, Device.showOverSettings(context)) }
         }
         if (model.isInstalled(Family.BROWSER) && browser != Family.BROWSER) {
-            Line("Ouvrir les liens avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
+            Line("Ouvrir les liens internet avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
         }
         // Also: a double tap at the top right of the home shows a small cross that does the same.
         Line("Quitter WuOS (revenir à l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
@@ -214,7 +226,7 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
  * QWERTY: one, the other or both, then 🌐 on the keyboard).
  */
 @Composable
-private fun KeyboardSettings(model: WuModel) {
+private fun KeyboardSettings(model: WuModel, fold: Fold) {
     val context = LocalContext.current
     var on by remember { mutableStateOf(Device.keyboardOn(context)) }
     var inUse by remember { mutableStateOf(Device.keyboardInUse(context)) }
@@ -223,19 +235,23 @@ private fun KeyboardSettings(model: WuModel) {
         inUse = Device.keyboardInUse(context)
         onPauseOrDispose { }
     }
-    Section("Clavier") {
+    val summary = when { inUse -> "Le clavier WuOS est utilisé"; on -> "Activé, pas encore choisi"; else -> "Clavier du téléphone" }
+    Category("⌨️", "Clavier", summary, fold.open, fold.toggle) {
         // First switched on in Android's list (Android warns about every keyboard), then chosen.
         when {
-            !on -> Line("Activer le clavier WuOS", color = Wu.teal) {
-                Toast.makeText(context, "Active « WuOS Clavier », puis reviens ici", Toast.LENGTH_LONG).show()
-                Installed.start(context, Device.keyboardSettings)
+            !on -> {
+                Note("Deux étapes : l'activer dans Android, puis le choisir.")
+                Line("Étape 1 : activer le clavier WuOS", color = Wu.teal) {
+                    Toast.makeText(context, "Active « WuOS Clavier », puis reviens ici", Toast.LENGTH_LONG).show()
+                    Installed.start(context, Device.keyboardSettings)
+                }
             }
-            !inUse -> Line("Choisir le clavier WuOS", color = Wu.teal) { Device.chooseKeyboard(context) }
+            !inUse -> Line("Étape 2 : choisir le clavier WuOS", color = Wu.teal) { Device.chooseKeyboard(context) }
             else -> Note("Le clavier WuOS est le clavier du téléphone.")
         }
         if (on) {
-            Line("Langues : Français (AZERTY), Español (QWERTY)") { Installed.start(context, Device.keyboardLanguages(context)) }
-            Note("Active les deux pour passer de l'une à l'autre avec la touche 🌐 du clavier.")
+            Line("Langues : français, espagnol ou les deux") { Installed.start(context, Device.keyboardLanguages(context)) }
+            Note("Avec les deux, la touche 🌐 du clavier passe de l'une à l'autre.")
         }
         // Diagnostic: what Android says, and the keyboard's last error. A tap copies it, to send it.
         val report = Device.keyboardReport(context) + (Device.keyboardCrash(context)?.let { "\n\nDernière erreur :\n$it" } ?: "")
@@ -249,10 +265,10 @@ private fun KeyboardSettings(model: WuModel) {
 
 /** At the bottom: start the sorting afresh, forget what I open (each confirmed), back to the phone's own home. */
 @Composable
-private fun Tidying(model: WuModel) {
+private fun Tidying(model: WuModel, fold: Fold) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
-    Section("Rangement") {
+    Category("🧹", "Rangement des tiroirs", "Ranger à nouveau, oublier", fold.open, fold.toggle) {
         if (confirm == RESORT) {
             Note("Les tiroirs sont refaits d'après le type de chaque app. Barre du bas, Favoris et apps masquées ne bougent pas.")
             Line("Oui, tout ranger à nouveau", color = Wu.danger) {
@@ -284,9 +300,9 @@ private const val FORGET = "forget"
 
 /** The apps hidden from the drawers, each with "Afficher". */
 @Composable
-private fun HiddenApps(model: WuModel) {
+private fun HiddenApps(model: WuModel, fold: Fold) {
     val hidden = model.apps.filter { it.pkg in model.layout.hidden }
-    Section("Apps masquées") {
+    Category("🙈", "Apps masquées", if (hidden.isEmpty()) "Aucune" else "${hidden.size} masquée" + if (hidden.size > 1) "s" else "", fold.open, fold.toggle) {
         if (hidden.isEmpty()) {
             Note("Aucune. Appui long sur une app, puis « Masquer ».")
         }
@@ -308,19 +324,6 @@ private fun HiddenApps(model: WuModel) {
 }
 
 // ------------------------------------------------------------- Pieces --
-
-@Composable
-internal fun Section(title: String, content: @Composable () -> Unit) {
-    MonoLabel(title, Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Wu.surface)
-            .border(1.dp, Wu.line, RoundedCornerShape(16.dp))
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-    ) { content() }
-}
 
 @Composable
 private fun Note(text: String) {
