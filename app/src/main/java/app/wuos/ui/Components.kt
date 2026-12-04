@@ -1,6 +1,19 @@
 package app.wuos.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -292,19 +305,73 @@ fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
     // Asked again each time the home comes back: WuOS stays open for days (UpdateCheck asks at most every 10 min).
     LaunchedEffect(resumed) { available = UpdateCheck.isUpdateAvailable(context) }
     if (!available) return
+    // Downloading WuOS itself: the pill says how far, and breathes.
+    val progress = model.installing[context.packageName]
     Text(
-        "↓  Nouvelle version disponible",
+        when {
+            progress == null -> "↓  Nouvelle version disponible"
+            progress >= 100 -> "Installation…"
+            progress < 0 -> "Téléchargement…"
+            else -> "Téléchargement… $progress %"
+        },
         color = Wu.onTeal,
         fontFamily = Fonts.body,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         modifier = modifier
+            .pulse(progress != null)
+            .press { if (progress == null) model.install(context, context.packageName, UpdateCheck.apkUrl) }
             .clip(CircleShape)
             .background(Wu.teal)
-            .clickable(role = Role.Button) { model.install(context, context.packageName, UpdateCheck.apkUrl) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }
+
+/**
+ * A button that answers the finger: a short vibration, and it sinks a
+ * little while pressed (then comes back with a small bounce). Put it
+ * before the button's shape and colour, so the whole button moves.
+ */
+fun Modifier.press(label: String? = null, onClick: () -> Unit): Modifier = composed {
+    val view = LocalView.current
+    val source = remember { MutableInteractionSource() }
+    val down by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (down) 0.92f else 1f, spring(dampingRatio = 0.45f, stiffness = 600f), label = "press")
+    this
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(source, indication = null, onClickLabel = label, role = Role.Button) {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            onClick()
+        }
+}
+
+/** Something is going on (checking, downloading, installing): it breathes softly. */
+fun Modifier.pulse(active: Boolean): Modifier = composed {
+    if (!active) return@composed this
+    val t = rememberInfiniteTransition(label = "pulse")
+    val a by t.animateFloat(1f, 0.55f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulseAlpha")
+    val s by t.animateFloat(1f, 1.04f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulseScale")
+    this.graphicsLayer { alpha = a; scaleX = s; scaleY = s }
+}
+
+/**
+ * Our apps' updates going on (« Tout mettre à jour »): « Mise à jour… 42 % ·
+ * 2 en attente », or null when nothing is going on. WuOS's own download apart.
+ */
+fun updatesInProgress(model: WuModel, own: String): String? {
+    val going = model.installing.filterKeys { it != own }
+    if (going.isEmpty() && model.waiting.isEmpty()) return null
+    val p = going.values.firstOrNull()
+    val now = when {
+        p == null -> "Mise à jour…"
+        p >= 100 -> "Installation…"
+        p < 0 -> "Téléchargement…"
+        else -> "Téléchargement… $p %"
+    }
+    val left = model.waiting.size
+    return if (left == 0) now else "$now · $left en attente"
+}
+
 
 /** A paintbrush (Material's "brush", not in the core icons): the way to Personnaliser. */
 val BrushIcon: ImageVector by lazy {

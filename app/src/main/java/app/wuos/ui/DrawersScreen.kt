@@ -268,7 +268,22 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("made by Lou", Modifier.offset(x = 4.dp).weight(1f))
             val behind = model.updates.filter { it !in model.installing && it !in model.waiting }
-            if (behind.isNotEmpty()) {
+            val going = updatesInProgress(model, context.packageName)
+            if (going != null) {
+                // Going on: where it is, breathing (no button to press twice).
+                Text(
+                    going,
+                    color = Wu.onTeal,
+                    fontFamily = Fonts.body,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .pulse(true)
+                        .clip(CircleShape)
+                        .background(Wu.teal)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            } else if (behind.isNotEmpty()) {
                 Text(
                     if (behind.size == 1) "Mettre à jour" else "Tout mettre à jour (${behind.size})",
                     color = Wu.onTeal,
@@ -276,9 +291,9 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
                     modifier = Modifier
+                        .press { model.installAll(context, behind.toList()) }
                         .clip(CircleShape)
                         .background(Wu.teal)
-                        .clickable(role = Role.Button) { model.installAll(context, behind.toList()) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -286,11 +301,9 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
             Box(
                 Modifier
                     .padding(start = 6.dp)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Wu.elev2)
-                    .clickable(onClickLabel = "Vérifier les mises à jour", role = Role.Button) {
-                        if (model.checking) { toast(context, "Vérification en cours…"); return@clickable }
+                    .pulse(model.checking)
+                    .press("Vérifier les mises à jour") {
+                        if (model.checking) { toast(context, "Vérification en cours…"); return@press }
                         model.checkOurApps(force = true) { n ->
                             toast(
                                 context,
@@ -302,7 +315,10 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                                 },
                             )
                         }
-                    },
+                    }
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Wu.elev2),
                 contentAlignment = Alignment.Center,
             ) {
                 if (model.checking) {
