@@ -105,7 +105,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
         val widgets = listOf(prefs.showClock, prefs.showWord, prefs.showAgenda, prefs.showAlarm, prefs.showFrequent, prefs.showStorage, prefs.showSecurity && model.security.admin).count { it }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Category("🎨", "Thème et couleurs", themeNames.first { it.first == prefs.theme }.second + (if (prefs.liveScene != Prefs.LiveScene.NONE) " · " + liveSceneNames.first { it.first == prefs.liveScene }.second else ""), open == "theme", { toggle("theme") }) {
+            Category(WuIcons.palette, "Thème et couleurs", themeNames.first { it.first == prefs.theme }.second + (if (prefs.liveScene != Prefs.LiveScene.NONE) " · " + liveSceneNames.first { it.first == prefs.liveScene }.second else ""), open == "theme", { toggle("theme") }) {
                 ThemePicker(prefs.theme, prefs.mine) { set(prefs.copy(theme = it)) }
                 if (prefs.theme == Prefs.Theme.MINE) MineEditor(prefs.mine) { set(prefs.copy(mine = it)) }
                 Title("Couleur principale")
@@ -119,7 +119,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 if (prefs.liveScene != Prefs.LiveScene.NONE) Hint("Il bouge derrière l'accueil, aux couleurs du thème. Pour la batterie : 30 images par seconde, en pause dès que l'accueil est caché, et remplacé par le fond du thème en économie d'énergie ou sous 20 %.")
             }
 
-            Category("🔤", "Texte", nameOf(prefs.font) + " · " + sizeNames.first { it.first == prefs.textSize }.second, open == "text", { toggle("text") }) {
+            Category(WuIcons.text, "Texte", nameOf(prefs.font) + " · " + sizeNames.first { it.first == prefs.textSize }.second, open == "text", { toggle("text") }) {
                 Title("Police des chiffres")
                 FontDropdown(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
                 Title("Police du texte")
@@ -131,7 +131,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 SizePicker(prefs.textSize) { set(prefs.copy(textSize = it)) }
             }
 
-            Category("🕒", "Horloge", clockSummary, open == "clock", { toggle("clock") }) {
+            Category(WuIcons.clock, "Horloge", clockSummary, open == "clock", { toggle("clock") }) {
                 Toggle("Horloge à aiguilles", prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE) { set(prefs.copy(analogClock = it, clockScene = Prefs.ClockScene.NONE)) }
                 Toggle("Relief en inclinant le téléphone", prefs.tilt) { set(prefs.copy(tilt = it)) }
                 Title("Horloge vivante")
@@ -156,7 +156,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 ColorPicker(prefs.dialColor, "Du thème", BUBBLE_COLORS) { set(prefs.copy(dialColor = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }
             }
 
-            Category("🐾", "Apps et icônes", shapeNames.first { it.first == prefs.bubble.shape }.second, open == "apps", { toggle("apps") }) {
+            Category(WuIcons.paw, "Apps et icônes", shapeNames.first { it.first == prefs.bubble.shape }.second, open == "apps", { toggle("apps") }) {
                 Title("Forme des apps")
                 ShapePicker(null, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
                 if (prefs.bubble.shape != Prefs.Shape.NATURAL) {
@@ -185,14 +185,14 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
 
             KeyboardCategory(prefs, open == "keyboard") { toggle("keyboard") }
 
-            Category("🧩", "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
-                Widget("🕒", "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
-                Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
+            Category(WuIcons.widgets, "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
+                Widget(WuIcons.clock, "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
+                Widget(WuIcons.bubble, "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
                 AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
-                Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
-                Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
-                Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
-                if (model.security.admin) Widget("🛡️", "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
+                Widget(WuIcons.alarm, "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
+                Widget(WuIcons.heart, "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
+                Widget(WuIcons.box, "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
+                if (model.security.admin) Widget(WuIcons.shield, "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
                 Hint("Bientôt : la météo.")
             }
         }
@@ -200,11 +200,11 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
 }
 
 /**
- * A category that folds: its header (glyph, name, what is chosen now) and,
+ * A category that folds: its header (icon, name, what is chosen now) and,
  * open, its settings below. The caller keeps one open at a time.
  */
 @Composable
-internal fun Category(glyph: String, title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+internal fun Category(icon: WuIcon, title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(
         Modifier
@@ -220,9 +220,7 @@ internal fun Category(glyph: String, title: String, summary: String, open: Boole
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev2), contentAlignment = Alignment.Center) {
-                Text(glyph, fontSize = 20.sp)
-            }
+            IconTile(icon)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(summary, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
@@ -325,14 +323,14 @@ private fun AgendaWidget(on: Boolean, onChange: (Boolean) -> Unit) {
         if (granted) onChange(true)
         else Toast.makeText(context, "Sans l'autorisation, WuOS ne peut pas lire l'agenda", Toast.LENGTH_LONG).show()
     }
-    Widget("📅", "Agenda", "Tes 3 prochains rendez-vous, anniversaires compris", on) { want ->
+    Widget(WuIcons.calendar, "Agenda", "Tes 3 prochains rendez-vous, anniversaires compris", on) { want ->
         if (want && !Agenda.allowed(context)) ask.launch(Agenda.PERMISSION) else onChange(want)
     }
 }
 
 /** One widget of the home: a small drawing, what it shows, and its switch (the whole card switches). */
 @Composable
-private fun Widget(glyph: String, title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun Widget(icon: WuIcon, title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -344,9 +342,7 @@ private fun Widget(glyph: String, title: String, text: String, on: Boolean, onCh
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev2), contentAlignment = Alignment.Center) {
-            Text(glyph, fontSize = 22.sp)
-        }
+        IconTile(icon, tile = 44.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
@@ -922,7 +918,7 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
     val set = { c: app.wuos.keyboard.KeyboardChoice -> choice = c; app.wuos.keyboard.KeyboardChoice.save(context, c) }
     val palette = choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null).palette() } ?: Wu.palette
     val colours = choice.theme?.let { t -> themeNames.first { it.first == t }.second } ?: "couleurs de WuOS"
-    Category("⌨️", "Clavier", "${choice.style.label} · $colours", open, onToggle) {
+    Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · $colours", open, onToggle) {
         MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
         IconDropdown(app.wuos.keyboard.KeyboardStyle.entries.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
             MiniKeys(app.wuos.keyboard.keyLook(st, palette))

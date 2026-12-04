@@ -89,14 +89,14 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                 WuosFirst(model, onBecomeHome, at("home"))
                 KeyboardSettings(model, at("keyboard"))
                 at("phone").let { f ->
-                    Category("📞", "Téléphone et messages", if (prefs.wuPhone) "Ceux de WuOS" else "Ceux du téléphone", f.open, f.toggle) {
+                    Category(WuIcons.phone, "Téléphone et messages", if (prefs.wuPhone) "Ceux de WuOS" else "Ceux du téléphone", f.open, f.toggle) {
                         Toggle("Utiliser Téléphone et Messages de WuOS", prefs.wuPhone) { set(prefs.copy(wuPhone = it)) }
                         Note(if (prefs.wuPhone) "Les icônes Téléphone et Messages ouvrent ceux de WuOS. Les appels et les SMS arrivent comme d'habitude." else "Les icônes Téléphone et Messages ouvrent les apps habituelles du téléphone.")
                     }
                 }
                 // Only on the admin's phone (see SecurityStore.admin).
                 if (model.security.admin) at("memocat").let { f ->
-                    Category("🐱", "MemoCat", "Sécurité", f.open, f.toggle) { Line("Sécurité MemoCat", onClick = onSecurity) }
+                    Category(WuIcons.cat, "MemoCat", "Sécurité", f.open, f.toggle) { Line("Sécurité MemoCat", onClick = onSecurity) }
                 }
                 HiddenApps(model, at("hidden"))
                 Tidying(model, at("tidy"))
@@ -135,7 +135,7 @@ private fun Updates(model: WuModel, fold: Fold) {
     val scope = rememberCoroutineScope()
     var check by remember { mutableStateOf<Check>(Check.Idle) }
     val progress = model.installing[context.packageName]
-    Category("⬆️", "Mise à jour de WuOS", "Version ${BuildConfig.BUILD_NUMBER}", fold.open, fold.toggle) {
+    Category(WuIcons.update, "Mise à jour de WuOS", "Version ${BuildConfig.BUILD_NUMBER}", fold.open, fold.toggle) {
         when {
             !BuildConfig.FROM_CI -> Note("Build local : il ne cherche pas de mise à jour.")
             progress != null -> Note(if (progress < 100) "Téléchargement… $progress %" else "Installation…")
@@ -206,7 +206,7 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit, fold: Fold) {
         browser = Device.browser(context)
         onPauseOrDispose { }
     }
-    Category("🏠", "Écran d'accueil", if (isHome) "WuOS est l'accueil du téléphone" else "WuOS n'est pas encore l'accueil", fold.open, fold.toggle) {
+    Category(WuIcons.home, "Écran d'accueil", if (isHome) "WuOS est l'accueil du téléphone" else "WuOS n'est pas encore l'accueil", fold.open, fold.toggle) {
         if (isHome) {
             Note("WuOS est l'écran d'accueil du téléphone.")
         } else {
@@ -240,7 +240,7 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
         onPauseOrDispose { }
     }
     val summary = when { inUse -> "Le clavier WuOS est utilisé"; on -> "Activé, pas encore choisi"; else -> "Clavier du téléphone" }
-    Category("⌨️", "Clavier", summary, fold.open, fold.toggle) {
+    Category(WuIcons.keyboard, "Clavier", summary, fold.open, fold.toggle) {
         // First switched on in Android's list (Android warns about every keyboard), then chosen.
         when {
             !on -> {
@@ -272,7 +272,7 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
 private fun Tidying(model: WuModel, fold: Fold) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
-    Category("🧹", "Rangement des tiroirs", "Ranger à nouveau, oublier", fold.open, fold.toggle) {
+    Category(WuIcons.sparkle, "Rangement des tiroirs", "Ranger à nouveau, oublier", fold.open, fold.toggle) {
         if (confirm == RESORT) {
             Note("Les tiroirs sont refaits d'après le type de chaque app. Barre du bas, Favoris et apps masquées ne bougent pas.")
             Line("Oui, tout ranger à nouveau", color = Wu.danger) {
@@ -306,7 +306,7 @@ private const val FORGET = "forget"
 @Composable
 private fun HiddenApps(model: WuModel, fold: Fold) {
     val hidden = model.apps.filter { it.pkg in model.layout.hidden }
-    Category("🙈", "Apps masquées", if (hidden.isEmpty()) "Aucune" else "${hidden.size} masquée" + if (hidden.size > 1) "s" else "", fold.open, fold.toggle) {
+    Category(WuIcons.hidden, "Apps masquées", if (hidden.isEmpty()) "Aucune" else "${hidden.size} masquée" + if (hidden.size > 1) "s" else "", fold.open, fold.toggle) {
         if (hidden.isEmpty()) {
             Note("Aucune. Appui long sur une app, puis « Masquer ».")
         }
