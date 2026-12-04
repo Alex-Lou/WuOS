@@ -1,5 +1,6 @@
 package app.wuos.phone
 
+import app.wuos.sms.Mms
 import app.wuos.sms.Sms
 import android.content.Context
 import android.database.ContentObserver
@@ -131,6 +132,16 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
         val to = threadWith
         if (to.isEmpty() || text.isBlank()) return false
         val ok = withContext(Dispatchers.IO) { to.all { PhoneData.send(app, it, text.trim(), sim) } }
+        if (ok && thread == null) thread = withContext(Dispatchers.IO) { PhoneData.threadOf(app, to[0]) }
+        soon()
+        return ok
+    }
+
+    /** A photo (and [text]) as an MMS to everyone in the conversation (WuOS being the SMS app). */
+    suspend fun sendPhoto(photo: android.net.Uri, text: String, sim: Sim?): Boolean {
+        val to = threadWith
+        if (to.isEmpty()) return false
+        val ok = withContext(Dispatchers.IO) { Mms.send(app, to, photo, text, sim?.subId ?: -1) }
         if (ok && thread == null) thread = withContext(Dispatchers.IO) { PhoneData.threadOf(app, to[0]) }
         soon()
         return ok

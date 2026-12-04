@@ -63,19 +63,25 @@ object SmsNotifications {
         context.getSystemService(NotificationManager::class.java)?.cancel(id(threadId))
     }
 
-    fun mmsWaiting(context: Context) {
+    /** An MMS that could not be downloaded (no mobile data?): « Réessayer » asks again. */
+    fun mmsFailed(context: Context, notice: Pdu.Notice, subId: Int) {
         if (!allowed(context)) return
         val m = manager(context) ?: return
-        val open = PendingIntent.getActivity(context, 4999, Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val retry = PendingIntent.getBroadcast(context, 4999, Mms.retryIntent(context, notice, subId), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(context, MMS)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("Un MMS est arrivé")
-            .setContentText("WuOS ne sait pas encore les télécharger. Touche pour reprendre l'ancienne app SMS.")
-            .setStyle(Notification.BigTextStyle().bigText("Un MMS (photo ou groupe) est arrivé. WuOS ne sait pas encore les télécharger : touche ici pour reprendre l'ancienne app SMS (Apps par défaut → SMS), il y sera."))
+            .setContentTitle("Un MMS n'a pas pu être téléchargé")
+            .setContentText("Il faut les données mobiles (même en Wi-Fi). Touche pour réessayer.")
+            .setStyle(Notification.BigTextStyle().bigText("Un MMS (photo ou groupe) attend chez l'opérateur. Il se télécharge par les données mobiles, même en Wi-Fi : active-les, puis touche ici pour réessayer."))
             .setAutoCancel(true)
-            .setContentIntent(open)
+            .setContentIntent(retry)
+            .addAction(Notification.Action.Builder(null, "Réessayer", retry).build())
             .build()
         runCatching { m.notify(4999, n) }
+    }
+
+    fun cancelMmsFailed(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(4999)
     }
 
     const val REPLY = "app.wuos.sms.REPLY"

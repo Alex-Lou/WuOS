@@ -38,7 +38,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- WuOS as the SMS app (only if chosen in Réglages, Android asks): receives the SMS and keeps
-         them in the phone's messages, as Android's own app did. MMS: not downloaded yet (it says so). -->
+         them in the phone's messages, as Android's own app did. MMS: downloaded and sent through Android's MMS service (sms/Mms). -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
@@ -260,6 +260,19 @@
         <!-- Android's answer after sending an SMS (sent or failed), and the SMS notification's buttons. -->
         <receiver android:name=".sms.SmsSentReceiver" android:exported="false" />
         <receiver android:name=".sms.SmsActionReceiver" android:exported="false" />
+        <!-- MMS: Android's answers (downloaded, sent), « Réessayer », and our files handed to its MMS service. -->
+        <receiver android:name=".sms.MmsDownloadedReceiver" android:exported="false" />
+        <receiver android:name=".sms.MmsSentReceiver" android:exported="false" />
+        <receiver android:name=".sms.MmsRetryReceiver" android:exported="false" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="app.wuos.mms"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mms_paths" />
+        </provider>
 
         <!-- Android's answer after an install: asks to confirm, or says how it went. -->
         <receiver

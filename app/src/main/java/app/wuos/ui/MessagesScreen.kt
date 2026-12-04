@@ -197,6 +197,17 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     var problem by remember { mutableStateOf<String?>(null) }
     var zoom by remember { mutableStateOf<String?>(null) }
     zoom?.let { PictureFull(it) { zoom = null } }
+    // A photo to send (MMS): chosen in Fold-Up, sent with what is written.
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val photo = app.wuos.apps.FoldUp.picked(result) ?: return@rememberLauncherForActivityResult
+        val text = draft
+        ask.then(store.sims) { sim ->
+            scope.launch {
+                problem = null
+                if (store.sendPhoto(photo, text, sim)) draft = "" else problem = "La photo n'est pas partie : il faut les données mobiles (même en Wi-Fi)"
+            }
+        }
+    }
 
     Header(title, onBack = { store.close() }) {
         if (!group) Box(
@@ -225,9 +236,9 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
         Box(
-            Modifier.size(46.dp).clip(CircleShape).background(Wu.surface).clickable(role = Role.Button, onClickLabel = "Envoyer une photo (app SMS d'Android)") {
-                // WuOS is the SMS app: it does not send MMS yet (the old app would just reopen WuOS).
-                if (app.wuos.sms.Sms.isDefault(context)) android.widget.Toast.makeText(context, "Envoyer une photo (MMS) : bientôt dans WuOS", android.widget.Toast.LENGTH_LONG).show()
+            Modifier.size(46.dp).clip(CircleShape).background(Wu.surface).clickable(role = Role.Button, onClickLabel = "Envoyer une photo") {
+                // WuOS is the SMS app: it sends the MMS itself; else Android's SMS app does.
+                if (app.wuos.sms.Sms.isDefault(context)) pickPhoto.launch(app.wuos.apps.FoldUp.pick(context, "image/*"))
                 else PhoneData.openInSmsApp(context, with)
             },
             contentAlignment = Alignment.Center,

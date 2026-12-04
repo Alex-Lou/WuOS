@@ -30,14 +30,18 @@ class SmsDeliverReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * An MMS arrives (a photo, a group): WuOS does not download them yet. It says
- * so at once, so that nothing goes unseen (Réglages: back to the old SMS app).
- */
+/** An MMS arrives (a photo, a group): only its notice; Android's MMS service downloads it (Mms). */
 class MmsPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        SmsNotifications.mmsWaiting(context)
-        app.wuos.dash.Journal.warn(context, "MMS", "Reçu, pas encore lu par WuOS")
+        if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
+        val notice = intent.getByteArrayExtra("data")?.let { Pdu.notice(it) }
+        if (notice == null) {
+            app.wuos.dash.Journal.warn(context, "MMS", "Avis illisible (type ${intent.getByteArrayExtra("data")?.let { Pdu.type(it) }})")
+            return
+        }
+        val subId = intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", intent.getIntExtra("subscription", -1))
+        app.wuos.dash.Journal.info(context, "MMS", "Avis reçu" + (notice.size?.let { " (${it / 1024} Ko)" } ?: ""))
+        Mms.download(context, notice, subId)
     }
 }
 
