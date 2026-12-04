@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -105,6 +106,49 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
                 Tab.CONTACTS -> Contacts(store) { p -> shown = Who(p, p.numbers.firstOrNull()?.number.orEmpty()) }
                 Tab.PAD -> Pad(store) { store.callWith(ask, it) }
             }
+        }
+    }
+
+    shown?.let { who ->
+        ContactSheet(
+            who, onDismiss = { shown = null },
+            onCall = { shown = null; store.callWith(ask, it) },
+            onMessage = { shown = null; onMessage(it) },
+        )
+    }
+    SimDialog(ask, store.sims, "Appeler avec")
+}
+
+/**
+ * WuOS's Contacts: the searchable A→Z list, with « + » to create a contact
+ * (Android's own editor), a tap to open a person (call / message / modifier).
+ * Reuses the phone's list and sheet; create/edit/delete all go through Android.
+ */
+@Composable
+fun ContactsScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Unit) {
+    WatchPhone(store)
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(PhoneData.hasAll(context, PhoneData.CONTACTS)) }
+    var shown by remember { mutableStateOf<Who?>(null) }
+    val ask = remember { SimAsk() }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Header("Contacts", onBack) {
+            if (granted) Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Nouveau contact") { PhoneData.newContact(context) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Add, contentDescription = "Nouveau contact", tint = Wu.teal) }
+        }
+        if (!granted) {
+            PermissionCard(
+                "Contacts dans WuOS",
+                "Pour afficher et ouvrir tes contacts d'ici, WuOS a besoin de les lire. Tout reste sur le téléphone ; créer ou modifier un contact passe par l'éditeur d'Android.",
+                PhoneData.CONTACTS,
+            ) { granted = PhoneData.hasAll(context, PhoneData.CONTACTS); store.reload() }
+            return@Column
+        }
+        Box(Modifier.weight(1f)) {
+            Contacts(store) { p -> shown = Who(p, p.numbers.firstOrNull()?.number.orEmpty()) }
         }
     }
 

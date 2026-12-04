@@ -38,6 +38,7 @@ import app.wuos.ui.SecurityReportScreen
 import app.wuos.ui.SecurityScreen
 import app.wuos.ui.PhoneScreen
 import app.wuos.ui.MessagesScreen
+import app.wuos.ui.ContactsScreen
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
@@ -67,7 +68,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -173,6 +174,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.PHONE -> screen = Screen.Phone
                             WuModel.Want.MESSAGES -> { model.phone.close(); screen = Screen.Messages }
                             WuModel.Want.SECURITY -> { securityFrom = Screen.Home; screen = Screen.Security }
+                            WuModel.Want.CONTACTS -> screen = Screen.Contacts
                         }
                     }
 
@@ -266,6 +268,11 @@ class MainActivity : ComponentActivity() {
                                     screen = Screen.Messages
                                 }
                                 Screen.Messages -> MessagesScreen(model.phone, onBack = { model.phone.close(); screen = Screen.Home })
+                                Screen.Contacts -> ContactsScreen(
+                                    model.phone,
+                                    onBack = { screen = Screen.Home },
+                                    onMessage = { number -> model.phone.openWith(number); screen = Screen.Messages },
+                                )
                             }
                         }
 

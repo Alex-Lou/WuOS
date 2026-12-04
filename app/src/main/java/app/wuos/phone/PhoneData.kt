@@ -31,6 +31,7 @@ import android.provider.Telephony.Sms as S
 object PhoneData {
     val CALLS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
     val MESSAGES = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_PHONE_STATE)
+    val CONTACTS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
 
     fun has(context: Context, permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     fun hasAll(context: Context, permissions: Array<String>) = permissions.all { has(context, it) }
@@ -223,6 +224,10 @@ object PhoneData {
         context,
         Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE, number),
     )
+
+    /** Android's page for creating a new contact (empty). */
+    fun newContact(context: Context) =
+        start(context, Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
 
     /** Android's page of a contact (to change it). */
     fun showContact(context: Context, id: Long) =

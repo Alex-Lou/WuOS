@@ -36,7 +36,7 @@ object Family {
     )
 
     /** Apps still to build: shown as dashed tiles, they do nothing yet. */
-    val upcoming = listOf("Téléphone", "SMS", "Contacts")
+    val upcoming = listOf("Téléphone", "SMS")
 
     val packages: List<String> = apps.map { it.pkg }
 
@@ -45,6 +45,9 @@ object Family {
 
     /** Not an APK: WuOS's own security console shown as an app ("Memo Dash"), opened inside WuOS. */
     const val DASH = "wuos.memodash"
+
+    /** Not an APK: WuOS's own Contacts app, opened inside WuOS (the phone's contacts). */
+    const val CONTACTS = "wuos.contacts"
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"

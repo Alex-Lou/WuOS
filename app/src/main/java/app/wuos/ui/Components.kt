@@ -124,6 +124,13 @@ fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon, bubble: Prefs.B
         }
         return
     }
+    // Contacts is WuOS's own contacts app shown as an app: its bundled icon, not a package's.
+    if (pkg == Family.CONTACTS) {
+        Box(Modifier.size(size).clip(iconShape)) {
+            Image(painterResource(R.drawable.ic_contacts), contentDescription = null, modifier = Modifier.size(size))
+        }
+        return
+    }
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val wuStyle = LocalWuIcons.current
