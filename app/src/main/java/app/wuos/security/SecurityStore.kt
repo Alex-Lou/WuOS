@@ -41,6 +41,12 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     var loadingMore by mutableStateOf(false); private set
     /** The newest event that came live, to show it a moment brighter. */
     var fresh by mutableStateOf<Long?>(null); private set
+    /** « Où ils s'arrêtent » and its period (1h, 24h, 7d). */
+    var stops by mutableStateOf<Stops?>(null); private set
+    var stopsPeriod by mutableStateOf("24h"); private set
+    /** The last banned addresses stuck in the quicksand (live only, newest first), and the newest. */
+    var stuck by mutableStateOf<List<Stuck>>(emptyList()); private set
+    var freshStuck by mutableStateOf<Stuck?>(null); private set
 
     private var watchers = 0
     private var socket: WebSocket? = null
@@ -157,6 +163,21 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     private suspend fun refreshOverview() {
         val token = vault.token ?: return signedOutNow()
         handle(api.overview(token)) { overview = it }
+        loadStops()
+    }
+
+    /** « Où ils s'arrêtent » for [period] (1h, 24h, 7d). */
+    fun showStops(period: String) {
+        stopsPeriod = period
+        scope.launch { loadStops() }
+    }
+
+    private suspend fun loadStops() {
+        val token = vault.token ?: return
+        val period = stopsPeriod
+        // An older server without /stops: the card just stays hidden.
+        val reply = api.stops(token, period)
+        if (reply is Reply.Ok && period == stopsPeriod) stops = reply.value
     }
 
     /** The first page of the journal, merged into what is shown. */
@@ -210,6 +231,10 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
                         fresh = e.id
                     }
                     "ban" -> runCatching { SecurityJson.decodeFromJsonElement(Ban.serializer(), push.data) }.getOrNull()?.let { bans = Feed.withBan(bans, it) }
+                    "stuck" -> runCatching { SecurityJson.decodeFromJsonElement(Stuck.serializer(), push.data) }.getOrNull()?.let {
+                        stuck = (listOf(it) + stuck).take(6)
+                        freshStuck = it
+                    }
                     "unban" -> runCatching { SecurityJson.decodeFromJsonElement(Unban.serializer(), push.data) }.getOrNull()?.let { bans = Feed.withoutBan(bans, it.ip) }
                 }
                 // After a message, read the overview again (once, if several come together).

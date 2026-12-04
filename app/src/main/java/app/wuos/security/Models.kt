@@ -91,3 +91,20 @@ data class Push(val type: String, val data: JsonElement)
 
 @Serializable
 data class Unban(val ip: String)
+
+/** A banned address that tried again (live message « stuck »): it sinks in the quicksand. */
+@Serializable
+data class Stuck(val ip: String = "", val at: String = "")
+
+/** « Où ils s'arrêtent » over a period (1h, 24h or 7d). */
+@Serializable
+data class Stops(
+    val period: String = "24h",
+    val since: String? = null,
+    val trap: Int = 0,
+    val sentinel: Int = 0,
+    val quicksand: Int = 0,
+    val lock: Int = 0,
+    val password: Int = 0,
+    val inside: Int = 0,
+)

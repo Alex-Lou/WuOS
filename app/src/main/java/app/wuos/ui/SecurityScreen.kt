@@ -219,9 +219,11 @@ private fun Console(store: SecurityStore) {
         item { Hero(store, now, zone) }
         if (overview != null) {
             item { Counts(overview) }
-            item { Heading("Les portes du labyrinthe") }
-            item { SecurityMaze(overview.gates, store.events, store.fresh, now, zone) }
-            item { Spacer(Modifier.height(10.dp)) }
+            item { Heading("Le labyrinthe") }
+            item { SecurityMaze(overview, store, now) }
+            item { WhatHappens(store.events, store.stuck, zone) }
+            store.stops?.let { st -> item { WhereTheyStop(st, store.stopsPeriod) { store.showStops(it) } } }
+            item { Heading("Les portes") }
             itemsIndexed(overview.gates, key = { _, g -> "gate-" + g.id }) { i, g -> GateRow(i + 1, g) }
         }
         item { Heading("Journal") }
