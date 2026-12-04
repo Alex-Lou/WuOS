@@ -133,6 +133,13 @@ object Keys {
         return row.firstOrNull { x >= it.left && x < it.right } ?: row.minByOrNull { minOf(Math.abs(x - it.left), Math.abs(x - it.right)) }
     }
 
+    /**
+     * A finger held on a letter moved ([dx], [dy]) from where it landed: a
+     * real slide to another key (more than 60 % of a key's [keyWidth]), not
+     * the finger rolling a little as it lands, which keeps the key touched.
+     */
+    fun slidOff(dx: Float, dy: Float, keyWidth: Float): Boolean = Math.hypot(dx.toDouble(), dy.toDouble()) > keyWidth * 0.6
+
     /** A new sentence starts after [before] (the text before the cursor): at the start, after . ! ? … then a space, or a new line. */
     fun sentenceStarts(before: CharSequence): Boolean {
         val t = before.toString()

@@ -97,4 +97,11 @@ class KeysTest {
         assertEquals("¡", Keys.accentsOf("!", upper = false, layout = es)[1])
         assertEquals("espacio", Keys.rows(Page.LETTERS, es).last().first { it.kind == Kind.SPACE }.label)
     }
+
+    @Test fun aFingerRollingAsItLandsKeepsItsKey() {
+        assertFalse(Keys.slidOff(8f, 6f, keyWidth = 40f)) // a few pixels: the same letter
+        assertFalse(Keys.slidOff(23f, 0f, keyWidth = 40f))
+        assertTrue(Keys.slidOff(40f, 0f, keyWidth = 40f)) // to the middle of the next key: that one
+        assertTrue(Keys.slidOff(0f, 30f, keyWidth = 40f))
+    }
 }

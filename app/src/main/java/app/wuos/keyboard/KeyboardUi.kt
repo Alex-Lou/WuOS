@@ -348,8 +348,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                                 }
                                             }
                                         }
-                                        kind == Kind.CHAR && !t.long -> {
-                                            // Sliding to the next key before lifting: that key is meant.
+                                        // Sliding to the next key before lifting: that key is meant (a finger rolling as it lands is not a slide).
+                                        kind == Kind.CHAR && !t.long && Keys.slidOff(pos.x - t.x, pos.y - t.y, t.placed?.width ?: 0f) -> {
                                             val hit = Keys.hit(placed, pos.x, pos.y, lift)
                                             if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
                                                 pressed.remove(t.placed)
