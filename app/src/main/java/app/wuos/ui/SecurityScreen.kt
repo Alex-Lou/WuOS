@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import app.wuos.apps.Installed
 import app.wuos.security.Ban
 import app.wuos.security.Event
 import app.wuos.security.Feed
@@ -116,7 +118,7 @@ internal fun rememberNow(): Instant {
  * the counts, the doors of the labyrinth, the journal, the banned addresses.
  */
 @Composable
-fun SecurityScreen(store: SecurityStore, onBack: () -> Unit, onOpenLabyrinth: () -> Unit = {}) {
+fun SecurityScreen(store: SecurityStore, onBack: () -> Unit, onOpenLabyrinth: () -> Unit = {}, onOpenReport: () -> Unit = {}) {
     WatchSecurity(store)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -126,7 +128,7 @@ fun SecurityScreen(store: SecurityStore, onBack: () -> Unit, onOpenLabyrinth: ()
             Text("Sécurité MemoCat", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f).semantics { heading() })
             if (store.signedIn) LinkBadge(store.link)
         }
-        if (!store.signedIn) SignIn(store) else Console(store, onOpenLabyrinth)
+        if (!store.signedIn) SignIn(store) else Console(store, onOpenLabyrinth, onOpenReport)
     }
 }
 
@@ -207,7 +209,7 @@ private fun SignIn(store: SecurityStore) {
 // ------------------------------------------------------------------ the console
 
 @Composable
-private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
+private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}, onOpenReport: () -> Unit = {}) {
     val now = rememberNow()
     val zone = remember { ZoneId.systemDefault() }
     var confirm by remember { mutableStateOf<Ban?>(null) }
@@ -226,6 +228,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
             item { Heading("Le labyrinthe") }
             item { SecurityMaze(overview, store, now) }
             item { OpenLabyrinth(onOpenLabyrinth) }
+            item { OpenReport(onOpenReport) }
             item { WhatHappens(store.events, store.stuck, zone) }
             store.stops?.let { st -> item { WhereTheyStop(st, store.stopsPeriod) { store.showStops(it) } } }
             item { Heading("Les portes") }
@@ -251,6 +254,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
             }
         }
         if (showOld) items(over, key = { "o-" + it.ip }) { BanRow(it, zone, null) }
+        item { DbIpCredit(Modifier.padding(top = 18.dp)) }
         item {
             Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Connecté : ${store.username.orEmpty()}", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -315,6 +319,7 @@ fun SuccessesList(events: List<Event>, now: Instant, zone: ZoneId) {
                 }
             }
         }
+        DbIpCredit(Modifier.padding(top = 8.dp))
     }
 }
 
@@ -329,6 +334,21 @@ private fun Banner(text: String) {
 @Composable
 private fun Quiet(text: String) {
     Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+}
+
+/**
+ * The DB-IP attribution (its data is under CC BY): required wherever a
+ * location is shown. A tap opens db-ip.com.
+ */
+@Composable
+fun DbIpCredit(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Text(
+        "IP Geolocation by DB-IP", color = Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp,
+        modifier = modifier.clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClickLabel = "Ouvrir db-ip.com") { Installed.openUrl(context, "https://db-ip.com") }
+            .padding(vertical = 4.dp),
+    )
 }
 
 /** The big shield, the state's name and its sentence, the last event. */
@@ -569,5 +589,24 @@ private fun OpenLabyrinth(onOpen: () -> Unit) {
             modifier = Modifier.weight(1f).padding(start = 10.dp),
         )
         Text("→", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
+}
+
+/** « Lire le rapport » : opens the dedicated report screen (morning / week). */
+@Composable
+private fun OpenReport(onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp))
+            .background(Wu.surface).border(1.dp, Wu.line, RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClickLabel = "Lire le rapport", onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("📋", fontSize = 18.sp)
+        Text(
+            "Lire le rapport", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            modifier = Modifier.weight(1f).padding(start = 10.dp),
+        )
+        Text("→", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }

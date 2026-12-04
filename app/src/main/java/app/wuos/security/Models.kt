@@ -120,3 +120,26 @@ data class Stops(
     /** Fake credentials (honeytokens) used. */
     val honeytoken: Int = 0,
 )
+
+/**
+ * The « rapport » (GET /api/security/report?period=24h|7d): a human summary
+ * of a period. [figures] is sent as the server shapes it (not fixed in the
+ * contract), so it stays a raw element and is rendered defensively; [sections]
+ * hold plain-text lines (never HTML).
+ */
+@Serializable
+data class Report(
+    val period: String = "24h",
+    val since: String? = null,
+    val title: String = "",
+    /** calm, watch or alert. */
+    val state: String = "calm",
+    val summary: String = "",
+    val figures: JsonElement? = null,
+    val sections: List<ReportSection> = emptyList(),
+    val footer: String = "",
+)
+
+/** One titled block of the report; its [lines] are plain text, shown as text. */
+@Serializable
+data class ReportSection(val title: String = "", val lines: List<String> = emptyList())

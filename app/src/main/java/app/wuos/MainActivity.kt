@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
 import app.wuos.ui.SecurityLabyrinthScreen
+import app.wuos.ui.SecurityReportScreen
 import app.wuos.ui.SecurityScreen
 import app.wuos.ui.PhoneScreen
 import app.wuos.ui.MessagesScreen
@@ -65,7 +66,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Phone, Messages }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -176,6 +177,7 @@ class MainActivity : ComponentActivity() {
                             query.isNotEmpty() -> query = ""
                             screen == Screen.Customize -> screen = customizeFrom
                             screen == Screen.Labyrinth -> screen = Screen.Security
+                            screen == Screen.Report -> screen = Screen.Security
                             screen == Screen.Security -> screen = securityFrom
                             screen == Screen.Messages && model.phone.threadWith.isNotEmpty() -> model.phone.close()
                             screen != Screen.Home -> screen = Screen.Home
@@ -251,8 +253,9 @@ class MainActivity : ComponentActivity() {
                                     onSecurity = { securityFrom = Screen.Settings; screen = Screen.Security },
                                 )
                                 Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
-                                Screen.Security -> SecurityScreen(model.security, onBack = { screen = securityFrom }, onOpenLabyrinth = { screen = Screen.Labyrinth })
+                                Screen.Security -> SecurityScreen(model.security, onBack = { screen = securityFrom }, onOpenLabyrinth = { screen = Screen.Labyrinth }, onOpenReport = { screen = Screen.Report })
                                 Screen.Labyrinth -> SecurityLabyrinthScreen(model.security, onBack = { screen = Screen.Security })
+                                Screen.Report -> SecurityReportScreen(model.security, onBack = { screen = Screen.Security })
                                 Screen.Phone -> PhoneScreen(model.phone, onBack = { screen = Screen.Home }) { number ->
                                     model.phone.openWith(number)
                                     screen = Screen.Messages

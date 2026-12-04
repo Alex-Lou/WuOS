@@ -44,6 +44,9 @@ class SecurityApi(val client: OkHttpClient = OkHttpClient.Builder().connectTimeo
     /** [period]: 1h, 24h or 7d. */
     suspend fun stops(token: String, period: String) = call(get("/api/security/stops?period=$period", token), Stops.serializer())
 
+    /** The « rapport » for [period] (24h or 7d), the console account only. */
+    suspend fun report(token: String, period: String) = call(get("/api/security/report?period=$period", token), Report.serializer())
+
     suspend fun bans(token: String) = call(get("/api/security/bans", token), ListSerializer(Ban.serializer()))
 
     /** Lift a ban (404, it was no longer on: as good). */

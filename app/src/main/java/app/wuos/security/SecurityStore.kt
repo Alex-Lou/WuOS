@@ -52,6 +52,9 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     /** « Où ils s'arrêtent » and its period (1h, 24h, 7d). */
     var stops by mutableStateOf<Stops?>(null); private set
     var stopsPeriod by mutableStateOf("24h"); private set
+    /** The « rapport » (loaded when its screen opens) and its period (24h, 7d). */
+    var report by mutableStateOf<Report?>(null); private set
+    var reportPeriod by mutableStateOf("24h"); private set
     /** The last banned addresses stuck in the quicksand (live only, newest first), and the newest. */
     var stuck by mutableStateOf<List<Stuck>>(emptyList()); private set
     var freshStuck by mutableStateOf<Stuck?>(null); private set
@@ -122,6 +125,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         events = emptyList()
         bans = emptyList()
         nextBefore = null
+        report = null
     }
 
     fun filter(level: String?) {
@@ -204,6 +208,18 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         // An older server without /stops: the card just stays hidden.
         val reply = api.stops(token, period)
         if (reply is Reply.Ok && period == stopsPeriod) stops = reply.value
+    }
+
+    /** The « rapport » for [period] (24h, 7d); loaded when its screen opens or the period changes. */
+    fun showReport(period: String) {
+        reportPeriod = period
+        scope.launch { loadReport() }
+    }
+
+    private suspend fun loadReport() {
+        val token = vault.token ?: return signedOutNow()
+        val period = reportPeriod
+        handle(api.report(token, period)) { if (period == reportPeriod) report = it }
     }
 
     /** The first page of the journal, merged into what is shown. */

@@ -106,6 +106,7 @@ private fun MemoCatLabyrinth(store: SecurityStore, now: Instant, zone: ZoneId) {
         item { SecurityMaze(overview, store, now) }
         item { WhatHappens(store.events, store.stuck, zone) }
         store.stops?.let { st -> item { WhereTheyStop(st, store.stopsPeriod) { store.showStops(it) } } }
+        item { DbIpCredit(Modifier.padding(top = 14.dp)) }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
