@@ -51,8 +51,6 @@ data class Prefs(
     val tilt: Boolean = true,
     /** An animated background behind the home (Nyx's scenes), or none. */
     val liveScene: LiveScene = LiveScene.NONE,
-    /** WuOS Clavier's letters: French AZERTY or Spanish QWERTY (with Ñ). Set in Réglages, never in the keyboard. */
-    val keyboard: KeyboardLayout = KeyboardLayout.AZERTY,
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,
@@ -95,6 +93,7 @@ data class Prefs(
     /** Added to every weight of the chosen fonts (variable fonts; Inter moves up one file). */
     enum class Weight(val boost: Int) { NORMAL(0), BOLD(150), EXTRA(300) }
 
+    /** WuOS Clavier's letters: French AZERTY or Spanish QWERTY (with Ñ), from the language chosen in Android. */
     enum class KeyboardLayout { AZERTY, QWERTY_ES }
 
     /** Lumineux (gradient and halo), Néon (glowing outline), Empilé (hours over minutes), Verre (glass card), Sobre. */

@@ -8,7 +8,7 @@ import app.wuos.home.Prefs.KeyboardLayout as Layout
  * sentence starts. Tested on its own (KeysTest).
  */
 object Keys {
-    enum class Kind { CHAR, SHIFT, DELETE, ENTER, SPACE, LETTERS, NUMBERS, SYMBOLS, EMOJI }
+    enum class Kind { CHAR, SHIFT, DELETE, ENTER, SPACE, LETTERS, NUMBERS, SYMBOLS, EMOJI, GLOBE }
 
     /** One key: what it writes ([text], for [Kind.CHAR]), its label, and its width in key units. */
     data class Key(val kind: Kind, val text: String = "", val label: String = text, val width: Float = 1f)
@@ -31,10 +31,13 @@ object Keys {
         listOf(Key(Kind.SHIFT, label = "⇧", width = 1.5f)) + chars("z x c v b n m") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
-    private val numbers = listOf(
+    private fun numbers(layout: Layout) = listOf(
         chars("1 2 3 4 5 6 7 8 9 0"),
         chars("- / : ; ( ) € & @ \""),
-        listOf(Key(Kind.SYMBOLS, label = "#+=", width = 1.5f)) + chars(". , ? ! ' %").map { it.copy(width = 7f / 6f) } + Key(Kind.DELETE, label = "⌫", width = 1.5f),
+        // In Spanish, ¿ and ¡ in place of ' and % (still on the next page).
+        listOf(Key(Kind.SYMBOLS, label = "#+=", width = 1.5f)) +
+            chars(if (layout == Layout.QWERTY_ES) ". , ¿ ? ¡ !" else ". , ? ! ' %").map { it.copy(width = 7f / 6f) } +
+            Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
     private val symbols = listOf(
@@ -43,12 +46,16 @@ object Keys {
         listOf(Key(Kind.NUMBERS, label = "123", width = 1.5f)) + chars(". , ? ! ' °").map { it.copy(width = 7f / 6f) } + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
-    /** The bottom row of every page: other page, emojis, comma, space, full stop, enter. */
-    private fun bottom(page: Page, layout: Layout) = listOf(
+    /**
+     * The bottom row of every page: other page, emojis, [globe] (the other
+     * language, when both are on), comma, space, full stop, enter.
+     */
+    private fun bottom(page: Page, layout: Layout, globe: Boolean) = listOfNotNull(
         if (page == Page.LETTERS) Key(Kind.NUMBERS, label = "123", width = 1.25f) else Key(Kind.LETTERS, label = "ABC", width = 1.25f),
-        Key(Kind.EMOJI, label = "☺", width = 1.25f),
+        Key(Kind.EMOJI, label = "☺", width = if (globe) 1f else 1.25f),
+        if (globe) Key(Kind.GLOBE, label = "🌐", width = 1f) else null,
         Key(Kind.CHAR, ","),
-        Key(Kind.SPACE, " ", label = spaceLabel(layout), width = 4f),
+        Key(Kind.SPACE, " ", label = spaceLabel(layout), width = if (globe) 3.25f else 4f),
         Key(Kind.CHAR, "."),
         Key(Kind.ENTER, label = "↵", width = 1.5f),
     )
@@ -56,11 +63,11 @@ object Keys {
     /** The space bar's word, in the keyboard's language. */
     fun spaceLabel(layout: Layout) = if (layout == Layout.QWERTY_ES) "espacio" else "espace"
 
-    fun rows(page: Page, layout: Layout = Layout.AZERTY): List<List<Key>> = when (page) {
+    fun rows(page: Page, layout: Layout = Layout.AZERTY, globe: Boolean = false): List<List<Key>> = when (page) {
         Page.LETTERS -> if (layout == Layout.AZERTY) azerty else qwertyEs
-        Page.NUMBERS -> numbers
+        Page.NUMBERS -> numbers(layout)
         Page.SYMBOLS -> symbols
-    } + listOf(bottom(page, layout))
+    } + listOf(bottom(page, layout, globe))
 
     /** Held down, a key offers these (the key's own first). Capitals follow the shift. */
     private val accents = mapOf(
@@ -70,8 +77,15 @@ object Keys {
         "?" to "? ¿", "!" to "! ¡", "ñ" to "ñ n", "0" to "0 °", "%" to "% ‰", "&" to "& §",
     ).mapValues { it.value.split(" ") }
 
-    fun accentsOf(text: String, upper: Boolean): List<String> {
-        val list = accents[text.lowercase()] ?: return emptyList()
+    /** In Spanish, its own accents first. */
+    private val spanishAccents = mapOf(
+        "a" to "a á à â ä æ", "e" to "e é è ê ë", "i" to "i í ï î ì",
+        "o" to "o ó ò ô ö œ", "u" to "u ú ü ù û", "n" to "n ñ", "c" to "c ç",
+    ).mapValues { it.value.split(" ") }
+
+    fun accentsOf(text: String, upper: Boolean, layout: Layout = Layout.AZERTY): List<String> {
+        val key = text.lowercase()
+        val list = (if (layout == Layout.QWERTY_ES) spanishAccents[key] else null) ?: accents[key] ?: return emptyList()
         return if (upper) list.map { it.uppercase() } else list
     }
 

@@ -132,6 +132,11 @@ object Device {
     /** Android's list of keyboards, to switch WuOS Clavier on. */
     val keyboardSettings get() = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
 
+    /** Android's page of WuOS Clavier's languages (one, the other or both). */
+    fun keyboardLanguages(context: Context) = Intent(Settings.ACTION_INPUT_METHOD_SUBTYPE_SETTINGS)
+        .putExtra(Settings.EXTRA_INPUT_METHOD_ID, keyboardId(context))
+        .putExtra(Intent.EXTRA_TITLE, "Langues du clavier WuOS")
+
     /** Android's small "choose a keyboard" window. */
     fun chooseKeyboard(context: Context) {
         context.getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()

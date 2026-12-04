@@ -73,6 +73,8 @@ interface Typist {
     fun moveCursor(steps: Int)
     /** The few characters before the cursor. */
     fun before(): CharSequence
+    /** The keyboard's other language (🌐). */
+    fun nextLanguage()
 }
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
@@ -85,8 +87,10 @@ class KeyboardState {
     /** Capitals at the start of sentences (not in an e-mail, a link, a password). */
     var autoCap = true
     var enterLabel by mutableStateOf("↵")
-    /** AZERTY or QWERTY (Spanish), as set in WuOS's Réglages. */
+    /** AZERTY or QWERTY (Spanish): the language chosen in Android. */
     var layout by mutableStateOf(app.wuos.home.Prefs.KeyboardLayout.AZERTY)
+    /** Both languages are on: the 🌐 key goes from one to the other. */
+    var globe by mutableStateOf(false)
     var enterIsAction by mutableStateOf(false)
 
     /** After each change of the text: a capital for a new sentence, unless the shift is locked. */
@@ -132,7 +136,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
     val scope = rememberCoroutineScope()
     val measurer = rememberTextMeasurer(cacheSize = 96)
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val rows = Keys.rows(state.page, state.layout)
+    val rows = Keys.rows(state.page, state.layout, state.globe)
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
@@ -199,6 +203,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             Kind.SYMBOLS -> state.page = Page.SYMBOLS
             Kind.LETTERS -> { state.page = Page.LETTERS; state.refreshCaps(typist) }
             Kind.EMOJI -> state.emojis = true
+            Kind.GLOBE -> typist.nextLanguage()
             Kind.SHIFT, Kind.DELETE -> {}
         }
     }
@@ -253,7 +258,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             t.done = true
                                         }
                                         Kind.CHAR -> {
-                                            val choices = Keys.accentsOf(hit.key.text, isUpper())
+                                            val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
                                             if (choices.size > 1) t.job = scope.launch {
                                                 delay(320)
                                                 val k = t.placed ?: return@launch
@@ -345,6 +350,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 big -> 23.sp
                 key.kind == Kind.CHAR -> 21.sp
                 key.kind == Kind.SHIFT || key.kind == Kind.DELETE || key.kind == Kind.EMOJI -> 21.sp
+                key.kind == Kind.GLOBE -> 19.sp
                 else -> 15.sp
             }
             var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize))

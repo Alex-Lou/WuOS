@@ -1,6 +1,9 @@
 package app.wuos.keyboard
 
 import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -46,6 +49,53 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         override fun before(): CharSequence = currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
+
+        // Only among WuOS Clavier's own languages, never to another keyboard.
+        override fun nextLanguage() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                switchToNextInputMethod(true)
+            } else {
+                val token = window.window?.attributes?.token ?: return
+                @Suppress("DEPRECATION")
+                imm()?.switchToNextInputMethod(token, true)
+            }
+        }
+    }
+
+    private fun imm() = getSystemService(InputMethodManager::class.java)
+
+    /** The letters of a language chosen in Android: Spanish QWERTY for Spanish, else AZERTY. */
+    private fun layoutOf(subtype: InputMethodSubtype?): Prefs.KeyboardLayout {
+        val tag = subtype?.languageTag?.takeIf { it.isNotEmpty() } ?: @Suppress("DEPRECATION") subtype?.locale.orEmpty()
+        return if (tag.startsWith("es")) Prefs.KeyboardLayout.QWERTY_ES else Prefs.KeyboardLayout.AZERTY
+    }
+
+    /** Both languages on in Android: the 🌐 key is shown. */
+    private fun bothLanguages(): Boolean {
+        val imm = imm() ?: return false
+        val me = imm.enabledInputMethodList.firstOrNull { it.packageName == packageName } ?: return false
+        return imm.getEnabledInputMethodSubtypeList(me, true).size > 1
+    }
+
+    /** The editor's action key (Envoyer, Buscar…), in the keyboard's language. */
+    private var action = EditorInfo.IME_ACTION_NONE
+
+    private fun enterLabel() {
+        val spanish = state.layout == Prefs.KeyboardLayout.QWERTY_ES
+        state.enterLabel = if (!state.enterIsAction) "↵" else when (action) {
+            EditorInfo.IME_ACTION_SEND -> if (spanish) "Enviar" else "Envoyer"
+            EditorInfo.IME_ACTION_SEARCH -> if (spanish) "Buscar" else "Chercher"
+            EditorInfo.IME_ACTION_NEXT -> if (spanish) "Siguiente" else "Suivant"
+            EditorInfo.IME_ACTION_GO -> if (spanish) "Ir" else "Aller"
+            else -> "OK"
+        }
+    }
+
+    // The language changed (🌐, or in Android): its letters, its space bar, its words.
+    override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
+        super.onCurrentInputMethodSubtypeChanged(newSubtype)
+        state.layout = layoutOf(newSubtype)
+        enterLabel()
     }
 
     override fun onCreate() {
@@ -77,8 +127,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // WuOS's look, as chosen in Personnaliser (a small file, read each time the keyboard opens).
         val prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
         applyLook(prefs)
-        state.layout = prefs.keyboard
-        val spanish = prefs.keyboard == Prefs.KeyboardLayout.QWERTY_ES
+        state.layout = layoutOf(imm()?.currentInputMethodSubtype)
+        state.globe = bothLanguages()
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
@@ -93,20 +143,14 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             state.shift = KeyboardState.Shift.OFF
         }
         state.page = if (numeric) Keys.Page.NUMBERS else Keys.Page.LETTERS
-        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+        action = info.imeOptions and EditorInfo.IME_MASK_ACTION
         val noAction = info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 ||
             info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
         state.enterIsAction = !noAction && action in setOf(
             EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_SEND,
             EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_DONE,
         )
-        state.enterLabel = if (!state.enterIsAction) "↵" else when (action) {
-            EditorInfo.IME_ACTION_SEND -> if (spanish) "Enviar" else "Envoyer"
-            EditorInfo.IME_ACTION_SEARCH -> if (spanish) "Buscar" else "Chercher"
-            EditorInfo.IME_ACTION_NEXT -> if (spanish) "Siguiente" else "Suivant"
-            EditorInfo.IME_ACTION_GO -> if (spanish) "Ir" else "Aller"
-            else -> "OK"
-        }
+        enterLabel()
         state.refreshCaps(typist)
     }
 

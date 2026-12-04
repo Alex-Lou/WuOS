@@ -210,12 +210,12 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit) {
 
 /**
  * WuOS Clavier's settings, here only (never in the keyboard): switch it
- * on, choose it, and its letters (AZERTY in French or QWERTY in Spanish).
+ * on, choose it, and its languages in Android (French AZERTY, Spanish
+ * QWERTY: one, the other or both, then 🌐 on the keyboard).
  */
 @Composable
 private fun KeyboardSettings(model: WuModel) {
     val context = LocalContext.current
-    val prefs = model.prefs
     var on by remember { mutableStateOf(Device.keyboardOn(context)) }
     var inUse by remember { mutableStateOf(Device.keyboardInUse(context)) }
     LifecycleResumeEffect(Unit) {
@@ -233,24 +233,10 @@ private fun KeyboardSettings(model: WuModel) {
             !inUse -> Line("Choisir le clavier WuOS", color = Wu.teal) { Device.chooseKeyboard(context) }
             else -> Note("Le clavier WuOS est le clavier du téléphone.")
         }
-        Pick("Français (AZERTY)", prefs.keyboard == Prefs.KeyboardLayout.AZERTY) { model.updatePrefs(prefs.copy(keyboard = Prefs.KeyboardLayout.AZERTY)) }
-        Pick("Español (QWERTY)", prefs.keyboard == Prefs.KeyboardLayout.QWERTY_ES) { model.updatePrefs(prefs.copy(keyboard = Prefs.KeyboardLayout.QWERTY_ES)) }
-    }
-}
-
-/** One of a few choices: a check on the chosen one; the whole line chooses. */
-@Composable
-private fun Pick(text: String, on: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Wu.teal, modifier = Modifier.size(20.dp))
+        if (on) {
+            Line("Langues : Français (AZERTY), Español (QWERTY)") { Installed.start(context, Device.keyboardLanguages(context)) }
+            Note("Active les deux pour passer de l'une à l'autre avec la touche 🌐 du clavier.")
+        }
     }
 }
 
