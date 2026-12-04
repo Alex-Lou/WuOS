@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.sp
 import app.wuos.home.Prefs
 import app.wuos.apps.BubbleShapes
 import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.luminance
 import app.wuos.system.Agenda
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.result.contract.ActivityResultContracts
@@ -728,14 +727,12 @@ internal fun ShapePicker(sample: String?, selected: Prefs.Shape, color: Long?, o
 
 /**
  * A shape alone, in the bubbles' [color] or the main colour, made lighter
- * on a dark theme and darker on a light one so it always stands out.
+ * on a dark theme or darker on a light one when it would not stand out.
  * « D'origine » (each app keeps its own icon): only its outline.
  */
 @Composable
 private fun ShapeGlyph(shape: Prefs.Shape, color: Long?, modifier: Modifier) {
-    val base = color?.let { Color(it.toInt()) } ?: Wu.teal
-    val darkTheme = Wu.bg.luminance() < 0.4f
-    val fill = if (darkTheme) lerp(base, Color.White, 0.25f) else lerp(base, Color.Black, 0.25f)
+    val fill = readableOn(color?.let { Color(it.toInt()) } ?: Wu.teal, Wu.bg, Wu.palette.light)
     Canvas(modifier) {
         val path = BubbleShapes.path(shape, size.minDimension).asComposePath()
         if (shape == Prefs.Shape.NATURAL) drawPath(path, fill, style = Stroke(2.dp.toPx())) else drawPath(path, fill)

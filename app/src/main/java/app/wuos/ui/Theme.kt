@@ -290,12 +290,36 @@ fun Prefs.palette(): Palette =
  */
 fun Palette.withAccent(accent: Long?, accent2: Long? = null): Palette {
     if (accent == null) return this
-    val c = Color(accent.toInt())
+    val c = readableOn(Color(accent.toInt()), bg, light)
     return copy(
         accent = c,
-        accent2 = accent2?.let { Color(it.toInt()) } ?: lerp(c, if (light) Color.Black else Color.White, 0.25f),
+        accent2 = accent2?.let { readableOn(Color(it.toInt()), bg, light) } ?: lerp(c, if (light) Color.Black else Color.White, 0.25f),
         onAccent = if (c.luminance() > 0.5f) Color(0xFF14101A) else Color.White,
     )
+}
+
+/** WCAG contrast ratio of two colours (1 to 21). */
+fun contrast(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/**
+ * [c] as a chosen main colour, readable on [bg]: kept if it already is
+ * (contrast 3 or more, as for titles and icons), else darkened on a light
+ * theme, lightened on a dark one, step by step until it is (yellow on Papier
+ * becomes a deep gold).
+ */
+fun readableOn(c: Color, bg: Color, light: Boolean): Color {
+    val toward = if (light) Color.Black else Color.White
+    var out = c
+    var step = 0
+    while (contrast(out, bg) < 3f && step < 24) {
+        step++
+        out = lerp(c, toward, step * 0.04f)
+    }
+    return out
 }
 
 /** The page's background: plain, or the theme's gradient. */
