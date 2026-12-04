@@ -73,6 +73,17 @@ class CatalogTest {
     }
 
     @Test
+    fun ourAppsAreComparedByTheirBuildNumber() {
+        // Lumo 8 out 44 min after Lumo 7 was installed: seen anyway.
+        val lumo8 = Release("v0.1.8-build.8", "u", publishedAt = 10_000_000L)
+        assertTrue(Catalog.isNewer(lumo8, installedAt = 9_000_000L, installedCode = 7))
+        assertFalse(Catalog.isNewer(lumo8, installedAt = 0L, installedCode = 8))
+        assertFalse(Catalog.isNewer(lumo8, installedAt = 0L, installedCode = 9))
+        // No build number in the tag: by the dates, as before.
+        assertTrue(Catalog.isNewer(Release("messenger-v38", "u", publishedAt = 10_000_000L), installedAt = 0L, installedCode = 1))
+    }
+
+    @Test
     fun theLatestTagIsReadFromTheWebRedirect() {
         assertEquals("v0.1.29-build.29", Catalog.tagOfLocation("https://github.com/Alex-Lou/WuOS/releases/tag/v0.1.29-build.29"))
         assertNull(Catalog.tagOfLocation("https://github.com/Alex-Lou/WuOS/releases"))

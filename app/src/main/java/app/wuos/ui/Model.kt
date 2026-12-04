@@ -210,7 +210,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     private fun findUpdates() {
         val pm = getApplication<Application>().packageManager
         updates = releases.filter { (pkg, release) ->
-            runCatching { Catalog.isNewer(release, pm.getPackageInfo(pkg, 0).lastUpdateTime) }.getOrDefault(false)
+            runCatching {
+                val info = pm.getPackageInfo(pkg, 0)
+                Catalog.isNewer(release, info.lastUpdateTime, androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info))
+            }.getOrDefault(false)
         }.keys
     }
 

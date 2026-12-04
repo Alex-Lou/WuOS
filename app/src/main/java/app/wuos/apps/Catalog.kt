@@ -148,11 +148,18 @@ object Catalog {
     }
 
     /**
-     * Is [release] newer than the installed app, last installed or updated
-     * at [installedAt]? Published more than an hour after it: yes (an APK
-     * installed from the release itself is always installed after it).
+     * Is [release] newer than the installed app? Its tag ends with « -build.N »
+     * (our apps: N is their versionCode): N above [installedCode]. Otherwise
+     * (MemoChat, RPSLS…): published more than an hour after the app was last
+     * installed or updated, at [installedAt] (an APK installed from the release
+     * itself is always installed after it). By the dates alone, a release out
+     * less than an hour after the one installed was never seen (Lumo 7 → 8).
      */
-    fun isNewer(release: Release, installedAt: Long): Boolean = release.publishedAt > installedAt + 3_600_000L
+    fun isNewer(release: Release, installedAt: Long, installedCode: Long? = null): Boolean {
+        val build = Regex("""-build\.(\d+)$""").find(release.tag)?.groupValues?.get(1)?.toLongOrNull()
+        if (build != null && installedCode != null) return build > installedCode
+        return release.publishedAt > installedAt + 3_600_000L
+    }
 
     // ------------------------------------------------------------- network
 
