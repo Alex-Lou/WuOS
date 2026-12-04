@@ -186,18 +186,19 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
         val proposal = state.proposal
         val clip = state.clip
         val band = state.suggesting && state.layout == app.wuos.home.Prefs.KeyboardLayout.AZERTY
-        if (!state.emojis && (band || state.canDictate || proposal != null || clip != null)) {
+        // The 🎤 (held « , »): its band only while it listens, writes, or says why it can't.
+        val dictating = state.dictation != Dictating.OFF || state.dictationNote != null
+        if (!state.emojis && (band || dictating || proposal != null || clip != null)) {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    val note = state.dictationNote
                     when {
-                        state.dictation != Dictating.OFF || note != null -> DictationNote(state)
+                        dictating -> DictationNote(state)
                         proposal != null -> ProposalBar(proposal, typist)
                         clip != null -> ClipBar(clip, typist)
                         // The band stays (empty): the keys don't jump when a word is proposed.
                     }
                 }
-                if (state.canDictate) MicButton(state, typist)
+                if (state.dictation != Dictating.OFF) MicButton(state, typist)
             }
         }
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
@@ -252,7 +253,9 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         when (key.kind) {
             Kind.CHAR -> {
                 val p = popup
-                if (t.long && p != null) {
+                if (t.long && p != null && p.choices[p.selected] == Keys.MIC) {
+                    typist.dictate()
+                } else if (t.long && p != null) {
                     typist.type(p.choices[p.selected])
                     if (state.shift == KeyboardState.Shift.ONCE) state.shift = KeyboardState.Shift.OFF
                     state.refreshCaps(typist)
@@ -351,7 +354,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             typist.chooseKeyboard()
                                         }
                                         Kind.CHAR -> {
-                                            val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
+                                            val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout).filter { it != Keys.MIC || state.canDictate }
                                             if (choices.size > 1) t.job = scope.launch {
                                                 delay(320)
                                                 val k = t.placed ?: return@launch
@@ -804,7 +807,7 @@ private fun DictationNote(state: KeyboardState) {
     }
 }
 
-/** The 🎤 at the end of the band: touched, it listens; touched again (■), it stops and writes. */
+/** While the 🎤 listens: ■ at the end of the band stops it and writes; while the server writes, a spinner. */
 @Composable
 private fun MicButton(state: KeyboardState, typist: Typist) {
     val view = LocalView.current
