@@ -53,8 +53,17 @@ object Family {
     /** Not an APK: WuOS's own Agenda (the phone's calendars, and « WuOS », one on the phone only). */
     const val AGENDA = "wuos.agenda"
 
+    /** Not an APK: WuOS's own phone app (calls, recents, favourites, keypad), opened inside WuOS. */
+    const val PHONE = "wuos.phone"
+
+    /** Not an APK: WuOS's own SMS app, opened inside WuOS. */
+    const val MESSAGES = "wuos.messages"
+
     /** Not an APK: WuOS's own remote for the PC (through KDE Connect on the PC), opened inside WuOS. */
     const val REMOTE = "wuos.remote"
+
+    /** WuOS's own screens shown as apps: nothing to uninstall. */
+    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES)
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"

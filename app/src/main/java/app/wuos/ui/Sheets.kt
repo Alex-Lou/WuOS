@@ -159,7 +159,7 @@ fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> U
         }
         // Its page in WuOS (size, use, permissions…); Android's own is one touch further.
         Action("Infos de l'app") { onInfo(); onDismiss() }
-        if (pkg != Family.DASH && pkg != context.packageName) {
+        if (pkg !in Family.ownScreens && pkg != context.packageName) {
             Action("Désinstaller", color = Wu.danger) { Installed.uninstall(context, pkg); onDismiss() }
         }
         }

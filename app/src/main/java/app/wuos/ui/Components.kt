@@ -154,6 +154,12 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
         }
         return
     }
+    if (pkg == Family.PHONE || pkg == Family.MESSAGES) {
+        Box(Modifier.size(size).clip(iconShape)) {
+            Image(painterResource(if (pkg == Family.PHONE) R.drawable.ic_phone_app else R.drawable.ic_messages), contentDescription = null, modifier = Modifier.size(size))
+        }
+        return
+    }
     if (pkg == Family.REMOTE) {
         Box(Modifier.size(size).clip(iconShape)) {
             Image(painterResource(R.drawable.ic_remote), contentDescription = null, modifier = Modifier.size(size))

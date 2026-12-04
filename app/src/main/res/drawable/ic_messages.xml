@@ -1,0 +1,16 @@
+<!-- Messages: a speech bubble on a dark WuOS tile (WuOS's own SMS app, shown as an app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1C1420"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#FF7D96"
+        android:pathData="M30,26 L78,26 A10,10 0 0 1 88,36 L88,64 A10,10 0 0 1 78,74 L50,74 L34,86 L36,74 L30,74 A10,10 0 0 1 20,64 L20,36 A10,10 0 0 1 30,26 Z" />
+    <path
+        android:fillColor="#2B0F18"
+        android:pathData="M36,50 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z M50,50 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z M64,50 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+</vector>
