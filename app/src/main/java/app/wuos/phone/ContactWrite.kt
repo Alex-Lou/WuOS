@@ -21,7 +21,7 @@ import java.io.ByteArrayOutputStream
 /**
  * What WuOS changes in the phone's contacts (with the « write contacts »
  * permission, asked the first time): delete one, its photo, its ringtone.
- * Its name and numbers are changed in Android's own editor. Blocking a
+ * Its name and numbers: ContactForm (WuOS's editor). Blocking a
  * number is Android's (only the phone's default call app may): WuOS copies
  * the number and opens Android's « blocked numbers ». Each returns false
  * when Android refused; nothing leaves the phone.

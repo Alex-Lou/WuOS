@@ -219,19 +219,5 @@ object PhoneData {
     fun openInSmsApp(context: Context, addresses: List<String>) =
         start(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + addresses.joinToString(";"))))
 
-    /** Android's page for adding a contact, with the number already in. */
-    fun addContact(context: Context, number: String) = start(
-        context,
-        Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE, number),
-    )
-
-    /** Android's page for creating a new contact (empty). */
-    fun newContact(context: Context) =
-        start(context, Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
-
-    /** Android's « edit » page of a contact (name, numbers…), back to WuOS once saved. */
-    fun showContact(context: Context, id: Long) =
-        start(context, Intent(Intent.ACTION_EDIT, android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id)).putExtra("finishActivityOnSaveCompleted", true))
-
     private fun start(context: Context, intent: Intent) = app.wuos.apps.Installed.start(context, intent)
 }

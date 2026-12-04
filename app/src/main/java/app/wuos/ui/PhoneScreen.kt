@@ -139,8 +139,8 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
 
 /**
  * WuOS's Contacts: the searchable A→Z list, with « + » to create a contact
- * (Android's own editor), a tap to open a person (call / message / modifier).
- * Reuses the phone's list and sheet; create/edit/delete all go through Android.
+ * (WuOS's own editor), a tap to open a person (call / message / modifier).
+ * Reuses the phone's list and sheet.
  */
 @Composable
 fun ContactsScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Unit) {
@@ -149,18 +149,20 @@ fun ContactsScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) ->
     var granted by remember { mutableStateOf(PhoneData.hasAll(context, PhoneData.CONTACTS)) }
     var shown by remember { mutableStateOf<Who?>(null) }
     val ask = remember { SimAsk() }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) ContactEditor(null) { creating = false }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Header("Contacts", onBack) {
             if (granted) Box(
-                Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Nouveau contact") { PhoneData.newContact(context) },
+                Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Nouveau contact") { creating = true },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Add, contentDescription = "Nouveau contact", tint = Wu.teal) }
         }
         if (!granted) {
             PermissionCard(
                 "Contacts dans WuOS",
-                "Pour afficher et ouvrir tes contacts d'ici, WuOS a besoin de les lire. Tout reste sur le téléphone ; créer ou modifier un contact passe par l'éditeur d'Android.",
+                "Pour afficher et ouvrir tes contacts d'ici, WuOS a besoin de les lire. Tout reste sur le téléphone ; tu crées et modifies tes contacts ici aussi.",
                 PhoneData.CONTACTS,
             ) { granted = PhoneData.hasAll(context, PhoneData.CONTACTS); store.reload() }
             return@Column
@@ -433,7 +435,7 @@ private fun ContactSheet(who: Who, calls: List<CallGroup>, onDismiss: () -> Unit
 }
 
 /**
- * What can be done with a contact from its sheet: change it (Android's
+ * What can be done with a contact from its sheet: change it (WuOS's
  * editor), its photo, its ringtone, block it, delete it. Writing in the
  * contacts asks Android's permission the first time.
  */
@@ -490,6 +492,14 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
         setRingtone(it)
     }
     var deleting by remember { mutableStateOf(false) }
+    // WuOS's editor: this contact (Modifier) or a new one with this number (Ajouter aux contacts).
+    var editing by remember { mutableStateOf<Long?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    if (editing != null || adding) ContactEditor(editing, if (adding) who.number else null) { saved ->
+        editing = null
+        adding = false
+        if (saved) onDeleted() // the sheet closes; the list shows the new name
+    }
 
     fun block() {
         if (ContactWrite.block(context, number)) say("Numéro copié : collez-le dans « Numéros bloqués »")
@@ -498,7 +508,7 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
 
     if (p != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WideButton("Modifier", Modifier.weight(1f), quiet = true) { PhoneData.showContact(context, p.id) }
+            WideButton("Modifier", Modifier.weight(1f), quiet = true) { editing = p.id }
             WideButton("Photo", Modifier.weight(1f), quiet = true) {
                 withWrite { pickPhoto.launch(FoldUp.pick(context, "image/*")) }
             }
@@ -514,7 +524,7 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
         }
     } else if (who.number.isNotBlank()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WideButton("Ajouter aux contacts", Modifier.weight(1f), quiet = true) { PhoneData.addContact(context, who.number) }
+            WideButton("Ajouter aux contacts", Modifier.weight(1f), quiet = true) { adding = true }
             WideButton("Bloquer", Modifier.weight(1f), quiet = true) { block() }
         }
     }
