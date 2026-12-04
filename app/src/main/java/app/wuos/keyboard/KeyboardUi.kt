@@ -98,7 +98,16 @@ interface Typist {
     fun newLine()
     /** Two spaces quickly: the space just typed becomes « . ». */
     fun stop()
+    /** The word proposed above the keys: written instead of the one typed. */
+    fun accept()
 }
+
+/**
+ * A word proposed instead of [typed] (one or two letters seemed wrong):
+ * while the word is typed ([end] null), or just after it ([end]: the space
+ * or mark typed after). Never written without a tap; gone at the next letter.
+ */
+class Proposal(val typed: String, val word: String, val end: String?)
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
 class KeyboardState {
@@ -121,6 +130,9 @@ class KeyboardState {
     /** A word shown a moment on the space bar (the new style's name). */
     var notice by mutableStateOf<String?>(null)
     var enterIsAction by mutableStateOf(false)
+    /** The corrector is on for this field: a band above the keys keeps the place of its proposals. */
+    var suggesting by mutableStateOf(false)
+    var proposal by mutableStateOf<Proposal?>(null)
 
     /** After each change of the text: a capital for a new sentence, unless the shift is locked. */
     fun refreshCaps(typist: Typist) {
@@ -158,7 +170,15 @@ private class Drop(val x: Float, val y: Float, val start: Long)
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
     val bg = keyLook(state.style).bg
     Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
-        state.clip?.let { if (!state.emojis) ClipBar(it, typist) }
+        val proposal = state.proposal
+        val clip = state.clip
+        when {
+            state.emojis -> {}
+            proposal != null -> ProposalBar(proposal, typist)
+            clip != null -> ClipBar(clip, typist)
+            // The band stays (empty): the keys don't jump when a word is proposed.
+            state.suggesting && state.layout == app.wuos.home.Prefs.KeyboardLayout.AZERTY -> Box(Modifier.fillMaxWidth().height(48.dp))
+        }
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }
 }
@@ -713,6 +733,35 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette):
             text = Color.White, specialText = Color.White, actionText = Color.Black,
             light = false, glass = false, bold = true,
         )
+    }
+}
+
+/** Above the keys: the word proposed, touched to be written instead of the one typed. */
+@Composable
+private fun ProposalBar(p: Proposal, typist: Typist) {
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Wu.teal.copy(alpha = 0.16f))
+                .clickable(onClickLabel = "Écrire ${p.word} au lieu de ${p.typed}") {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    typist.accept()
+                }
+                .padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                p.word, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

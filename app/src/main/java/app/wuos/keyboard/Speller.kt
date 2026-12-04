@@ -1,0 +1,174 @@
+package app.wuos.keyboard
+
+import java.io.BufferedReader
+import java.text.Normalizer
+
+/**
+ * The French words of the keyboard (Lexique 3.83, lexique.org, CC BY-SA 4.0:
+ * 125 000 words, each with how often it is used, 0 to 20), on the phone,
+ * nothing sent. Says whether a word exists, puts back the accents of a word
+ * that has only one way to be written, and finds the word meant when one or
+ * two letters are wrong, to PROPOSE it (never written without a tap).
+ * Without Android: tested on its own (SpellerTest).
+ */
+class Speller private constructor(private val words: Array<String>, private val freq: ByteArray) {
+
+    /** Without accents → the words written with them (« etre » → être). */
+    private val folded: Map<String, IntArray> = buildMap<String, MutableList<Int>> {
+        words.forEachIndexed { i, w -> val f = fold(w); if (f != w) getOrPut(f) { mutableListOf() }.add(i) }
+    }.mapValues { it.value.toIntArray() }
+
+    private fun index(w: String) = words.binarySearch(w)
+
+    /** How often the word is used (0 to 20), or -1 if it is not a word. */
+    fun frequency(word: String): Int = index(norm(word)).let { if (it >= 0) freq[it].toInt() else -1 }
+
+    fun isWord(word: String) = frequency(word) >= 0
+
+    /** Some word starts with [start]: it may still be being typed. */
+    fun startsAWord(start: String): Boolean {
+        val s = norm(start)
+        val i = index(s)
+        if (i >= 0) return true
+        val at = -i - 1
+        return at < words.size && words[at].startsWith(s)
+    }
+
+    /**
+     * [typed] is not a word, and written with accents it is one, only one:
+     * that one (« deja » → déjà, « etait » → était). Null if it is a word, or
+     * if the accents could make several (then [propose] offers the likeliest).
+     */
+    fun accents(typed: String): String? {
+        if (!plain(typed) || isWord(typed)) return null
+        val all = folded[fold(norm(typed))] ?: return null
+        return if (all.size == 1) shaped(words[all[0]], typed) else null
+    }
+
+    /**
+     * The word most likely meant by [typed] (not a word): its accents, one or
+     * two letters wrong, missing, doubled or swapped, or a key next to the
+     * space bar touched instead of a space (« quenje » → que je). Null if
+     * nothing is likely enough.
+     */
+    fun propose(typed: String): String? {
+        if (!plain(typed) || typed.length < 2 || isWord(typed)) return null
+        val w = norm(typed)
+        val best = HashMap<String, Double>()
+        fun offer(candidate: String, cost: Double) {
+            val f = frequency(candidate)
+            if (f < 0) return
+            val score = f - cost
+            if (score > (best[candidate] ?: Double.NEGATIVE_INFINITY)) best[candidate] = score
+        }
+        folded[fold(w)]?.forEach { offer(words[it], 0.5) }
+        val near = edits(w)
+        near.forEach { (c, cost) -> offer(c, cost) }
+        // Two words glued: a key near the space bar instead of the space, or no space at all.
+        for (i in 1 until w.length - 1) {
+            val a = w.substring(0, i)
+            val b = w.substring(i + 1)
+            if (w[i] in NEAR_SPACE && b.isNotEmpty()) pair(a, b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
+            pair(w.substring(0, i), w.substring(i))?.let { (s, f) -> if (f >= 12) best.merge(s, f - 3.0, ::maxOf) }
+        }
+        // Nothing one letter away: two letters (common words only).
+        if (best.isEmpty() && w.length >= 5) {
+            for ((c, cost) in near) for ((c2, cost2) in edits(c, all = false)) {
+                val f = frequency(c2)
+                if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
+            }
+        }
+        val (word, score) = best.maxByOrNull { it.value } ?: return null
+        return if (score >= MIN_SCORE) shaped(word, typed) else null
+    }
+
+    /** Two real words, with the less used one's frequency. */
+    private fun pair(a: String, b: String): Pair<String, Int>? {
+        val fa = frequency(a)
+        val fb = frequency(b)
+        if (fa < 0 || fb < 0 || a.length + b.length < 3) return null
+        // One letter alone is a word only for a few (à, a, y…): those are common.
+        if ((a.length == 1 && fa < 15) || (b.length == 1 && fb < 15)) return null
+        return "$a $b" to minOf(fa, fb)
+    }
+
+    /**
+     * The strings one change away from [w], with what the change costs: a
+     * neighbouring key is a small slip, any other letter a bigger one.
+     * [all] false: only the common slips (for a second change).
+     */
+    private fun edits(w: String, all: Boolean = true): List<Pair<String, Double>> {
+        val out = ArrayList<Pair<String, Double>>()
+        for (i in w.indices) {
+            out += (w.removeRange(i, i + 1) to 2.5) // a letter too many
+            if (i + 1 < w.length) out += (w.substring(0, i) + w[i + 1] + w[i] + w.substring(i + 2) to 2.0) // two swapped
+            val base = fold(w[i].toString()).firstOrNull() ?: w[i]
+            for (c in LETTERS) {
+                if (c == w[i]) continue
+                val near = (fold(c.toString()).firstOrNull() ?: c) in neighbours(base)
+                if (!all && !near) continue
+                out += (w.substring(0, i) + c + w.substring(i + 1) to if (near) 2.0 else 4.0)
+            }
+        }
+        if (all) for (i in 0..w.length) for (c in LETTERS) out += (w.substring(0, i) + c + w.substring(i) to 3.0) // a letter missing
+        return out
+    }
+
+    /** [word] written as [typed] was: a capital first, or all in capitals. */
+    private fun shaped(word: String, typed: String): String = when {
+        typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
+        typed.first().isUpperCase() -> word.replaceFirstChar { it.uppercase() }
+        else -> word
+    }
+
+    companion object {
+        /** Below this (frequency minus the cost of the changes), nothing is proposed. */
+        private const val MIN_SCORE = 4.0
+
+        private const val LETTERS = "abcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûüœ'"
+
+        /** The letters of AZERTY's bottom row that are just above the space bar. */
+        private const val NEAR_SPACE = "xcvbn"
+
+        private val ROWS = listOf("azertyuiop" to 0.0, "qsdfghjklm" to 0.0, "wxcvbn'" to 1.5)
+
+        private val place: Map<Char, Pair<Double, Int>> = buildMap {
+            ROWS.forEachIndexed { r, (keys, shift) -> keys.forEachIndexed { i, c -> put(c, (i + shift) to r) } }
+        }
+
+        /** The keys around [c] on AZERTY (a finger landing a little beside it). */
+        private val neighbourCache = HashMap<Char, Set<Char>>()
+        private fun neighbours(c: Char): Set<Char> = neighbourCache.getOrPut(c) {
+            val (x, r) = place[c] ?: return@getOrPut emptySet()
+            place.filter { (k, p) -> k != c && Math.abs(p.second - r) <= 1 && Math.abs(p.first - x) <= 1.0 }.keys
+        }
+
+        /** Letters only (an apostrophe or a hyphen inside): a word, not a number, an address, a code. */
+        private fun plain(s: String) = s.isNotEmpty() && s.first().isLetter() && s.all { it.isLetter() || it == '\'' || it == '’' || it == '-' }
+
+        private fun norm(s: String) = s.lowercase().replace('’', '\'')
+
+        /** Without accents (œ, æ as two letters). */
+        fun fold(s: String): String = Normalizer.normalize(s.replace("œ", "oe").replace("æ", "ae"), Normalizer.Form.NFD)
+            .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+
+        /** Reads the list: « word<TAB>frequency », sorted, lines starting with # skipped. */
+        fun read(reader: BufferedReader): Speller {
+            val words = ArrayList<String>(130_000)
+            val freq = ArrayList<Byte>(130_000)
+            reader.forEachLine { line ->
+                if (line.isEmpty() || line.startsWith("#")) return@forEachLine
+                val tab = line.indexOf('\t')
+                if (tab <= 0) return@forEachLine
+                words += line.substring(0, tab)
+                freq += (line.substring(tab + 1).toIntOrNull() ?: 0).toByte()
+            }
+            return Speller(words.toTypedArray(), freq.toByteArray())
+        }
+
+        fun of(vararg entries: Pair<String, Int>): Speller {
+            val sorted = entries.sortedBy { it.first }
+            return Speller(sorted.map { it.first }.toTypedArray(), sorted.map { it.second.toByte() }.toByteArray())
+        }
+    }
+}

@@ -1,0 +1,56 @@
+package app.wuos.keyboard
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class SpellerTest {
+    companion object {
+        // The real list, as in the app.
+        val fr: Speller by lazy { File("src/main/assets/fr_words.txt").bufferedReader().use { Speller.read(it) } }
+    }
+
+    @Test fun knowsTheWords() {
+        assertTrue(fr.isWord("femme"))
+        assertTrue(fr.isWord("Aujourd’hui"))
+        assertFalse(fr.isWord("femle"))
+        assertTrue(fr.startsAWord("fem"))
+        assertFalse(fr.startsAWord("femle"))
+    }
+
+    @Test fun accentsWithOnlyOneWayAreFinished() {
+        assertEquals("déjà", fr.accents("deja"))
+        assertEquals("était", fr.accents("etait"))
+        assertEquals("Déjà", fr.accents("Deja"))
+        // A word already: left as it is (a / à, ou / où, la / là…).
+        assertNull(fr.accents("a"))
+        assertNull(fr.accents("ou"))
+        assertNull(fr.accents("cote"))
+    }
+
+    // The examples typed by hand, on the phone.
+    @Test fun proposesTheWordMeant() {
+        assertEquals("femme", fr.propose("femle"))
+        assertEquals("mieux", fr.propose("lmieux"))
+        assertEquals("que je", fr.propose("quenje"))
+        assertEquals("bonjour", fr.propose("bonjoir"))
+        assertEquals("Merci", fr.propose("Mercu"))
+    }
+
+    @Test fun proposesNothingForAWordOrNoise() {
+        assertNull(fr.propose("femme"))
+        assertNull(fr.propose("xqzwkv"))
+        assertNull(fr.propose("x"))
+        assertNull(fr.propose("06123456"))
+        assertNull(fr.propose("a@b"))
+    }
+
+    @Test fun smallLists() {
+        val s = Speller.of("chat" to 15, "chien" to 15, "chaton" to 5)
+        assertEquals("chat", s.propose("chzt"))
+        assertNull(s.propose("chat"))
+    }
+}

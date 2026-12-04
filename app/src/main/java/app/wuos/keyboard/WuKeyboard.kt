@@ -26,9 +26,10 @@ import app.wuos.ui.applyLook
 
 /**
  * "WuOS Clavier": the phone's keyboard, in every app, in WuOS's colours and
- * font (read from WuOS's settings each time it opens). No suggestion,
- * nothing sent anywhere: it types what is touched, and, if switched on in
- * Réglages, puts back a few forgotten accents and apostrophes ([Corrector]).
+ * font (read from WuOS's settings each time it opens). Nothing sent
+ * anywhere: it types what is touched, and, if switched on in Réglages, puts
+ * back forgotten accents and apostrophes ([Corrector], [Speller]) and
+ * proposes, above the keys, the word meant when one seems mistyped.
  */
 class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -51,26 +52,54 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     private val typist = object : Typist {
         override fun type(text: String) {
             state.clip = null // typing: the 📋 bar goes
+            forgetProposal() // the next letter: the proposal goes
             val ic = currentInputConnection ?: return
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
-            val fix = if (correct && ends && state.layout == Prefs.KeyboardLayout.AZERTY && ic.getSelectedText(0).isNullOrEmpty()) {
-                Corrector.fixLast(ic.getTextBeforeCursor(40, 0) ?: "", kept)
-            } else null
+            val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && ic.getSelectedText(0).isNullOrEmpty()
+            val before = if (french) ic.getTextBeforeCursor(40, 0) ?: "" else ""
+            // At a space or a mark: the hand list first (ça, j'ai…), then the accents with only one way.
+            var fix = if (french && ends) Corrector.fixLast(before, kept) else null
+            val word = if (french) lastWord(if (ends) before else "$before$text") else null
+            if (fix == null && ends && word != null && word.lowercase() != kept) speller?.accents(word)?.let { fix = Corrector.Fix(word, it) }
+            val wasKept = kept
             if (ends) kept = null
-            if (fix == null) {
+            val done = fix
+            if (done == null) {
                 undo = null
                 ic.commitText(text, 1)
+                // Not a word (and, while typed, no word starts so): a proposal, not written.
+                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null)
                 return
             }
             ic.beginBatchEdit()
-            ic.deleteSurroundingText(fix.word.length, 0)
-            ic.commitText(fix.replacement + text, 1)
+            ic.deleteSurroundingText(done.word.length, 0)
+            ic.commitText(done.replacement + text, 1)
             ic.endBatchEdit()
-            undo = Undo(fix.word, fix.replacement + text, text)
+            undo = Undo(done.word, done.replacement + text, text)
+        }
+
+        override fun accept() {
+            val p = state.proposal ?: return
+            forgetProposal()
+            val ic = currentInputConnection ?: return
+            val end = p.end ?: ""
+            val typed = p.typed + end
+            // Only if the text is still as it was (the cursor not moved meanwhile).
+            if (ic.getTextBeforeCursor(typed.length, 0)?.toString() != typed) return
+            // While typed: a space after it, as on an iPhone.
+            val after = p.end ?: " "
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(typed.length, 0)
+            ic.commitText(p.word + after, 1)
+            ic.endBatchEdit()
+            // ⌫ just after: the word as typed comes back.
+            undo = Undo(p.typed, p.word + after, end)
+            state.refreshCaps(this)
         }
 
         override fun stop() {
             undo = null
+            forgetProposal()
             val ic = currentInputConnection ?: return
             ic.beginBatchEdit()
             ic.deleteSurroundingText(1, 0)
@@ -80,6 +109,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun paste() {
             undo = null
+            forgetProposal()
             val text = clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@WuKeyboard)
             if (!text.isNullOrEmpty()) currentInputConnection?.commitText(text, 1)
             dismissClip()
@@ -94,6 +124,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // A key event, not "delete one char": the app removes a whole emoji, or the selection.
         // Just after a correction: the word as it was typed comes back instead.
         override fun delete() {
+            forgetProposal()
             val u = undo
             undo = null
             val ic = currentInputConnection
@@ -109,17 +140,18 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         // The app's own action (Envoyer, Rechercher…) when it has one, else a new line.
-        override fun enter() { undo = null; sendKeyChar('\n') }
+        override fun enter() { undo = null; forgetProposal(); sendKeyChar('\n') }
 
         override fun moveCursor(steps: Int) {
             undo = null
+            forgetProposal()
             val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
             repeat(Math.abs(steps)) { sendDownUpKeyEvents(key) }
         }
 
         override fun before(): CharSequence = currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
-        override fun newLine() { undo = null; currentInputConnection?.commitText("\n", 1) }
+        override fun newLine() { undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
@@ -145,6 +177,48 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 imm()?.switchToNextInputMethod(token, true)
             }
         }
+    }
+
+    /** The French words (read once, in the background, the first time the corrector is on). */
+    @Volatile private var speller: Speller? = null
+    private var reading = false
+    private var proposing: kotlinx.coroutines.Job? = null
+
+    private fun readWords() {
+        if (speller != null || reading) return
+        reading = true
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            speller = runCatching { assets.open("fr_words.txt").bufferedReader().use { Speller.read(it) } }.getOrNull()
+            reading = false
+        }
+    }
+
+    private fun forgetProposal() {
+        proposing?.cancel()
+        proposing = null
+        state.proposal = null
+    }
+
+    /** Looks (in the background) for the word meant by [word]; shown above the keys if there is one. */
+    private fun propose(word: String, end: String?) {
+        val s = speller ?: return
+        if (word.length < 2) return
+        // Still being typed, and some word starts so: wait for the end of it.
+        if (end == null && s.startsAWord(word)) return
+        proposing = scope.launch {
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { s.propose(word) } ?: return@launch
+            state.proposal = Proposal(word, found, end)
+        }
+    }
+
+    /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
+    private fun lastWord(before: CharSequence): String? {
+        val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
+        if (run.isEmpty()) return null
+        val s = speller
+        val cut = run.lastIndexOfAny(charArrayOf('\'', '’'))
+        val word = if (cut >= 0 && s != null && !s.isWord(run)) run.substring(cut + 1) else run
+        return word.trimEnd('\'', '’', '-').takeIf { it.isNotEmpty() && it.first().isLetter() }
     }
 
     private fun imm() = getSystemService(InputMethodManager::class.java)
@@ -264,6 +338,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         correct = prefs.keyboardCorrect && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
         undo = null
         kept = null
+        forgetProposal()
+        state.suggesting = correct
+        if (correct) readWords()
         if (!restarting) {
             state.emojis = false
             state.shift = KeyboardState.Shift.OFF
@@ -284,5 +361,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         state.refreshCaps(typist)
+        // The cursor went elsewhere (a tap in the text): the proposal goes.
+        state.proposal?.let { p ->
+            val typed = p.typed + (p.end ?: "")
+            if (newSelStart != newSelEnd || currentInputConnection?.getTextBeforeCursor(typed.length, 0)?.toString() != typed) forgetProposal()
+        }
     }
 }
