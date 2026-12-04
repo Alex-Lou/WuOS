@@ -339,9 +339,19 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                         toast(context, "Téléchargement de ${t.app.name}…")
                         model.install(context, t.app.pkg)
                     }
+                    t is Ours.App && model.checking -> toast(context, "Vérification en cours…")
+                    // Not known yet (the hourly check may predate its APK): ask now, then install.
                     t is Ours.App -> {
-                        toast(context, "${t.app.name} n'est pas installée : voici sa page")
-                        Installed.openUrl(context, Family.releasesUrl(t.app))
+                        toast(context, "Recherche de ${t.app.name}…")
+                        model.checkOurApps(force = true) {
+                            if (t.app.pkg in model.releases) {
+                                toast(context, "Téléchargement de ${t.app.name}…")
+                                model.install(context, t.app.pkg)
+                            } else {
+                                toast(context, "${t.app.name} introuvable : voici sa page")
+                                Installed.openUrl(context, Family.releasesUrl(t.app))
+                            }
+                        }
                     }
                 }
             },
