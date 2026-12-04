@@ -186,14 +186,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun newLine() { own = true; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
-        override fun dictate() {
-            when (state.dictation) {
-                Dictating.LISTENING -> finishDictation()
-                Dictating.SENDING -> {}
-                Dictating.OFF -> startDictation()
-            }
-        }
-
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
 
@@ -332,89 +324,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             if (found.isEmpty()) return@launch
             state.proposal = Proposal(word, found, end)
         }
-    }
-
-    private val dictation by lazy { Dictation(this) }
-    /** Louder than this: someone is talking (0 to 32767). */
-    private val LOUD = 1800
-    private var listening: kotlinx.coroutines.Job? = null
-    private var noteJob: kotlinx.coroutines.Job? = null
-
-    /** A few words on the band about the dictation, for 4 s. */
-    private fun dictationNote(text: String) {
-        state.dictationNote = text
-        noteJob?.cancel()
-        noteJob = scope.launch { delay(4000); state.dictationNote = null }
-    }
-
-    /**
-     * 🎤 touched: listens. It stops by itself 2 s after the person stops
-     * talking (or after a minute), or when ■ is touched; then [finishDictation].
-     */
-    private fun startDictation() {
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            runCatching { startActivity(android.content.Intent(this, MicPermissionActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            dictationNote("Autorise le micro, puis touche 🎤 à nouveau")
-            return
-        }
-        forgetProposal()
-        if (!dictation.start()) { dictationNote("Le micro ne s'ouvre pas (un appel en cours ?)"); return }
-        state.dictationNote = null
-        state.dictation = Dictating.LISTENING
-        listening = scope.launch {
-            val began = System.currentTimeMillis()
-            var heard = false
-            var loudAt = began
-            while (true) {
-                delay(150)
-                val now = System.currentTimeMillis()
-                if (dictation.loudness() > LOUD) { heard = true; loudAt = now }
-                when {
-                    heard && now - loudAt > 2000 -> break
-                    !heard && now - began > 8000 -> { dictation.cancel(); state.dictation = Dictating.OFF; dictationNote("Je n'ai rien entendu"); return@launch }
-                    now - began >= Dictation.MAX_MS -> break
-                }
-            }
-            finishDictation()
-        }
-    }
-
-    /** Stops listening, sends what was said to memocat.fr, and writes the text where the cursor is. */
-    private fun finishDictation() {
-        listening?.cancel()
-        listening = null
-        val file = dictation.stop()
-        if (file == null) { state.dictation = Dictating.OFF; dictationNote("Rien d'enregistré"); return }
-        state.dictation = Dictating.SENDING
-        scope.launch {
-            val token = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Dictation.token(this@WuKeyboard) }
-            if (token == null) {
-                file.delete()
-                state.dictation = Dictating.OFF
-                dictationNote("Connecte-toi à MemoCat dans WuOS (Dash)")
-                return@launch
-            }
-            val answer = Dictation.send(file, dictation.mime, token)
-            state.dictation = Dictating.OFF
-            when (answer) {
-                is Dictation.Answer.Problem -> dictationNote(answer.why)
-                is Dictation.Answer.Text -> if (answer.text.isEmpty()) dictationNote("Je n'ai rien compris") else writeSaid(answer.text)
-            }
-        }
-    }
-
-    /** The text said, at the cursor: a space before it if needed, no capital in the middle of a sentence. */
-    private fun writeSaid(said: String) {
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
-        val start = Keys.sentenceStarts(before)
-        var text = said
-        if (!start && text.length > 1 && text[0].isUpperCase() && text[1].isLowerCase()) text = text.replaceFirstChar { it.lowercase() }
-        if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "(«\"'’") text = " $text"
-        own = true
-        ic.commitText(text, 1)
-        undo = null
-        state.refreshCaps(typist)
     }
 
     /** Our own typing moved the cursor (not a tap, not ⌫): no look at the word around it. */
@@ -583,8 +492,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         editor = info.packageName.orEmpty()
         forgetProposal()
         state.suggesting = correct
-        // The 🎤 in text fields only, never in a password, an address, a number.
-        state.canDictate = prefs.keyboardDictation && cls == InputType.TYPE_CLASS_TEXT && !noCaps
         if (correct) { readWords(); readLearned() }
         if (!restarting) {
             state.emojis = false
@@ -604,8 +511,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // The keyboard goes: the 🎤 stops listening (what was said is not sent).
-        if (state.dictation == Dictating.LISTENING) { listening?.cancel(); listening = null; dictation.cancel(); state.dictation = Dictating.OFF }
         saveLearned()
     }
 

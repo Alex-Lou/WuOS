@@ -72,7 +72,7 @@ object Keys {
     private val accents = mapOf(
         "e" to "e é è ê ë", "a" to "a à â æ ä á", "c" to "c ç", "i" to "i î ï í ì",
         "o" to "o ô œ ö ó ò", "u" to "u ù û ü ú", "y" to "y ÿ", "n" to "n ñ",
-        "'" to "' ’ « » \" “ ”", "." to ". … ·", "," to ", ; : $MIC", "-" to "- – — _", "€" to "€ $ £ ¥",
+        "'" to "' ’ « » \" “ ”", "." to ". … ·", "," to ", ; :", "-" to "- – — _", "€" to "€ $ £ ¥",
         "?" to "? ¿", "!" to "! ¡", "ñ" to "ñ n", "0" to "0 °", "%" to "% ‰", "&" to "& §",
     ).mapValues { it.value.split(" ") }
 
@@ -81,9 +81,6 @@ object Keys {
         "a" to "a á à â ä æ", "e" to "e é è ê ë", "i" to "i í ï î ì",
         "o" to "o ó ò ô ö œ", "u" to "u ú ü ù û", "n" to "n ñ", "c" to "c ç",
     ).mapValues { it.value.split(" ") }
-
-    /** Held « , »: the 🎤 among ; and : (dictation; the keyboard leaves it out where it can't be). */
-    const val MIC = "🎤"
 
     fun accentsOf(text: String, upper: Boolean, layout: Layout = Layout.AZERTY): List<String> {
         val key = text.lowercase()

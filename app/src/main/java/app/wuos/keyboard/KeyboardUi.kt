@@ -98,8 +98,6 @@ interface Typist {
     fun newLine()
     /** Two spaces quickly: the space just typed becomes « . ». */
     fun stop()
-    /** The 🎤: starts listening, or (touched again) stops and writes what was said. */
-    fun dictate()
     /** One of the words proposed above the keys: written instead of the one typed. */
     fun accept(word: String)
 }
@@ -114,8 +112,6 @@ interface Typist {
 class Proposal(val typed: String, val words: List<String>, val end: String?, val after: String = "", val touched: Boolean = false) {
     val word: String get() = words.first()
 }
-
-enum class Dictating { OFF, LISTENING, SENDING }
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
 class KeyboardState {
@@ -141,11 +137,6 @@ class KeyboardState {
     /** The corrector is on for this field: a band above the keys keeps the place of its proposals. */
     var suggesting by mutableStateOf(false)
     var proposal by mutableStateOf<Proposal?>(null)
-    /** The 🎤 is offered (not in a password, a number, an address). */
-    var canDictate by mutableStateOf(false)
-    var dictation by mutableStateOf(Dictating.OFF)
-    /** A few words on the band about the dictation (« Autorise le micro… »), for a moment. */
-    var dictationNote by mutableStateOf<String?>(null)
 
     /** After each change of the text: a capital for a new sentence, unless the shift is locked. */
     fun refreshCaps(typist: Typist) {
@@ -185,21 +176,12 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
     Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
         val proposal = state.proposal
         val clip = state.clip
-        val band = state.suggesting && state.layout == app.wuos.home.Prefs.KeyboardLayout.AZERTY
-        // The 🎤 (held « , »): its band only while it listens, writes, or says why it can't.
-        val dictating = state.dictation != Dictating.OFF || state.dictationNote != null
-        if (!state.emojis && (band || dictating || proposal != null || clip != null)) {
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    when {
-                        dictating -> DictationNote(state)
-                        proposal != null -> ProposalBar(proposal, typist)
-                        clip != null -> ClipBar(clip, typist)
-                        // The band stays (empty): the keys don't jump when a word is proposed.
-                    }
-                }
-                if (state.dictation != Dictating.OFF) MicButton(state, typist)
-            }
+        when {
+            state.emojis -> {}
+            proposal != null -> ProposalBar(proposal, typist)
+            clip != null -> ClipBar(clip, typist)
+            // The band stays (empty): the keys don't jump when a word is proposed.
+            state.suggesting && state.layout == app.wuos.home.Prefs.KeyboardLayout.AZERTY -> Box(Modifier.fillMaxWidth().height(48.dp))
         }
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }
@@ -253,9 +235,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         when (key.kind) {
             Kind.CHAR -> {
                 val p = popup
-                if (t.long && p != null && p.choices[p.selected] == Keys.MIC) {
-                    typist.dictate()
-                } else if (t.long && p != null) {
+                if (t.long && p != null) {
                     typist.type(p.choices[p.selected])
                     if (state.shift == KeyboardState.Shift.ONCE) state.shift = KeyboardState.Shift.OFF
                     state.refreshCaps(typist)
@@ -354,7 +334,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             typist.chooseKeyboard()
                                         }
                                         Kind.CHAR -> {
-                                            val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout).filter { it != Keys.MIC || state.canDictate }
+                                            val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
                                             if (choices.size > 1) t.job = scope.launch {
                                                 delay(320)
                                                 val k = t.placed ?: return@launch
@@ -787,48 +767,6 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-/** While the 🎤 listens or the server writes: what happens, in a few words. */
-@Composable
-private fun DictationNote(state: KeyboardState) {
-    val text = when (state.dictation) {
-        Dictating.LISTENING -> "Je t'écoute… touche ■ pour finir"
-        Dictating.SENDING -> "J'écris ce que tu as dit…"
-        Dictating.OFF -> state.dictationNote.orEmpty()
-    }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-        Text(
-            text, color = if (state.dictation == Dictating.OFF) Wu.text2 else Wu.teal, fontFamily = Fonts.body, fontSize = 15.sp,
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** While the 🎤 listens: ■ at the end of the band stops it and writes; while the server writes, a spinner. */
-@Composable
-private fun MicButton(state: KeyboardState, typist: Typist) {
-    val view = LocalView.current
-    val listening = state.dictation == Dictating.LISTENING
-    val sending = state.dictation == Dictating.SENDING
-    Box(
-        Modifier
-            .padding(start = 4.dp, end = 2.dp)
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(if (listening) Wu.danger.copy(alpha = 0.85f) else Wu.teal.copy(alpha = 0.12f))
-            .clickable(enabled = !sending, onClickLabel = if (listening) "Finir la dictée" else "Dicter") {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                typist.dictate()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            sending -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = Wu.teal, strokeWidth = 2.dp)
-            listening -> Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
-            else -> Text("🎤", fontSize = 18.sp)
         }
     }
 }
