@@ -1,6 +1,9 @@
 package app.wuos.keyboard
 
 import android.inputmethodservice.InputMethodService
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
@@ -33,6 +36,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
 
     private val state = KeyboardState()
+    private val scope = kotlinx.coroutines.MainScope()
+    private var noticeJob: kotlinx.coroutines.Job? = null
 
     private val typist = object : Typist {
         override fun type(text: String) { currentInputConnection?.commitText(text, 1) }
@@ -54,6 +59,16 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
+
+        override fun nextStyle() {
+            val choice = KeyboardChoice.load(this@WuKeyboard)
+            val next = KeyboardStyle.entries[(choice.style.ordinal + 1) % KeyboardStyle.entries.size]
+            KeyboardChoice.save(this@WuKeyboard, choice.copy(style = next))
+            state.style = next
+            state.notice = next.label
+            noticeJob?.cancel()
+            noticeJob = scope.launch { delay(1500); state.notice = null }
+        }
 
         override fun nextLanguage() {
             // One language only: 🌐 offers the other keyboards instead.
@@ -120,6 +135,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     override fun onDestroy() {
+        scope.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
     }
@@ -141,7 +157,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         super.onStartInputView(info, restarting)
         // WuOS's look, as chosen in Personnaliser (a small file, read each time the keyboard opens).
         val prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
-        applyLook(prefs)
+        // Its own colours if chosen (it runs in a process of its own: WuOS keeps its look).
+        val choice = KeyboardChoice.load(this)
+        applyLook(choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null) } ?: prefs)
+        state.style = choice.style
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard
         val cls = info.inputType and InputType.TYPE_MASK_CLASS

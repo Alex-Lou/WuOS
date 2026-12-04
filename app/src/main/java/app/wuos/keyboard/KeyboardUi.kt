@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -80,6 +81,8 @@ interface Typist {
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
     fun chooseKeyboard()
+    /** The next style (☺ held down), kept for the next times. */
+    fun nextStyle()
     /** A new line, even where the enter key sends (held down). */
     fun newLine()
 }
@@ -98,6 +101,10 @@ class KeyboardState {
     var layout by mutableStateOf(app.wuos.home.Prefs.KeyboardLayout.AZERTY)
     /** Both languages are on: the 🌐 key goes from one to the other. */
     var globe by mutableStateOf(false)
+    /** The style chosen in Personnaliser, or with ☺ held down (in the theme's colours). */
+    var style by mutableStateOf(KeyboardStyle.MATCHED)
+    /** A word shown a moment on the space bar (the new style's name). */
+    var notice by mutableStateOf<String?>(null)
     var enterIsAction by mutableStateOf(false)
 
     /** After each change of the text: a capital for a new sentence, unless the shift is locked. */
@@ -131,7 +138,7 @@ private class Drop(val x: Float, val y: Float, val start: Long)
 
 @Composable
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
-    val bg = lerp(Wu.bg, Wu.surface, 0.55f)
+    val bg = keyLook(state.style).bg
     Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }
@@ -273,6 +280,14 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             typist.newLine()
                                             state.refreshCaps(typist)
                                         }
+                                        // ☺ held down: the next style, its name shown on the space bar.
+                                        Kind.EMOJI -> t.job = scope.launch {
+                                            delay(420)
+                                            t.long = true
+                                            t.done = true
+                                            tap()
+                                            typist.nextStyle()
+                                        }
                                         // 🌐 held down: Android's window to choose another keyboard (Gboard…).
                                         Kind.GLOBE -> t.job = scope.launch {
                                             delay(420)
@@ -338,16 +353,18 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         val gx = GAP_X.toPx()
         val gy = GAP_Y.toPx()
         val r = CornerRadius(RADIUS.toPx())
-        val keyFill = lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0f else 0.07f)
-        val specialFill = lerp(Wu.surface, Wu.text, if (Wu.palette.light) 0.1f else 0.02f)
+        val look = keyLook(state.style)
+        val keyFill = look.key
+        val specialFill = look.special
         for (k in placed) {
             val key = k.key
             val isPressed = k in pressed
             val action = key.kind == Kind.ENTER && state.enterIsAction
             val shiftOn = key.kind == Kind.SHIFT && state.shift != KeyboardState.Shift.OFF
             var fill = when {
-                action || (shiftOn && state.shift == KeyboardState.Shift.LOCK) -> Wu.teal
-                shiftOn -> Wu.text
+                action -> look.action
+                shiftOn && state.shift == KeyboardState.Shift.LOCK -> Wu.teal
+                shiftOn -> look.text
                 key.kind == Kind.CHAR || key.kind == Kind.SPACE -> keyFill
                 else -> specialFill
             }
@@ -356,16 +373,28 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             val sink = if (isPressed) 1.dp.toPx() else 0f
             val tl = Offset(k.left + gx + sink, k.top + gy + sink)
             val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
-            glassKey(tl, sz, r, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed)
+            glassKey(tl, sz, r, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
+            if (action && look.actionGradient && !isPressed) {
+                drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
+            }
+            // Néon: a lit outline, brighter on the action key.
+            look.glow?.let { g ->
+                val px = 1.dp.toPx()
+                drawRoundRect(g.copy(alpha = 0.22f), tl - Offset(px, px), Size(sz.width + 2 * px, sz.height + 2 * px), r, style = Stroke(3 * px))
+                drawRoundRect(g.copy(alpha = if (action) 1f else 0.75f), tl, sz, r, style = Stroke(1.3f * px))
+            }
 
             val color = when {
-                action || (shiftOn && state.shift == KeyboardState.Shift.LOCK) -> Wu.onTeal
-                shiftOn -> Wu.bg
-                key.kind == Kind.SPACE -> Wu.text2
-                else -> Wu.text
+                action -> look.actionText
+                shiftOn && state.shift == KeyboardState.Shift.LOCK -> Wu.onTeal
+                shiftOn -> look.key
+                key.kind == Kind.SPACE -> look.text.copy(alpha = 0.7f)
+                key.kind == Kind.CHAR -> look.text
+                else -> look.specialText
             }
             val label = when {
                 key.kind == Kind.ENTER -> state.enterLabel
+                key.kind == Kind.SPACE && state.notice != null -> state.notice!!
                 key.kind == Kind.CHAR && upper -> key.label.uppercase()
                 else -> key.label
             }
@@ -377,11 +406,12 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 key.kind == Kind.GLOBE -> 19.sp
                 else -> 15.sp
             }
-            var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize))
+            val weight = if (look.bold) FontWeight.Bold else FontWeight.Medium
+            var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize))
             // Too wide for its key (a W, "Envoyer"): a little smaller, just enough.
             val room = sz.width - 6.dp.toPx()
             if (text.size.width > room) {
-                text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize * (room / text.size.width)))
+                text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize * (room / text.size.width)))
             }
             // The ↵ is drawn, not written: the font's own arrow is tiny.
             if (label == "↵") {
@@ -459,8 +489,14 @@ private fun DrawScope.bubble(left: Float, top: Float, w: Float, h: Float) {
  * edge and a shine across its top. [glossy]: the coloured key (Envoyer,
  * capitals locked), deeper and with a glow of its colour.
  */
-private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Color, glossy: Boolean, pressed: Boolean) {
-    val light = Wu.palette.light
+private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Color, glossy: Boolean, pressed: Boolean, look: KeyLook? = null) {
+    val light = look?.light ?: Wu.palette.light
+    // Néon and Contraste: flat keys, no glass.
+    if (look != null && !look.glass) {
+        drawRoundRect(fill, tl, sz, r)
+        if (pressed) drawRoundRect(Color.White.copy(alpha = 0.12f), tl, sz, r)
+        return
+    }
     val px = 1.dp.toPx()
     // Shadow: two soft layers (a blur would cost each frame).
     val shadow = if (glossy) fill.copy(alpha = if (light) 0.28f else 0.4f) else Color.Black.copy(alpha = if (light) 0.10f else 0.28f)
@@ -579,4 +615,54 @@ private fun DrawScope.enterArrow(center: Offset, w: Float, color: Color, stroke:
         lineTo(left + head, bottom + head)
     }
     drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** One keyboard style's colours, made from the theme's (see [keyLook]). */
+internal class KeyLook(
+    val bg: Color, val key: Color, val special: Color, val action: Color, val actionGradient: Boolean,
+    val text: Color, val specialText: Color, val actionText: Color,
+    val light: Boolean, val glass: Boolean = true, val glow: Color? = null, val bold: Boolean = false,
+)
+
+/** The six styles, each in the colours of the theme chosen in WuOS. */
+internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette): KeyLook {
+    val light = p.light
+    val matchedKey = lerp(p.surface, p.text, if (light) 0f else 0.07f)
+    return when (style) {
+        KeyboardStyle.MATCHED -> KeyLook(
+            bg = lerp(p.bg, p.surface, 0.55f), key = matchedKey,
+            special = lerp(p.surface, p.text, if (light) 0.1f else 0.02f), action = p.accent, actionGradient = false,
+            text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+        )
+        KeyboardStyle.TINTED -> KeyLook(
+            bg = lerp(lerp(p.bg, p.surface, 0.55f), p.accent, 0.08f), key = lerp(matchedKey, p.accent, if (light) 0.10f else 0.16f),
+            special = lerp(p.surface, p.accent, if (light) 0.30f else 0.34f), action = p.accent, actionGradient = false,
+            text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+        )
+        KeyboardStyle.GRADIENT -> KeyLook(
+            bg = lerp(p.bg, p.surface, 0.55f), key = matchedKey,
+            special = lerp(p.surface, p.accent2, if (light) 0.22f else 0.26f), action = p.accent, actionGradient = true,
+            text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+        )
+        KeyboardStyle.NEON -> KeyLook(
+            bg = Color(0xFF050507), key = Color(0xFF0D0D12), special = Color(0xFF0D0D12),
+            action = p.accent.copy(alpha = 0.30f).compositeOver(Color(0xFF0D0D12)), actionGradient = false,
+            text = lerp(p.accent, Color.White, 0.55f), specialText = p.accent2, actionText = lerp(p.accent, Color.White, 0.7f),
+            light = false, glass = false, glow = p.accent,
+        )
+        KeyboardStyle.PASTEL -> {
+            val ink = lerp(p.accent, Color.Black, 0.72f)
+            KeyLook(
+                bg = lerp(p.accent, Color.White, 0.88f), key = lerp(p.accent, Color.White, 0.80f),
+                special = lerp(p.accent2, Color.White, 0.62f), action = lerp(p.accent, Color.White, 0.35f), actionGradient = false,
+                text = ink, specialText = ink, actionText = ink, light = true,
+            )
+        }
+        KeyboardStyle.CONTRAST -> KeyLook(
+            bg = Color.Black, key = Color(0xFF1C1C1C), special = Color(0xFF3A3A3A),
+            action = app.wuos.ui.readableOn(p.accent, Color.Black, false), actionGradient = false,
+            text = Color.White, specialText = Color.White, actionText = Color.Black,
+            light = false, glass = false, bold = true,
+        )
+    }
 }

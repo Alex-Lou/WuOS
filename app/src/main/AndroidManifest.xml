@@ -85,6 +85,7 @@
             android:name=".keyboard.WuKeyboard"
             android:exported="true"
             android:label="WuOS Clavier"
+            android:process=":keyboard"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

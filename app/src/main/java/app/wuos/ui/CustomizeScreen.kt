@@ -183,6 +183,8 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 }
             }
 
+            KeyboardCategory(prefs, open == "keyboard") { toggle("keyboard") }
+
             Category("🧩", "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
                 Widget("🕒", "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
                 Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
@@ -908,3 +910,52 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
 }
 
 
+
+/**
+ * The keyboard's look: a style (each in the theme's colours), and its
+ * colours, those of WuOS or another theme. Kept apart (see KeyboardChoice).
+ */
+@Composable
+private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) {
+    val context = LocalContext.current
+    var choice by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
+    val set = { c: app.wuos.keyboard.KeyboardChoice -> choice = c; app.wuos.keyboard.KeyboardChoice.save(context, c) }
+    val palette = choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null).palette() } ?: Wu.palette
+    val colours = choice.theme?.let { t -> themeNames.first { it.first == t }.second } ?: "couleurs de WuOS"
+    Category("⌨️", "Clavier", "${choice.style.label} · $colours", open, onToggle) {
+        MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
+        IconDropdown(app.wuos.keyboard.KeyboardStyle.entries.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
+            MiniKeys(app.wuos.keyboard.keyLook(st, palette))
+        }
+        Toggle("Mêmes couleurs que WuOS", choice.theme == null) { same ->
+            set(choice.copy(theme = if (same) null else prefs.theme))
+        }
+        if (choice.theme != null) {
+            IconDropdown(themeNames, choice.theme, { set(choice.copy(theme = it)) }) { t ->
+                MiniKeys(app.wuos.keyboard.keyLook(choice.style, prefs.copy(theme = t, accent = null, accent2 = null).palette()))
+            }
+        }
+        Hint("Dans le clavier, un appui long sur ☺ passe au style suivant.")
+    }
+}
+
+/** A style in small: three keys and the action key, on the keyboard's background. */
+@Composable
+private fun MiniKeys(look: app.wuos.keyboard.KeyLook) {
+    Canvas(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(look.bg)) {
+        val w = size.width * 0.88f / 4.36f
+        val h = size.height * 0.55f
+        val top = (size.height - h) / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+        for (i in 0 until 4) {
+            val x = size.width * 0.06f + i * w * 1.12f
+            val action = i == 3
+            val fill = if (action) look.action else if (i == 2) look.special else look.key
+            drawRoundRect(fill, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(w, h), r)
+            if (action && look.actionGradient) drawRoundRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(look.action, look.special)), androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(w, h), r)
+            look.glow?.let { drawRoundRect(it, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(w, h), r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) }
+            val dot = if (action) look.actionText else look.text
+            drawCircle(dot, radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x + w / 2, top + h / 2))
+        }
+    }
+}
