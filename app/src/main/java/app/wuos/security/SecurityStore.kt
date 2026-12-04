@@ -233,6 +233,46 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     /** « Ignorer »: hidden here, nothing decided (it expires by itself). */
     fun ignore(id: Long) { ignored = ignored + id }
 
+    /**
+     * The red alert (« c'était vous ? ») answered on this phone: « C'était moi »,
+     * « Ce n'était pas moi » or « Ignorer » all put it away here (the server
+     * still lets it go by itself after an hour). Kept by its sentence and the
+     * minute it happened, so a new alert still shows.
+     */
+    private val alerts = appContext.getSharedPreferences("security_alert", Context.MODE_PRIVATE)
+
+    fun putAlertAway() {
+        val o = overview ?: return
+        val (text, at) = alertOf(o) ?: return
+        alerts.edit().putString("seen", text + "|" + (at ?: "")).apply()
+        overview = calmed(o)
+    }
+
+    /** The alert's sentence without its « il y a N min », and the minute it happened (null: no time in it). */
+    private fun alertOf(o: Overview): Pair<String, Long?>? {
+        if (o.state != "alert") return null
+        val minutes = Regex("il y a (\\d+) min").find(o.summary)?.groupValues?.get(1)?.toLongOrNull()
+        val at = if (minutes != null || "à l'instant" in o.summary) System.currentTimeMillis() / 60_000 - (minutes ?: 0) else null
+        return o.summary.replace(Regex(" (il y a \\d+ min|à l'instant)"), "") to at
+    }
+
+    private fun answered(o: Overview): Boolean {
+        val (text, at) = alertOf(o) ?: return false
+        val kept = alerts.getString("seen", null) ?: return false
+        if (kept.substringBeforeLast('|') != text) return false
+        val keptAt = kept.substringAfterLast('|').toLongOrNull()
+        return if (at == null || keptAt == null) at == keptAt else kotlin.math.abs(at - keptAt) <= 2
+    }
+
+    /** What the server says when there is no alert (same words). */
+    private fun calmed(o: Overview): Overview {
+        val n = o.last24h.refused + o.last24h.blocked
+        val b = o.now.bannedIps
+        fun s(x: Int) = if (x > 1) "s" else ""
+        return if (n > 0) o.copy(state = "watch", summary = "$n essai${s(n)} repoussé${s(n)} en 24 h · $b adresse${s(b)} bannie${s(b)}")
+        else o.copy(state = "calm", summary = "Rien à signaler en 24 h")
+    }
+
     private suspend fun loadRequests() {
         val token = vault.token ?: return
         // An older server, or not the guardian: nothing to show.
@@ -271,7 +311,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
 
     private suspend fun refreshOverview() {
         val token = vault.token ?: return signedOutNow()
-        handle(api.overview(token)) { overview = it }
+        handle(api.overview(token)) { overview = if (answered(it)) calmed(it) else it }
         loadStops()
     }
 

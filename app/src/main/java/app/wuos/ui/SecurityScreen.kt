@@ -371,25 +371,59 @@ fun DbIpCredit(modifier: Modifier = Modifier) {
     )
 }
 
-/** The big shield, the state's name and its sentence, the last event. */
+/**
+ * The big shield, the state's name and its sentence, the last event. In
+ * alert, a touch opens the answer: « C'était moi », « Ce n'était pas moi »
+ * (what to do then), « Ignorer »; each puts the alert away on this phone.
+ */
 @Composable
 private fun Hero(store: SecurityStore, now: Instant, zone: ZoneId) {
     val o = store.overview
     val color by animateColorAsState(stateColor(o?.state), label = "state")
-    Row(
+    val alert = o?.state == "alert"
+    var open by remember(o?.summary) { mutableStateOf(false) }
+    var advice by remember { mutableStateOf(false) }
+    Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(Brush.linearGradient(listOf(color.copy(alpha = 0.22f), Wu.surface)))
             .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+            .clickable(enabled = alert, role = Role.Button) { open = !open }
             .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Shield(o?.state ?: "calm", Modifier.size(76.dp))
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(if (o == null) "…" else Feed.stateName(o.state), color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Black, fontSize = 28.sp)
-            if (o != null && o.summary.isNotBlank()) Text(o.summary, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 20.sp)
-            o?.lastEventAt?.let { Text("Dernier événement " + Feed.ago(it, now, zone), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Shield(o?.state ?: "calm", Modifier.size(76.dp))
+            Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                Text(if (o == null) "…" else Feed.stateName(o.state), color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Black, fontSize = 28.sp)
+                if (o != null && o.summary.isNotBlank()) Text(o.summary, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 20.sp)
+                o?.lastEventAt?.let { Text("Dernier événement " + Feed.ago(it, now, zone), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+                if (alert && !open) Text("Touche pour répondre", color = color, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        if (alert && open) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DecideButton("C'était moi", SuccessGreen, Modifier.weight(1f), enabled = true) { store.putAlertAway() }
+                DecideButton("Pas moi", Wu.danger, Modifier.weight(1f), enabled = true) { advice = true }
+            }
+            Text(
+                "Ignorer", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) { store.putAlertAway() }.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
         }
     }
+    if (advice) AlertDialog(
+        onDismissRequest = { advice = false },
+        containerColor = Wu.elev1,
+        title = { Text("Ce n'était pas toi", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                "Quelqu'un connaît sans doute le mot de passe de ce compte. Dans MemoCat, change-le tout de suite, " +
+                    "puis « Déconnecter tous les appareils » : l'appareil en trop sera dehors.",
+                color = Wu.text2, fontFamily = Fonts.body,
+            )
+        },
+        confirmButton = { TextButton(onClick = { advice = false; store.putAlertAway() }) { Text("Compris", color = Wu.teal, fontWeight = FontWeight.Bold) } },
+    )
 }
 
 /** A shield in the state's colour; in alert, a halo beats around it. */
