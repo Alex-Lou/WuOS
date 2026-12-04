@@ -75,6 +75,8 @@ interface Typist {
     fun before(): CharSequence
     /** The keyboard's other language (🌐). */
     fun nextLanguage()
+    /** A new line, even where the enter key sends (held down). */
+    fun newLine()
 }
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
@@ -257,6 +259,15 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             lastShift = at
                                             t.done = true
                                         }
+                                        // « Envoyer » held down: a new line instead.
+                                        Kind.ENTER -> if (state.enterIsAction) t.job = scope.launch {
+                                            delay(420)
+                                            t.long = true
+                                            t.done = true
+                                            tap()
+                                            typist.newLine()
+                                            state.refreshCaps(typist)
+                                        }
                                         Kind.CHAR -> {
                                             val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
                                             if (choices.size > 1) t.job = scope.launch {
@@ -360,6 +371,11 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = fontSize * (room / text.size.width)))
             }
             drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2))
+            // A small ↵ in the corner: held down, it goes to the line.
+            if (action) {
+                val hint = measurer.measure("↵", TextStyle(color = color.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 10.sp))
+                drawText(hint, topLeft = Offset(tl.x + sz.width - hint.size.width - 4.dp.toPx(), tl.y + 1.dp.toPx()))
+            }
         }
 
         for (d in drops) drawDrop(d, now)

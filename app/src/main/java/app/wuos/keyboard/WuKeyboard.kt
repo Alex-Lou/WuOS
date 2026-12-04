@@ -50,6 +50,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun before(): CharSequence = currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
+        override fun newLine() { currentInputConnection?.commitText("\n", 1) }
+
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun nextLanguage() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
