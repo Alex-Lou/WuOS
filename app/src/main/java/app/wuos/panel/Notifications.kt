@@ -43,6 +43,13 @@ object NotificationStore {
 
     private var service: WuNotificationService? = null
 
+    /**
+     * Permanent notifications (a player, a transfer) swiped away: Android won't
+     * clear them, so they are only hidden here, until the app removes them
+     * (a new one, even with the same look, shows again).
+     */
+    private val hidden = mutableSetOf<String>()
+
     fun attach(s: WuNotificationService) {
         service = s
         connected = true
@@ -58,14 +65,16 @@ object NotificationStore {
     /** Re-read the active notifications (on connect, and on each post/removal). */
     fun refreshFrom(s: WuNotificationService) {
         val active = runCatching { s.activeNotifications?.toList() }.getOrNull() ?: return
-        val mapped = active.mapNotNull { toWuNotif(s, it) }.sortedByDescending { it.whenMs }
+        hidden.retainAll(active.map { it.key }.toSet())
+        val mapped = active.filter { it.key !in hidden }.mapNotNull { toWuNotif(s, it) }.sortedByDescending { it.whenMs }
         items.clear()
         items.addAll(mapped)
     }
 
-    /** Swipe a single notification away (also tells Android to dismiss it). */
+    /** Swipe a single notification away: cleared in Android too, or, if it is permanent, hidden in WuOS only. */
     fun dismiss(key: String) {
-        runCatching { service?.cancelNotification(key) }
+        val n = items.firstOrNull { it.key == key }
+        if (n != null && !n.clearable) hidden += key else runCatching { service?.cancelNotification(key) }
         items.removeAll { it.key == key }
     }
 

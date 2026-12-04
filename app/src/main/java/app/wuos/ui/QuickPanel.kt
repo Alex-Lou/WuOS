@@ -152,7 +152,7 @@ private fun Toggle(icon: String, label: String, active: Boolean, modifier: Modif
 
 private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 
-/** Touched: opens what the notification points to, then closes the panel. Swiped sideways: gone (if it may be). */
+/** Touched: opens what the notification points to, then closes the panel. Swiped sideways: cleared, or hidden in WuOS if Android keeps it. */
 @Composable
 private fun NotifRow(n: WuNotif, onOpened: () -> Unit) {
     val context = LocalContext.current
@@ -169,7 +169,6 @@ private fun NotifRow(n: WuNotif, onOpened: () -> Unit) {
             }
             .draggable(
                 orientation = Orientation.Horizontal,
-                enabled = n.clearable,
                 state = rememberDraggableState { d -> scope.launch { offset.snapTo(offset.value + d) } },
                 onDragStopped = { velocity ->
                     val gone = abs(offset.value) > width * 0.35f || abs(velocity) > 1500f
@@ -197,8 +196,8 @@ private fun NotifRow(n: WuNotif, onOpened: () -> Unit) {
             if (n.title.isNotEmpty()) Text(n.title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (n.text.isNotEmpty()) Text(n.text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        if (n.clearable) Box(
-            Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Effacer") { NotificationStore.dismiss(n.key) },
+        Box(
+            Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (n.clearable) "Effacer" else "Masquer") { NotificationStore.dismiss(n.key) },
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.Close, contentDescription = null, tint = Wu.muted, modifier = Modifier.size(16.dp))
