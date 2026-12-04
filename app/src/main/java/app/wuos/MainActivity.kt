@@ -38,6 +38,7 @@ import app.wuos.ui.SecurityReportScreen
 import app.wuos.ui.SecurityScreen
 import app.wuos.ui.PhoneScreen
 import app.wuos.ui.MessagesScreen
+import app.wuos.ui.AppsScreen
 import app.wuos.ui.ContactsScreen
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
@@ -68,7 +69,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -125,6 +126,8 @@ class MainActivity : ComponentActivity() {
                     }
                     var splash by rememberSaveable { mutableStateOf(!booted) }
                     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+                    /** The app whose page « Applications » opens on (from its menu), or null for the list. */
+                    var appsStart by rememberSaveable { mutableStateOf<String?>(null) }
                     var query by rememberSaveable { mutableStateOf("") }
                     // Sheets are not kept across a rotation: one less state to restore.
                     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -258,6 +261,7 @@ class MainActivity : ComponentActivity() {
                                     model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome,
                                     onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
                                     onSecurity = { securityFrom = Screen.Settings; screen = Screen.Security },
+                                    onApps = { appsStart = null; screen = Screen.Apps },
                                 )
                                 Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
                                 Screen.Security -> SecurityScreen(model.security, onBack = { screen = securityFrom }, onOpenLabyrinth = { screen = Screen.Labyrinth }, onOpenReport = { screen = Screen.Report })
@@ -268,6 +272,7 @@ class MainActivity : ComponentActivity() {
                                     screen = Screen.Messages
                                 }
                                 Screen.Messages -> MessagesScreen(model.phone, onBack = { model.phone.close(); screen = Screen.Home })
+                                Screen.Apps -> AppsScreen(model, appsStart, onBack = { screen = if (appsStart != null) Screen.Home else Screen.Settings })
                                 Screen.Contacts -> ContactsScreen(
                                     model.phone,
                                     onBack = { screen = Screen.Home },
@@ -280,7 +285,7 @@ class MainActivity : ComponentActivity() {
                       }
 
                         when (val s = sheet) {
-                            is Sheet.App -> AppSheet(model, s.pkg) { sheet = null }
+                            is Sheet.App -> AppSheet(model, s.pkg, onInfo = { appsStart = s.pkg; screen = Screen.Apps }) { sheet = null }
                             is Sheet.Drawer -> DrawerSheet(model, s.id) { sheet = null }
                             null -> {}
                         }

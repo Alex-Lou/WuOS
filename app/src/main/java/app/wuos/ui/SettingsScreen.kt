@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
  * the hidden apps, and the tidying up at the bottom.
  */
 @Composable
-fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit, onSecurity: () -> Unit = {}) {
+fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit, onSecurity: () -> Unit = {}, onApps: () -> Unit = {}) {
     val prefs = model.prefs
     val set = model::updatePrefs
 
@@ -87,6 +87,8 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             var open by rememberSaveable { mutableStateOf<String?>(null) }
             fun at(key: String) = Fold(open == key) { open = if (open == key) null else key }
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Every app of the phone, each with its page in WuOS.
+                Line("Applications : place, utilisation, autorisations", onClick = onApps)
                 WuosFirst(model, onBecomeHome, at("home"))
                 KeyboardSettings(model, at("keyboard"))
                 at("phone").let { f ->

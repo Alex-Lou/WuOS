@@ -93,9 +93,9 @@ private fun Action(text: String, enabled: Boolean = true, selected: Boolean = fa
     }
 }
 
-/** Long-press on an app: put it in a drawer, in the dock, or see Android's page for it. */
+/** Long-press on an app: put it in a drawer, in the dock, or see its page (« Applications »). */
 @Composable
-fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
+fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val app = model.apps.firstOrNull { it.pkg == pkg }
     if (app == null) { // uninstalled meanwhile
@@ -157,7 +157,8 @@ fun AppSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
         Action(if (pkg in layout.hidden) "Ne plus masquer" else "Masquer (reste trouvable par la recherche)") {
             model.update(toggleHidden(layout, pkg)); onDismiss()
         }
-        Action("Infos de l'app (Android)") { Installed.details(context, pkg); onDismiss() }
+        // Its page in WuOS (size, use, permissions…); Android's own is one touch further.
+        Action("Infos de l'app") { onInfo(); onDismiss() }
         if (pkg != Family.DASH && pkg != context.packageName) {
             Action("Désinstaller", color = Wu.danger) { Installed.uninstall(context, pkg); onDismiss() }
         }
