@@ -584,7 +584,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         forgetProposal()
         state.suggesting = correct
         // The 🎤 in text fields only, never in a password, an address, a number.
-        state.canDictate = cls == InputType.TYPE_CLASS_TEXT && !noCaps
+        state.canDictate = prefs.keyboardDictation && cls == InputType.TYPE_CLASS_TEXT && !noCaps
         if (correct) { readWords(); readLearned() }
         if (!restarting) {
             state.emojis = false

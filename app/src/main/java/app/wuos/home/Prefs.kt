@@ -35,6 +35,8 @@ data class Prefs(
     val backOnWake: Boolean = true,
     /** WuOS Clavier's light French corrector (accents, cedillas, apostrophes: [app.wuos.keyboard.Corrector]). */
     val keyboardCorrect: Boolean = false,
+    /** WuOS Clavier's 🎤: what is said written by our server (memocat.fr), never Google. */
+    val keyboardDictation: Boolean = true,
     /** Personnaliser: the font of the text (titles, names, words). */
     val font: FontChoice = FontChoice.ROUND,
     /** Personnaliser: the font of the clock and the numbers. */

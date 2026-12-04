@@ -282,6 +282,8 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
             Toggle("Correcteur léger (français)", model.prefs.keyboardCorrect) { model.updatePrefs(model.prefs.copy(keyboardCorrect = it)) }
             Note("À l'espace, remet accents et apostrophes oubliés : ca → ça, deja → déjà, jai → j'ai. Un mot mal tapé (femle) : le bon mot (femme) est proposé au-dessus des touches, jamais écrit sans le toucher, et disparaît à la lettre suivante. Jamais dans les mots de passe ni les adresses. ⌫ juste après annule. Tout reste sur le téléphone.")
             Note("Dictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0.")
+            Toggle("Dictée 🎤", model.prefs.keyboardDictation) { model.updatePrefs(model.prefs.copy(keyboardDictation = it)) }
+            Note("Le 🎤 au-dessus des touches : tu parles, le texte s'écrit. Le son part seulement vers memocat.fr (Whisper, avec ton compte MemoCat), jamais chez Google ; le serveur ne garde ni le son ni le texte. Jamais dans les mots de passe ni les adresses.")
             LearnedWords()
         }
         // Diagnostic: what Android says, and the keyboard's last error. A tap copies it, to send it.
