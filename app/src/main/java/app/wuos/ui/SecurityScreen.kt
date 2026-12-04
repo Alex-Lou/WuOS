@@ -105,7 +105,7 @@ fun WatchSecurity(store: SecurityStore) {
 
 /** Now, renewed every 20 s (for « il y a 3 min »). */
 @Composable
-private fun rememberNow(): Instant {
+internal fun rememberNow(): Instant {
     val now by produceState(Instant.now()) { while (true) { delay(20_000); value = Instant.now() } }
     return now
 }
@@ -116,7 +116,7 @@ private fun rememberNow(): Instant {
  * the counts, the doors of the labyrinth, the journal, the banned addresses.
  */
 @Composable
-fun SecurityScreen(store: SecurityStore, onBack: () -> Unit) {
+fun SecurityScreen(store: SecurityStore, onBack: () -> Unit, onOpenLabyrinth: () -> Unit = {}) {
     WatchSecurity(store)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -126,13 +126,13 @@ fun SecurityScreen(store: SecurityStore, onBack: () -> Unit) {
             Text("Sécurité MemoCat", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f).semantics { heading() })
             if (store.signedIn) LinkBadge(store.link)
         }
-        if (!store.signedIn) SignIn(store) else Console(store)
+        if (!store.signedIn) SignIn(store) else Console(store, onOpenLabyrinth)
     }
 }
 
 /** Live (a beating dot), every 10 s, connecting, or not linked. */
 @Composable
-private fun LinkBadge(link: SecurityStore.Link) {
+internal fun LinkBadge(link: SecurityStore.Link) {
     val (text, color) = when (link) {
         SecurityStore.Link.LIVE -> "En direct" to Wu.teal
         SecurityStore.Link.POLLING -> "Toutes les 10 s" to Amber
@@ -207,7 +207,7 @@ private fun SignIn(store: SecurityStore) {
 // ------------------------------------------------------------------ the console
 
 @Composable
-private fun Console(store: SecurityStore) {
+private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
     val now = rememberNow()
     val zone = remember { ZoneId.systemDefault() }
     var confirm by remember { mutableStateOf<Ban?>(null) }
@@ -224,6 +224,7 @@ private fun Console(store: SecurityStore) {
             item { Counts(overview) }
             item { Heading("Le labyrinthe") }
             item { SecurityMaze(overview, store, now) }
+            item { OpenLabyrinth(onOpenLabyrinth) }
             item { WhatHappens(store.events, store.stuck, zone) }
             store.stops?.let { st -> item { WhereTheyStop(st, store.stopsPeriod) { store.showStops(it) } } }
             item { Heading("Les portes") }
@@ -499,4 +500,23 @@ private fun Heading(text: String) {
         text, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp,
         modifier = Modifier.padding(top = 22.dp, bottom = 10.dp).semantics { heading() },
     )
+}
+
+/** « Voir le labyrinthe en grand » : opens the dedicated full-screen view. */
+@Composable
+private fun OpenLabyrinth(onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
+            .background(Wu.teal.copy(alpha = 0.12f)).border(1.dp, Wu.teal.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClickLabel = "Ouvrir le labyrinthe en grand", onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("🌀", fontSize = 18.sp)
+        Text(
+            "Voir le labyrinthe en grand", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            modifier = Modifier.weight(1f).padding(start = 10.dp),
+        )
+        Text("→", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
 }
