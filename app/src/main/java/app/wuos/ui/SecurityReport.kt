@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wuos.security.Count
 import app.wuos.security.Feed
 import app.wuos.security.Report
 import app.wuos.security.ReportSection
@@ -127,7 +128,8 @@ private fun ReportBody(r: Report, now: Instant, zone: ZoneId) {
             }
         }
         if (r.summary.isNotBlank()) Text(r.summary, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
-        Figures(r.figures)
+        // The server's three headline numbers; before PR #315 they are absent, so fall back to the raw figures.
+        if (r.counts.isNotEmpty()) ReportCounts(r.counts) else Figures(r.figures)
         for (s in r.sections) ReportSectionCard(s)
         if (r.footer.isNotBlank()) Text(r.footer, color = Wu.text2, fontFamily = Fonts.body, fontStyle = FontStyle.Italic, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp))
     }
@@ -169,6 +171,19 @@ private fun Figures(figures: JsonElement?) {
         ) {
             Text(f.label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(f.value, color = toneColor(f.tone), fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun ReportCounts(counts: List<Count>) {
+    Column(Modifier.padding(top = 14.dp)) {
+        for (c in counts) Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(Wu.surface).border(1.dp, Wu.line, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(c.label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(c.value.toString(), color = toneColor(c.tone), fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
     }
 }

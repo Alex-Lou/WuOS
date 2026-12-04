@@ -136,9 +136,15 @@ data class Report(
     val state: String = "calm",
     val summary: String = "",
     val figures: JsonElement? = null,
+    /** The three headline numbers (Réussies, Refusées, Bloquées), in that order. Absent on an older server. */
+    val counts: List<Count> = emptyList(),
     val sections: List<ReportSection> = emptyList(),
     val footer: String = "",
 )
+
+/** One headline number of the report; [tone] colours it (ok green, refused amber, blocked red, else neutral). */
+@Serializable
+data class Count(val label: String = "", val value: Int = 0, val tone: String? = null)
 
 /** One titled block of the report; its [lines] are plain text, shown as text. */
 @Serializable
