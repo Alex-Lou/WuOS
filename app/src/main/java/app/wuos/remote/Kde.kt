@@ -40,10 +40,13 @@ object Kde {
     const val SCREEN = "wulink.screen"
     const val SCREEN_REQUEST = "wulink.screen.request"
     const val POINTER = "wulink.pointer"
+    /** WuLink on or off: we ask { on }, it says { on } (kept on the PC, even after a restart). */
+    const val POWER = "wulink.power"
+    const val STATE = "wulink.state"
 
     /** What we take from the PC, and what we send it. */
-    private val IN = listOf(PING, MPRIS, RUN, SCREEN)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER)
+    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
@@ -143,6 +146,9 @@ object Kde {
 
     /** Where WuLink sends its screen: a port of its own, and the video's size. */
     data class ScreenOffer(val port: Int, val width: Int, val height: Int)
+
+    /** WuLink's { on }: true or false; null if not said. */
+    fun on(body: JsonObject): Boolean? = (body["on"] as? JsonPrimitive)?.booleanOrNull
 
     fun screen(body: JsonObject): ScreenOffer? {
         val port = body.int("port") ?: return null

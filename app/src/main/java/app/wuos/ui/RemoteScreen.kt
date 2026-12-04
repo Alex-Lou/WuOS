@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -90,7 +92,17 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Header(if (link == null) "Télécommande" else link.name, onBack = { if (link != null) chosen = null else onBack() }) {
-            if (link != null) TextButton(onClick = { remote.ping(link) }) { Text("Coucou", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold) }
+            if (link != null) {
+                // WuLink on the PC: on or off from here (it stays so, even after a restart of the PC).
+                link.on?.let { on ->
+                    androidx.compose.material3.Switch(
+                        on, { remote.power(link, it) },
+                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Wu.teal),
+                        modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = if (on) "Éteindre WuLink sur le PC" else "Allumer WuLink sur le PC" },
+                    )
+                }
+                if (link.on != false) TextButton(onClick = { remote.ping(link) }) { Text("Coucou", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold) }
+            }
         }
         remote.problem?.let { p ->
             Text(
@@ -187,6 +199,7 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
 @Composable
 private fun Controls(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(RemoteTab.SCREEN) }
+    if (link.on == false) { Off(remote, link); return }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Wu.surface).padding(4.dp),
     ) {
@@ -206,6 +219,26 @@ private fun Controls(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
         RemoteTab.KEYS -> Keyboard(remote, link)
         RemoteTab.MEDIA -> Media(remote, link)
         RemoteTab.COMMANDS -> Commands(remote, link)
+    }
+}
+
+/** WuLink is off on the PC: it refuses everything until it is turned on again from here. */
+@Composable
+private fun Off(remote: Remote, link: Remote.Link) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("WuLink est éteint sur ${link.name}", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text(
+            "Le PC refuse l'écran, la souris et le clavier, même après un redémarrage. Seul ce téléphone peut le rallumer.",
+            color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+        )
+        Text(
+            "Allumer", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Wu.teal).clickable(role = Role.Button) { remote.power(link, true) }
+                .padding(horizontal = 28.dp, vertical = 12.dp),
+        )
     }
 }
 

@@ -66,6 +66,8 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         var commands by mutableStateOf<List<Pair<String, String>>?>(null); internal set
         /** WuLink's answer to « show me the screen » (null: not yet, or not WuLink). */
         var screen by mutableStateOf<Kde.ScreenOffer?>(null); internal set
+        /** WuLink on (true) or off (false); null: not WuLink (KDE Connect), no switch. */
+        var on by mutableStateOf<Boolean?>(null); internal set
 
         internal val out = Channel<String>(Channel.UNLIMITED)
         internal fun send(line: String) { out.trySend(line) }
@@ -178,6 +180,12 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     fun volume(link: Link, volume: Int) {
         val p = link.player ?: return
         link.send(Kde.packet(Kde.MPRIS_REQUEST, "player" to p, "setVolume" to volume))
+    }
+
+    /** Turns WuLink on or off on the PC (it stays so, even after a restart of the PC). */
+    fun power(link: Link, on: Boolean) {
+        if (!on) link.screen = null
+        link.send(Kde.packet(Kde.POWER, "on" to on))
     }
 
     /** Asks WuLink for its screen, [maxWidth] pixels wide at most. */
@@ -327,6 +335,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
                 }
                 Kde.RUN -> Kde.commands(p.body)?.let { link.commands = it }
                 Kde.SCREEN -> Kde.screen(p.body)?.let { link.screen = it }
+                Kde.STATE -> Kde.on(p.body)?.let { link.on = it; if (!it) link.screen = null }
                 Kde.PING -> note = "${link.name} te fait coucou"
             }
         }
