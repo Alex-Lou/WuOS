@@ -30,6 +30,7 @@ object Family {
         FamilyApp("MemoClock", "app.memoclock", R.drawable.fam_memoclock, "MemoClock"),
         FamilyApp("Fold-Up", "app.foldup", R.drawable.fam_foldup, "Fold-Up"),
         FamilyApp("Lumo", "app.lumo", R.drawable.fam_lumo, "MemoPlay"),
+        FamilyApp("WuShell", "app.wushell", R.drawable.fam_wushell, "WuShell"),
         FamilyApp("Patotube", "io.patotube.app", R.drawable.fam_patotube, "Patotube"),
         FamilyApp("RPSLS", "com.alex.rpsls", R.drawable.fam_rpsls, "rpsls"),
         FamilyApp("Nyx", "io.nyx.browser", R.drawable.fam_nyx, "nyx-releases", asset = """^Nyx\.apk$"""), // its APKs are published there
