@@ -107,12 +107,13 @@ jobs:
           to=deploy-apps@memocat.fr
           n=${{ github.run_number }}
           apk="WuOS-$n.apk"
-          mkdir -p out && cp WuOS.apk "out/$apk"
-          sha=$(sha256sum "out/$apk" | cut -d' ' -f1)
-          size=$(stat -c%s "out/$apk")
+          mkdir -p out/apk && cp WuOS.apk "out/apk/$apk"
+          sha=$(sha256sum "out/apk/$apk" | cut -d' ' -f1)
+          size=$(stat -c%s "out/apk/$apk")
           printf '{ "version": "0.1.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$apk" "$sha" "$size" > out/latest.json
           cat out/latest.json
-          rsync -e "$ssh_cmd" "out/$apk" "$to:wuos/$apk"
+          # Sent as a folder: rsync creates wuos/ on the first run.
+          rsync -e "$ssh_cmd" -r out/apk/ "$to:wuos/"
           rsync -e "$ssh_cmd" out/latest.json "$to:wuos/latest.json"
           rsync -e "$ssh_cmd" catalog.json "$to:catalog.json"
           # Older APKs: all but the last 3 go (a failure here only warns).
