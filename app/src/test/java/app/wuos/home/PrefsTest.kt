@@ -19,9 +19,9 @@ class PrefsTest {
         val old = json.decodeFromString(Prefs.serializer(), """{"theme":"CYBWU","bigIcons":true}""")
         assertEquals(Prefs.Theme.CYBWU, old.theme)
         assertEquals(Prefs.Shape.NATURAL, old.bubbleOf("any").shape)
-        // The new defaults: the round font, the word of the day, no storage.
+        // The new defaults: the round font, no word of the day, no storage.
         assertEquals(Prefs.FontChoice.ROUND, old.font)
-        assertEquals(true, old.showWord)
+        assertEquals(false, old.showWord)
         assertEquals(false, old.showStorage)
         assertEquals(Prefs.FontChoice.ROUND, old.digits)
         assertEquals(Prefs.Weight.BOLD, old.weight)

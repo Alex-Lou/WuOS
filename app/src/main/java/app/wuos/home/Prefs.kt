@@ -13,7 +13,7 @@ data class Prefs(
     val showAlarm: Boolean = true,
     val showStorage: Boolean = false,
     /** The word of the day ([Words]) on the home. */
-    val showWord: Boolean = true,
+    val showWord: Boolean = false,
     /** The time on the home (the date stays): Android already shows it at the top. */
     val showClock: Boolean = true,
     /** MemoCat's security state on the home (signing in is asked on the console). */

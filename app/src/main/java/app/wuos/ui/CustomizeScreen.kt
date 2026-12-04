@@ -32,6 +32,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -88,76 +96,85 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
         }
         Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            ThemePicker(prefs.theme, prefs.mine) { set(prefs.copy(theme = it)) }
-            if (prefs.theme == Prefs.Theme.MINE) MineEditor(prefs.mine) { set(prefs.copy(mine = it)) }
+        // One category open at a time; all closed on arrival.
+        var open by rememberSaveable { mutableStateOf<String?>(null) }
+        fun toggle(id: String) { open = if (open == id) null else id }
+        val clockSummary = when {
+            prefs.clockScene != Prefs.ClockScene.NONE -> sceneNames.first { it.first == prefs.clockScene }.second
+            prefs.analogClock -> "Aiguilles · " + dialStyleNames.first { it.first == prefs.dialStyle }.second
+            else -> clockStyleNames.first { it.first == prefs.clockStyle }.second
+        }
+        val widgets = listOf(prefs.showClock, prefs.showWord, prefs.showAgenda, prefs.showAlarm, prefs.showFrequent, prefs.showStorage, prefs.showSecurity).count { it }
 
-            Title("Fond animé")
-            DialPicker(liveSceneNames.map { it.first }, { it == prefs.liveScene }, { s -> liveSceneNames.first { it.first == s }.second }, { set(prefs.copy(liveScene = it)) }) { s ->
-                SceneGlyph(s, Modifier.size(width = 88.dp, height = 56.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Category("🎨", "Thème et couleurs", themeNames.first { it.first == prefs.theme }.second + (if (prefs.liveScene != Prefs.LiveScene.NONE) " · " + liveSceneNames.first { it.first == prefs.liveScene }.second else ""), open == "theme", { toggle("theme") }) {
+                ThemePicker(prefs.theme, prefs.mine) { set(prefs.copy(theme = it)) }
+                if (prefs.theme == Prefs.Theme.MINE) MineEditor(prefs.mine) { set(prefs.copy(mine = it)) }
+                Title("Couleur principale")
+                ColorPicker(prefs.accent.takeIf { prefs.accent2 == null }, "Du thème", ACCENTS) { set(prefs.copy(accent = it, accent2 = null)) }
+                MonoLabel("Duos", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+                DuoPicker(prefs.accent, prefs.accent2) { a, b -> set(prefs.copy(accent = a, accent2 = b)) }
+                Title("Fond animé")
+                IconDropdown(liveSceneNames, prefs.liveScene, { set(prefs.copy(liveScene = it)) }) { s ->
+                    SceneGlyph(s, Modifier.size(width = 72.dp, height = 46.dp))
+                }
+                if (prefs.liveScene != Prefs.LiveScene.NONE) Hint("Il bouge derrière l'accueil, aux couleurs du thème. Pour la batterie : 30 images par seconde, en pause dès que l'accueil est caché, et remplacé par le fond du thème en économie d'énergie ou sous 20 %.")
             }
-            if (prefs.liveScene != Prefs.LiveScene.NONE) Hint("Il bouge derrière l'accueil, aux couleurs du thème. Pour la batterie : 30 images par seconde, en pause dès que l'accueil est caché, et remplacé par le fond du thème en économie d'énergie ou sous 20 %.")
 
-            Title("Police des chiffres")
-            FontDropdown(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
+            Category("🔤", "Texte", nameOf(prefs.font) + " · " + sizeNames.first { it.first == prefs.textSize }.second, open == "text", { toggle("text") }) {
+                Title("Police des chiffres")
+                FontDropdown(prefs.digits, "14:57", forText = false) { set(prefs.copy(digits = it)) }
+                Title("Police du texte")
+                FontDropdown(prefs.font, "Bonjour", forText = true) { set(prefs.copy(font = it)) }
+                FontSample()
+                Title("Épaisseur")
+                WeightPicker(prefs.weight) { set(prefs.copy(weight = it)) }
+                Title("Taille du texte")
+                SizePicker(prefs.textSize) { set(prefs.copy(textSize = it)) }
+            }
 
-            Title("Police du texte")
-            FontDropdown(prefs.font, "Bonjour", forText = true) { set(prefs.copy(font = it)) }
-            FontSample()
-
-            Title("Épaisseur")
-            WeightPicker(prefs.weight) { set(prefs.copy(weight = it)) }
-
-            Title("Taille du texte")
-            SizePicker(prefs.textSize) { set(prefs.copy(textSize = it)) }
-
-            Title("Couleur principale")
-            ColorPicker(prefs.accent.takeIf { prefs.accent2 == null }, "Du thème", ACCENTS) { set(prefs.copy(accent = it, accent2 = null)) }
-            MonoLabel("Duos", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
-            DuoPicker(prefs.accent, prefs.accent2) { a, b -> set(prefs.copy(accent = a, accent2 = b)) }
-
-            Section("Horloge") {
+            Category("🕒", "Horloge", clockSummary, open == "clock", { toggle("clock") }) {
                 Toggle("Horloge à aiguilles", prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE) { set(prefs.copy(analogClock = it, clockScene = Prefs.ClockScene.NONE)) }
                 Toggle("Relief en inclinant le téléphone", prefs.tilt) { set(prefs.copy(tilt = it)) }
-            }
-            Title("Horloges vivantes")
-            DialPicker(sceneNames.map { it.first }, { it == prefs.clockScene }, { s -> sceneNames.first { it.first == s }.second }, { set(prefs.copy(clockScene = it)) }) { s ->
-                ScenePreview(s, Modifier.size(width = 88.dp, height = 64.dp))
-            }
-            Hint("Une autre façon de voir l'heure, qui bouge doucement. Toucher la Nuée disperse ses particules. Choisir un style ci-dessous ou ⇄ sur l'accueil revient aux chiffres ou aux aiguilles.")
-            Title("Style de l'horloge")
-            DialPicker(clockStyleNames.map { it.first }, { it == prefs.clockStyle && !prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE }, { st -> clockStyleNames.first { it.first == st }.second }, { set(prefs.copy(clockStyle = it, analogClock = false, clockScene = Prefs.ClockScene.NONE)) }) { st ->
-                Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { DigitalClock(st, "14", "57", 36, animate = false, scale = 0.36f) }
-            }
-            if (prefs.clockStyle != Prefs.ClockStyle.PLAIN) Hint("Les chiffres roulent, les deux-points respirent, un trait de lumière compte les secondes. « Sobre » : plus calme pour la batterie.")
-            Title("Chiffres du cadran")
-            DialPicker(dialNumberNames.map { it.first }, { it == prefs.dialNumbers }, { n -> dialNumberNames.first { it.first == n }.second }, { set(prefs.copy(dialNumbers = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }) { n ->
-                Dial(10.17f, 10, n, prefs.dialStyle, prefs.dialColor, Modifier.size(64.dp))
-            }
-            Title("Style du cadran")
-            DialPicker(dialStyleNames.map { it.first }, { it == prefs.dialStyle }, { st -> dialStyleNames.first { it.first == st }.second }, { set(prefs.copy(dialStyle = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }) { st ->
-                Dial(10.17f, 10, prefs.dialNumbers, st, prefs.dialColor, Modifier.size(64.dp))
-            }
-            Title("Couleur des aiguilles")
-            ColorPicker(prefs.dialColor, "Du thème", BUBBLE_COLORS) { set(prefs.copy(dialColor = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }
-
-            Title("Forme des apps")
-            ShapePicker(sample, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
-            if (prefs.bubble.shape != Prefs.Shape.NATURAL) {
-                Title("Couleur des bulles")
-                ColorPicker(prefs.bubble.color, "De l'app", BUBBLE_COLORS) { set(prefs.copy(bubble = prefs.bubble.copy(color = it))) }
-            }
-            Hint("Pour une seule app : appui long sur elle, puis « Personnaliser cette app ».")
-            if (prefs.bubbles.isNotEmpty()) {
-                val n = prefs.bubbles.size
-                Hint(
-                    if (n == 1) "1 app a sa propre bulle : la remettre comme les autres" else "$n apps ont leur propre bulle : les remettre comme les autres",
-                    color = Wu.teal,
-                    onClick = { set(prefs.copy(bubbles = emptyMap())) },
-                )
+                Title("Horloge vivante")
+                IconDropdown(sceneNames, prefs.clockScene.takeIf { it != Prefs.ClockScene.NONE }, { set(prefs.copy(clockScene = it)) }) { s ->
+                    ScenePreview(s, Modifier.size(width = 72.dp, height = 52.dp))
+                }
+                Hint("Une autre façon de voir l'heure, qui bouge doucement. Toucher la Nuée disperse ses particules. Choisir un style ci-dessous ou ⇄ sur l'accueil revient aux chiffres ou aux aiguilles.")
+                Title("Style de l'horloge")
+                IconDropdown(clockStyleNames, prefs.clockStyle.takeIf { !prefs.analogClock && prefs.clockScene == Prefs.ClockScene.NONE }, { set(prefs.copy(clockStyle = it, analogClock = false, clockScene = Prefs.ClockScene.NONE)) }) { st ->
+                    Box(Modifier.size(width = 72.dp, height = 52.dp), contentAlignment = Alignment.Center) { DigitalClock(st, "14", "57", 36, animate = false, scale = 0.3f) }
+                }
+                if (prefs.clockStyle != Prefs.ClockStyle.PLAIN) Hint("Les chiffres roulent, les deux-points respirent, un trait de lumière compte les secondes. « Sobre » : plus calme pour la batterie.")
+                Title("Chiffres du cadran")
+                IconDropdown(dialNumberNames, prefs.dialNumbers, { set(prefs.copy(dialNumbers = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }) { n ->
+                    Dial(10.17f, 10, n, prefs.dialStyle, prefs.dialColor, Modifier.size(52.dp))
+                }
+                Title("Style du cadran")
+                IconDropdown(dialStyleNames, prefs.dialStyle, { set(prefs.copy(dialStyle = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }) { st ->
+                    Dial(10.17f, 10, prefs.dialNumbers, st, prefs.dialColor, Modifier.size(52.dp))
+                }
+                Title("Couleur des aiguilles")
+                ColorPicker(prefs.dialColor, "Du thème", BUBBLE_COLORS) { set(prefs.copy(dialColor = it, analogClock = true, clockScene = Prefs.ClockScene.NONE)) }
             }
 
-            Section("Icônes") {
+            Category("🐾", "Apps et icônes", shapeNames.first { it.first == prefs.bubble.shape }.second, open == "apps", { toggle("apps") }) {
+                Title("Forme des apps")
+                ShapePicker(sample, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
+                if (prefs.bubble.shape != Prefs.Shape.NATURAL) {
+                    Title("Couleur des bulles")
+                    ColorPicker(prefs.bubble.color, "De l'app", BUBBLE_COLORS) { set(prefs.copy(bubble = prefs.bubble.copy(color = it))) }
+                }
+                Hint("Pour une seule app : appui long sur elle, puis « Personnaliser cette app ».")
+                if (prefs.bubbles.isNotEmpty()) {
+                    val n = prefs.bubbles.size
+                    Hint(
+                        if (n == 1) "1 app a sa propre bulle : la remettre comme les autres" else "$n apps ont leur propre bulle : les remettre comme les autres",
+                        color = Wu.teal,
+                        onClick = { set(prefs.copy(bubbles = emptyMap())) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Toggle("Grandes icônes", prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
                 Toggle("Dessins des apps aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
                 Toggle("5 apps dans la barre du bas", prefs.dockSize == 5) { five ->
@@ -168,15 +185,101 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 }
             }
 
-            Title("Widgets")
-            Widget("🕒", "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
-            Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
-            AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
-            Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
-            Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
-            Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
-            Widget("🛡️", "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
-            Hint("Bientôt : la météo.")
+            Category("🧩", "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
+                Widget("🕒", "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
+                Widget("💬", "Mot du jour", "Un petit mot doux, selon l'heure, le jour et la saison", prefs.showWord) { set(prefs.copy(showWord = it)) }
+                AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
+                Widget("⏰", "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
+                Widget("💜", "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
+                Widget("📦", "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
+                Widget("🛡️", "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
+                Hint("Bientôt : la météo.")
+            }
+        }
+    }
+}
+
+/**
+ * A category that folds: its header (glyph, name, what is chosen now) and,
+ * open, its settings below. The caller keeps one open at a time.
+ */
+@Composable
+private fun Category(glyph: String, title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (open) Wu.elev1 else Wu.surface)
+            .border(if (open) 2.dp else 1.dp, if (open) Wu.teal else Wu.line, shape),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = if (open) "Replier" else "Déplier", onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev2), contentAlignment = Alignment.Center) {
+                Text(glyph, fontSize = 20.sp)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(summary, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
+            }
+            val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+            Text("▾", color = Wu.teal, fontSize = 20.sp, modifier = Modifier.rotate(turn))
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { content() }
+        }
+    }
+}
+
+/**
+ * A drop-down whose choices each show a small drawing of themselves:
+ * closed, the chosen one ([selected], or « Aucune » when none is on);
+ * open, every choice in a tall row. Touching one chooses it and closes.
+ */
+@Composable
+private fun <T> IconDropdown(items: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, icon: @Composable (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Wu.surface)
+            .border(if (open) 2.dp else 1.dp, if (open) Wu.teal else Wu.line, shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Fermer la liste" else "Ouvrir la liste") { open = !open }.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(width = 76.dp, height = 56.dp).clip(RoundedCornerShape(10.dp)).background(Wu.elev2), contentAlignment = Alignment.Center) {
+                if (selected != null) icon(selected) else Text("—", color = Wu.muted, fontSize = 18.sp)
+            }
+            Text(items.firstOrNull { it.first == selected }?.second ?: "Aucune", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+            Text(if (open) "▴" else "▾", color = Wu.teal, fontSize = 18.sp, modifier = Modifier.padding(end = 4.dp))
+        }
+        if (open) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
+            items.forEach { (item, name) ->
+                val on = item == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (on) Wu.elev2 else Color.Transparent)
+                        .selectable(selected = on, role = Role.RadioButton) { onSelect(item); open = false }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(width = 76.dp, height = 56.dp), contentAlignment = Alignment.Center) { icon(item) }
+                    Text(name, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Wu.teal, modifier = Modifier.padding(end = 6.dp).size(20.dp))
+                }
+            }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -528,22 +631,6 @@ private val dialStyleNames = listOf(
     Prefs.DialStyle.INK to "Anneaux",
     Prefs.DialStyle.GLASS to "Verre",
 )
-
-/** Small dials to touch, each drawn as it would be. Touching one also switches to the hands. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> DialPicker(items: List<T>, isOn: (T) -> Boolean, name: (T) -> String, onSelect: (T) -> Unit, dial: @Composable (T) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { item ->
-            Choice(isOn(item), Modifier.width(104.dp), onClick = { onSelect(item) }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    dial(item)
-                    Text(name(item), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-        }
-    }
-}
 
 private val sizeNames = listOf(
     Prefs.TextSize.SMALL to "Petit",
