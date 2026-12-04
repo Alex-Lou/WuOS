@@ -91,6 +91,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     private var checkedAt = 0L
 
+    /** At most one check of our apps every 10 min (each time the home comes back otherwise). */
+    private val CHECK_PAUSE_MS = 10 * 60_000L
+
     /** False until the apps, layout and settings are read (the splash covers that moment). */
     var ready by mutableStateOf(false)
         private set
@@ -178,15 +181,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Reads the online list of our apps and their newest APKs on GitHub (at
-     * most every hour unless [force]; each app down the ladder of
+     * most every 10 min unless [force], once one reached anything; each app down the ladder of
      * [Catalog.latestRelease]): new apps of ours
      * show up, and those installed with a newer APK are marked to update.
      * [onDone] gets the number of updates, or null when GitHub could not be reached.
      */
     fun checkOurApps(force: Boolean = false, onDone: ((Int?) -> Unit)? = null) {
         val now = System.currentTimeMillis()
-        if (checking || (!force && now - checkedAt < 3_600_000L)) return
-        checkedAt = now
+        if (checking || (!force && now - checkedAt < CHECK_PAUSE_MS)) return
         checking = true
         val app = getApplication<Application>()
         viewModelScope.launch {
@@ -200,6 +202,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 Catalog.latestRelease(app, a.name, a.repo, a.tag!!, a.asset)?.let { found[a.pkg] = it }
             }
             val reached = found.values.any { !it.remembered }
+            if (reached) checkedAt = now // nothing reached (no network): the next return to the home asks again
             releases = releases + found // an app not reached keeps what we knew
             findUpdates()
             checking = false
