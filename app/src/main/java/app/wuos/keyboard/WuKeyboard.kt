@@ -101,6 +101,15 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     override fun onCreate() {
+        // If the keyboard crashes, Android silently goes back to its own: keep the error for Réglages.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                java.io.File(filesDir, app.wuos.system.Device.KEYBOARD_CRASH)
+                    .writeText("${java.util.Date()}\n${android.util.Log.getStackTraceString(error).take(4000)}")
+            }
+            previous?.uncaughtException(thread, error)
+        }
         super.onCreate()
         savedState.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED

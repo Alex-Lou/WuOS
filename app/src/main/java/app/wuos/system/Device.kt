@@ -129,6 +129,24 @@ object Device {
     fun keyboardInUse(context: Context): Boolean =
         Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) == keyboardId(context)
 
+    /** What Android says of WuOS Clavier, to understand why it does not show. */
+    fun keyboardReport(context: Context): String {
+        val imm = context.getSystemService(InputMethodManager::class.java)
+        val id = keyboardId(context)
+        val known = imm?.inputMethodList.orEmpty().any { it.id == id }
+        val enabled = imm?.enabledInputMethodList.orEmpty().map { it.id }
+        val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        fun yes(b: Boolean) = if (b) "oui" else "non"
+        return "Connu d'Android : ${yes(known)} · Activé : ${yes(id in enabled)}\n" +
+            "Nom attendu : $id\nClaviers activés : ${enabled.joinToString()}\nEn service : $current"
+    }
+
+    /** The last error of WuOS Clavier, if it crashed (written by the keyboard itself). */
+    fun keyboardCrash(context: Context): String? =
+        java.io.File(context.filesDir, KEYBOARD_CRASH).takeIf { it.exists() }?.readText()
+
+    const val KEYBOARD_CRASH = "keyboard-crash.txt"
+
     /** Android's list of keyboards, to switch WuOS Clavier on. */
     val keyboardSettings get() = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
 

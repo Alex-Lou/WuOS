@@ -237,6 +237,13 @@ private fun KeyboardSettings(model: WuModel) {
             Line("Langues : Français (AZERTY), Español (QWERTY)") { Installed.start(context, Device.keyboardLanguages(context)) }
             Note("Active les deux pour passer de l'une à l'autre avec la touche 🌐 du clavier.")
         }
+        // Diagnostic: what Android says, and the keyboard's last error. A tap copies it, to send it.
+        val report = Device.keyboardReport(context) + (Device.keyboardCrash(context)?.let { "\n\nDernière erreur :\n$it" } ?: "")
+        Line("Le clavier ne s'affiche pas ? Copier le diagnostic", color = Wu.text2) {
+            context.getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic clavier", report))
+            Toast.makeText(context, "Diagnostic copié : colle-le à Claude", Toast.LENGTH_LONG).show()
+        }
     }
 }
 
