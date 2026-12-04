@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -96,7 +97,19 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                 }
                 // Only on the admin's phone (see SecurityStore.admin).
                 if (model.security.admin) at("memocat").let { f ->
-                    Category(WuIcons.cat, "MemoCat", "Sécurité", f.open, f.toggle) { Line("Sécurité MemoCat", onClick = onSecurity) }
+                    val security = model.security
+                    LaunchedEffect(f.open) { if (f.open) security.refreshSaved() }
+                    Category(WuIcons.cat, "MemoCat", if (security.rememberLogin) "Sécurité · mot de passe retenu" else "Sécurité", f.open, f.toggle) {
+                        Line("Sécurité MemoCat", onClick = onSecurity)
+                        Toggle("Retenir mon mot de passe MemoCat", security.rememberLogin) { security.setRemember(it) }
+                        if (security.rememberLogin) {
+                            Note(
+                                security.savedName?.let { "Retenu pour « $it ». MemoCat, MemoChat et la console se remplissent seuls ; rien n'est envoyé sans toi." }
+                                    ?: "Rien de retenu pour l'instant : il le sera à ta prochaine connexion à MemoCat, MemoChat ou la console.",
+                            )
+                            if (security.savedName != null) Line("Oublier le mot de passe", color = Wu.danger) { security.forgetLogin() }
+                        }
+                    }
                 }
                 HiddenApps(model, at("hidden"))
                 Tidying(model, at("tidy"))

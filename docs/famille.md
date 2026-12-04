@@ -110,3 +110,32 @@ réveil est un rappel, donc MemoClock le partage, à WuOS seul :
   `length` (durée totale du rappel, en ms), `label` (nom de l'alarme).
 - WuOS la relit à chaque retour sur l'accueil.
 - Code : `wu/SnoozeProvider.kt` dans MemoClock, `Device.snooze` dans WuOS.
+
+## 3. Le coffre MemoCat : nom et mot de passe retenus par WuOS
+
+Seulement si « Retenir mon mot de passe MemoCat » est activé dans Réglages ›
+MemoCat (coupé par défaut). Le couper efface ce qui était retenu. Que WuOS
+soit l'écran d'accueil ou non ne compte pas.
+
+- `content://app.wuos.vault/memocat` (query) : aucune ligne (réglage coupé,
+  rien de retenu, ou téléphone verrouillé), sinon une ligne : `version` (1),
+  `username`, `password`.
+- `call("save")` avec les extras `username` et `password` : retient et
+  remplace. Renvoie `ok` (false si le réglage est coupé ou si un champ est vide).
+- `call("forget")` : efface. Renvoie `ok`.
+- Qui peut appeler : `com.memocat.mobile` et `com.memocat.messenger`, signés
+  par le certificat SHA-256
+  `799f8c511f7636e530a5bd21dc4a59d2694dab05de5fb2453ccaa744783684dc`.
+  Tout autre appelant reçoit une `SecurityException`.
+- Dans l'autre sens, MemoCat et MemoChat ne parlent au coffre que si `app.wuos`
+  est signé par le certificat SHA-256
+  `4b3ac6fb13322683b6b4228ac660555b3a49856f0ff7a8919325e0798ccca20f`.
+- Le mot de passe est chiffré (AES-GCM) avec une clé du Keystore qui lui est
+  propre et qui ne s'ouvre que téléphone déverrouillé (Android 9+). Il n'est
+  jamais dans les sauvegardes Android (`allowBackup="false"`).
+- MemoCat et MemoChat pré-remplissent leur écran de connexion (les champs
+  restent modifiables, rien n'est envoyé tout seul) et appellent `save` après
+  une connexion réussie et après « Changer mon mot de passe ». Sans WuOS, avec
+  une autre signature ou sans coffre, rien ne change.
+- La console de sécurité de WuOS se pré-remplit aussi depuis le coffre.
+- Code : `security/VaultProvider.kt` et `security/Vault.kt` dans WuOS.

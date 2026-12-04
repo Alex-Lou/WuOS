@@ -115,6 +115,12 @@
             android:authorities="app.wuos.look"
             android:exported="true" />
 
+        <!-- MemoCat's name and password, for MemoCat and MemoChat only (signature checked), when switched on. -->
+        <provider
+            android:name=".security.VaultProvider"
+            android:authorities="app.wuos.vault"
+            android:exported="true" />
+
         <!-- Android's answer after an install: asks to confirm, or says how it went. -->
         <receiver
             android:name=".apps.InstallResult"

@@ -34,6 +34,9 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
      * (the server lets no other account in). Elsewhere, the security stays hidden.
      */
     val admin: Boolean get() = username != null
+    /** « Retenir mon mot de passe MemoCat » (also for MemoCat and MemoChat, see [VaultProvider]), and the name kept. */
+    var rememberLogin by mutableStateOf(vault.remember); private set
+    var savedName by mutableStateOf(vault.savedUsername); private set
     var overview by mutableStateOf<Overview?>(null); private set
     var events by mutableStateOf<List<Event>>(emptyList()); private set
     var nextBefore by mutableStateOf<Long?>(null); private set
@@ -82,6 +85,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
                 vault.expiresAt = r.value.expiresAt
                 vault.username = user.trim()
                 username = user.trim()
+                if (vault.saveLogin(user, password)) savedName = vault.savedUsername
                 signedIn = true
                 if (watchers > 0) start()
                 true
@@ -92,6 +96,23 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
             is Reply.Failed -> { problem = r.message; false }
         }
     }
+
+    fun setRemember(on: Boolean) {
+        vault.remember = on
+        rememberLogin = on
+        savedName = vault.savedUsername
+    }
+
+    fun forgetLogin() {
+        vault.forgetLogin()
+        savedName = null
+    }
+
+    /** Read again: MemoCat or MemoChat may have kept a new one meanwhile. */
+    fun refreshSaved() { savedName = vault.savedUsername }
+
+    /** Name and password kept, to fill the sign-in (null: none, off, or the phone locked). */
+    fun savedLogin(): Pair<String, String>? = vault.savedLogin()
 
     fun signOut() {
         stop()

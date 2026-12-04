@@ -150,8 +150,10 @@ private fun LinkBadge(link: SecurityStore.Link) {
 
 @Composable
 private fun SignIn(store: SecurityStore) {
-    var user by rememberSaveable { mutableStateOf(store.username.orEmpty()) }
-    var password by remember { mutableStateOf("") }
+    // Kept by « Retenir mon mot de passe MemoCat »: filled in, still editable, nothing sent by itself.
+    val saved = remember { store.savedLogin() }
+    var user by rememberSaveable { mutableStateOf(saved?.first ?: store.username.orEmpty()) }
+    var password by remember { mutableStateOf(saved?.second.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val go = {
@@ -195,7 +197,8 @@ private fun SignIn(store: SecurityStore) {
             Text(if (busy) "Connexion…" else "Se connecter", color = if (busy) Wu.text2 else Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
         Text(
-            "Le mot de passe n'est jamais gardé sur le téléphone. La connexion dure 24 h, puis il faut le retaper.",
+            if (store.rememberLogin) "Le mot de passe est retenu sur ce téléphone, chiffré (Réglages › MemoCat). La connexion dure 24 h."
+            else "Le mot de passe n'est pas gardé sur le téléphone. La connexion dure 24 h, puis il faut le retaper.",
             color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp),
         )
     }

@@ -1,14 +1,27 @@
 package app.wuos.ui
 
+import android.content.Context
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -18,8 +31,17 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * WuOS's own icons, in place of emojis: soft rounded lines on a 24 grid,
@@ -116,24 +138,63 @@ object WuIcons {
     )
 }
 
-/** The icon alone, [size] wide, in [line] with a soft [fill] under it. */
+/** The icon alone, [size] wide, in [line] with a soft [fill] under it, [grow] times its size. */
 @Composable
-fun WuIconImage(icon: WuIcon, size: Dp, line: Color, fill: Color) {
+fun WuIconImage(icon: WuIcon, size: Dp, line: Color, fill: Color, grow: () -> Float = { 1f }) {
     Canvas(Modifier.size(size)) {
         val k = this.size.minDimension / 24f
-        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-            for (p in icon.soft) drawPath(p, fill, style = Fill)
-            for (p in icon.lines) drawPath(p, line, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            for ((x, y) in icon.dots) drawCircle(line, radius = 1.15f, center = androidx.compose.ui.geometry.Offset(x, y))
+        val g = grow()
+        scale(g, g, pivot = center) {
+            scale(k, k, pivot = Offset.Zero) {
+                for (p in icon.soft) drawPath(p, fill, style = Fill)
+                for (p in icon.lines) drawPath(p, line, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                for ((x, y) in icon.dots) drawCircle(line, radius = 1.15f, center = Offset(x, y))
+            }
         }
     }
 }
 
-/** The icon in its rounded tile (soft lines on a lightly tinted tile), as in the menus (40 dp). */
+/**
+ * The icon in its rounded tile (soft lines on a lightly tinted tile), as in the menus (40 dp).
+ * Every 20 s it breathes once (a little bigger, a little more colour, 1.4 s), the tiles of the
+ * screen one after the other from top to bottom. Not in battery saving, nor with animations off.
+ */
 @Composable
 fun IconTile(icon: WuIcon, tile: Dp = 40.dp) {
-    val bg = Brush.linearGradient(listOf(Wu.teal.copy(alpha = 0.16f), Wu.cyan.copy(alpha = 0.10f)))
-    Box(Modifier.size(tile).clip(RoundedCornerShape(tile * 0.3f)).background(bg), contentAlignment = Alignment.Center) {
-        WuIconImage(icon, tile * 0.6f, Wu.teal, Wu.cyan.copy(alpha = 0.22f))
+    val context = LocalContext.current
+    val screen = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val breath = remember { Animatable(0f) }
+    var top by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        if (!mayBreathe(context)) return@LaunchedEffect
+        while (true) {
+            // The same 20 s beat for every tile; the lower on screen, the later (up to 0.6 s).
+            val after = (top / screen).coerceIn(0f, 1f) * WAVE_SPREAD_MS
+            delay(BREATH_EVERY_MS - SystemClock.uptimeMillis() % BREATH_EVERY_MS + after.toLong())
+            breath.snapTo(0f)
+            breath.animateTo(1f, tween(BREATH_MS, easing = LinearEasing))
+            breath.snapTo(0f)
+        }
     }
+    val bump = sin(PI * breath.value).toFloat() // 0 → 1 → 0
+    val bg = Brush.linearGradient(listOf(Wu.teal.copy(alpha = 0.16f), Wu.cyan.copy(alpha = 0.10f)))
+    Box(
+        Modifier.size(tile).onGloballyPositioned { top = it.positionInWindow().y }.clip(RoundedCornerShape(tile * 0.3f)).background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        WuIconImage(icon, tile * 0.6f, Wu.teal, Wu.cyan.copy(alpha = 0.22f + 0.28f * bump)) {
+            1f + 0.10f * (1 - cos(PI * sin(PI * breath.value)).toFloat()) / 2
+        }
+    }
+}
+
+private const val BREATH_EVERY_MS = 20_000L
+private const val BREATH_MS = 1400
+private const val WAVE_SPREAD_MS = 600f
+
+/** Animations on in Android, and no battery saving. */
+private fun mayBreathe(context: Context): Boolean {
+    val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    val saving = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+    return scale > 0f && !saving
 }
