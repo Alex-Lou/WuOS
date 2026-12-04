@@ -22,10 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -44,8 +48,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.wuos.apps.AppDetails
 import app.wuos.apps.Installed
+import app.wuos.apps.OurSettings
 import app.wuos.home.AppInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -187,6 +193,7 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
                 if (pkg != context.packageName) WideButton("Ouvrir", Modifier.weight(1f)) { Installed.launch(context, pkg) }
                 WideButton("Page Android", Modifier.weight(1f), quiet = true) { android() }
             }
+            if (pkg in model.ourPackages) OurSettingsCard(pkg)
 
             if (!canSee) UseAccessCard() else Card {
                 Label("Place occupée")
@@ -254,6 +261,64 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** One of our apps' own settings, as it tells them (none shown if it has none for WuOS). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OurSettingsCard(pkg: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reads by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<OurSettings.Row?>(null) }
+    val rows by produceState<List<OurSettings.Row>?>(null, pkg, reads) { value = withContext(Dispatchers.IO) { OurSettings.list(context, pkg) } }
+    val list = rows?.takeIf { it.isNotEmpty() } ?: return
+    fun send(work: () -> Boolean) = scope.launch {
+        failed = !withContext(Dispatchers.IO) { work() }
+        reads++
+    }
+    Card {
+        Label("Réglages de l'app")
+        list.forEach { r ->
+            when (r.kind) {
+                "switch" -> Toggle(r.label, r.value == "true") { on -> send { OurSettings.set(context, pkg, r.key, on.toString()) } }
+                "choice" -> {
+                    Text(r.label, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp))
+                    FlowRow(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        r.choices.forEachIndexed { i, key ->
+                            val on = key == r.value
+                            Text(
+                                r.labels.getOrElse(i) { key },
+                                color = if (on) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(CircleShape).background(if (on) Wu.teal else Wu.elev2)
+                                    .clickable(role = Role.RadioButton) { if (!on) send { OurSettings.set(context, pkg, r.key, key) } }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+                "action" -> WideButton(r.label, Modifier.padding(top = 10.dp), quiet = true) {
+                    if (r.confirm.isNotBlank()) asking = r else send { OurSettings.run(context, pkg, r.key) }
+                }
+            }
+            if (r.note.isNotBlank()) Text(r.note, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
+        }
+        if (failed) Note("L'app n'a pas accepté ce changement.")
+    }
+    asking?.let { r ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            containerColor = Wu.elev1,
+            text = { Text(r.confirm, color = Wu.text, fontFamily = Fonts.body) },
+            confirmButton = {
+                TextButton(onClick = { asking = null; send { OurSettings.run(context, pkg, r.key) } }) {
+                    Text(r.label, color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
+        )
     }
 }
 
