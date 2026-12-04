@@ -51,7 +51,7 @@ class Speller private constructor(private val words: Array<String>, private val 
      * space bar touched instead of a space (« quenje » → que je). Null if
      * nothing is likely enough.
      */
-    fun propose(typed: String, prev: String? = null, learned: Learned? = null): String? {
+    fun propose(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? {
         if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return null
         val w = norm(typed)
         val best = HashMap<String, Double>()
@@ -71,22 +71,34 @@ class Speller private constructor(private val words: Array<String>, private val 
         near.forEach { (c, cost) -> offer(c, cost) }
         // Two words glued: a key near the space bar instead of the space, or no space at all.
         for (i in 1 until w.length - 1) {
-            val a = w.substring(0, i)
             val b = w.substring(i + 1)
-            if (w[i] in NEAR_SPACE && b.isNotEmpty()) {
-                pair(a, b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
-                    // Each side may have its own slip too (« jaindepuso » → j'ai depuis).
-                    ?: fixedPair(a, b)?.let { best.merge(it.first, it.second - 3.0, ::maxOf) }
-            }
+            if (w[i] in NEAR_SPACE && b.isNotEmpty()) pair(w.substring(0, i), b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
             pair(w.substring(0, i), w.substring(i))?.let { (s, f) -> if (f >= 12) best.merge(s, f - 3.0, ::maxOf) }
         }
-        // Nothing one letter away: two letters (common words only).
-        if (best.isEmpty() && w.length >= 5) {
-            for ((c, cost) in near) for ((c2, cost2) in edits(c, all = false)) {
-                val f = frequency(c2)
-                if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
+        if (!alive()) return null
+        // The costlier searches only when nothing good is found yet (they are many times dearer):
+        // glued words with their own slips (« jaindepuso » → j'ai depuis), one slip each, then two.
+        fun glued(deep: Boolean) {
+            for (i in 2 until w.length - 2) {
+                if (!alive()) return
+                if (w[i] in NEAR_SPACE) fixedPair(w.substring(0, i), w.substring(i + 1), deep, alive)?.let { best.merge(it.first, it.second - 3.0, ::maxOf) }
             }
         }
+        if ((best.values.maxOrNull() ?: 0.0) < GOOD) glued(deep = false)
+        if (!alive()) return null
+        // Nothing one letter away: two letters (common words only), and glued words with two slips.
+        // Glued words with two slips on one side first: far cheaper than two in a long word.
+        if (best.isEmpty() && w.length >= 5) glued(deep = true)
+        if (best.isEmpty() && w.length >= 5) {
+            for ((c, cost) in near) {
+                if (!alive()) return null
+                for ((c2, cost2) in edits(c, all = false)) {
+                    val f = frequency(c2)
+                    if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
+                }
+            }
+        }
+        if (!alive()) return null
         // The word before: « comme cz » → ça rather than ce.
         if (prev != null && learned != null) best.replaceAll { c, score ->
             val n = learned.follows(prev, c.substringBefore(' '))
@@ -97,15 +109,20 @@ class Speller private constructor(private val words: Array<String>, private val 
     }
 
     /** Two words, each a word or one slip away from one: both, and the lower score. */
-    private fun fixedPair(a: String, b: String): Pair<String, Double>? {
+    private fun fixedPair(a: String, b: String, deep: Boolean, alive: () -> Boolean): Pair<String, Double>? {
         if (a.length < 2 || b.length < 2) return null
-        val (wa, sa) = piece(a) ?: return null
-        val (wb, sb) = piece(b) ?: return null
+        // One slip each first; two only on one side, the other being fine (far cheaper).
+        val ea = piece(a, false, alive)
+        val eb = piece(b, false, alive)
+        if (ea == null && eb == null) return null
+        if (!deep && (ea == null || eb == null)) return null
+        val (wa, sa) = ea ?: piece(a, true, alive) ?: return null
+        val (wb, sb) = eb ?: piece(b, true, alive) ?: return null
         return "$wa $wb" to minOf(sa, sb)
     }
 
     /** [x] as a word: itself, the hand list's (« jai » → j'ai), or one slip away. Its score (frequency minus the slip). */
-    private fun piece(x: String): Pair<String, Double>? {
+    private fun piece(x: String, deep: Boolean, alive: () -> Boolean): Pair<String, Double>? {
         frequency(x).takeIf { it >= 0 }?.let { return x to it.toDouble() }
         Corrector.hand(x)?.let { h -> return h to frequency(h).coerceAtLeast(10) - 0.5 }
         var found: Pair<String, Double>? = null
@@ -114,10 +131,13 @@ class Speller private constructor(private val words: Array<String>, private val 
             val f = frequency(c)
             if (f >= 0 && f - cost > (found?.second ?: MIN_SCORE)) found = c to f - cost
         }
-        // Nothing one slip away: two (common words only, as in [propose]).
-        if (found == null && x.length >= 5) for ((c, cost) in near) for ((c2, cost2) in edits(c, all = false)) {
-            val f = frequency(c2)
-            if (f >= 8 && f - cost - cost2 > (found?.second ?: MIN_SCORE)) found = c2 to f - cost - cost2
+        // Nothing one slip away: two ([deep] only, common words, as in [propose]).
+        if (deep && found == null && x.length >= 5) for ((c, cost) in near) {
+            if (!alive()) return null
+            for ((c2, cost2) in edits(c, all = false)) {
+                val f = frequency(c2)
+                if (f >= 8 && f - cost - cost2 > (found?.second ?: MIN_SCORE)) found = c2 to f - cost - cost2
+            }
         }
         return found
     }
@@ -177,6 +197,9 @@ class Speller private constructor(private val words: Array<String>, private val 
     companion object {
         /** Below this (frequency minus the cost of the changes), nothing is proposed. */
         private const val MIN_SCORE = 4.0
+
+        /** A proposal at least this good: the costlier searches are not needed. */
+        private const val GOOD = 12.0
 
         /** A word the person uses counts as a common one. */
         private const val LEARNED_FREQ = 14.0

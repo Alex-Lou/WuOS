@@ -3,6 +3,7 @@ package app.wuos.keyboard
 import android.inputmethodservice.InputMethodService
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
@@ -254,7 +255,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // Still being typed, and some word starts so: wait for the end of it.
         if (end == null && s.startsAWord(word)) return
         proposing = scope.launch {
-            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { s.propose(word, prev, learned) } ?: return@launch
+            // Typing fast inside a word: wait for a short pause (each letter would start it all again).
+            if (end == null) delay(50)
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                // Stopped as soon as the next letter comes (it no longer runs for nothing behind).
+                s.propose(word, prev, learned) { isActive }
+            } ?: return@launch
             state.proposal = Proposal(word, found, end)
         }
     }
