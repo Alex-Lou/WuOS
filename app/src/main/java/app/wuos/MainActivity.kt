@@ -96,8 +96,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
-        app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
         // the Home button then only brings this app back, and Android doesn't treat it as
         // going home (videos can't shrink into their little floating window). Start again as
@@ -107,11 +105,21 @@ class MainActivity : ComponentActivity() {
             finishAndRemoveTask()
             Installed.start(applicationContext, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName))
         }
+        if (isFinishing) return
+        // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
+        app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
+        // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.
+        app.wuos.sms.OpenThread.take()?.let { number ->
+            if (number.isBlank()) { model.phone.close() } else model.phone.openWith(number)
+            app.wuos.sms.OpenThread.draft?.let { model.phone.draft = it; app.wuos.sms.OpenThread.draft = null }
+            model.want = WuModel.Want.CONVERSATION
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startedAsHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+        intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
@@ -180,6 +188,8 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.MESSAGES -> { model.phone.close(); screen = Screen.Messages }
                             WuModel.Want.SECURITY -> { securityFrom = Screen.Home; screen = Screen.Security }
                             WuModel.Want.CONTACTS -> screen = Screen.Contacts
+                            // A conversation already open in the store (OpenThread): shown as it is.
+                            WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
                     }
 
@@ -307,6 +317,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
+        intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
     }
 
     /**

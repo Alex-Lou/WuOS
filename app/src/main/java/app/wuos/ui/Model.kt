@@ -62,7 +62,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     val phone = PhoneStore(app, viewModelScope)
 
     /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
-    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS }
+    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION }
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */

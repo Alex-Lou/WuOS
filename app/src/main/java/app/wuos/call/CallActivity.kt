@@ -68,6 +68,7 @@ class CallActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        answerIfAsked(intent)
         setContent {
             WuTheme {
                 WuBackground {
@@ -77,6 +78,17 @@ class CallActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        answerIfAsked(intent)
+    }
+
+    /** « Répondre » in the notification opens this screen with that wish. */
+    private fun answerIfAsked(intent: android.content.Intent?) {
+        if (intent?.action != CallNotifications.ACTION_ANSWER) return
+        Calls.list.firstOrNull { Calls.stateOf(it) == Call.STATE_RINGING }?.let { Calls.answer(it) }
     }
 
     /** The screen off near the ear while talking, not on speaker. */

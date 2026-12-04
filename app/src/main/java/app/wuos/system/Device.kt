@@ -95,6 +95,16 @@ object Device {
         return Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
     }
 
+    /** Android's question « WuOS as the SMS app? » (null if WuOS already is). */
+    fun becomeSmsIntent(context: Context): Intent? {
+        if (defaultSms(context) == context.packageName) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = context.getSystemService(RoleManager::class.java) ?: return null
+            return if (roles.isRoleAvailable(RoleManager.ROLE_SMS)) roles.createRequestRoleIntent(RoleManager.ROLE_SMS) else null
+        }
+        return Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
+    }
+
     fun defaultSms(context: Context): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
 
     /** The phone's camera app (whatever the brand), or null if there is none. */

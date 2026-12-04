@@ -209,8 +209,11 @@ object PhoneData {
                 else -> SmsManager.getSmsManagerForSubscriptionId(sim.subId)
             }
             val parts = manager.divideMessage(text)
-            if (parts.size > 1) manager.sendMultipartTextMessage(address, null, parts, null, null)
-            else manager.sendTextMessage(address, null, text, null, null)
+            // WuOS is the SMS app: Android no longer keeps what is sent, WuOS does (outbox, then sent or failed).
+            val kept = if (app.wuos.sms.Sms.isDefault(context)) app.wuos.sms.Sms.keepSending(context, address, text, sim?.subId) else null
+            val sent = kept?.let { app.wuos.sms.Sms.sentIntent(context, it) }
+            if (parts.size > 1) manager.sendMultipartTextMessage(address, null, parts, sent?.let { s -> ArrayList(parts.indices.map { i -> if (i == parts.lastIndex) s else null }) }, null)
+            else manager.sendTextMessage(address, null, text, sent, null)
             true
         }.getOrDefault(false)
     }

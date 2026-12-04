@@ -45,7 +45,10 @@ object CallNotifications {
         if (ringing) {
             b.setFullScreenIntent(screen, true)
             b.addAction(Notification.Action.Builder(null, "Refuser", action(c, ACTION_DECLINE)).build())
-            b.addAction(Notification.Action.Builder(null, "Répondre", action(c, ACTION_ANSWER)).build())
+            // Répondre opens the call screen too: straight to it (no receiver in between, Android 12+).
+            val answer = PendingIntent.getActivity(c, 1, Intent(c, CallActivity::class.java).setAction(ACTION_ANSWER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(Notification.Action.Builder(null, "Répondre", answer).build())
         } else {
             b.setUsesChronometer(call.details.connectTimeMillis > 0).setWhen(call.details.connectTimeMillis)
             b.addAction(Notification.Action.Builder(null, "Raccrocher", action(c, ACTION_HANG_UP)).build())
@@ -72,10 +75,6 @@ class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val call = Calls.main ?: return
         when (intent.action) {
-            CallNotifications.ACTION_ANSWER -> {
-                Calls.answer(call)
-                context.startActivity(Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
             CallNotifications.ACTION_DECLINE -> Calls.decline(call)
             CallNotifications.ACTION_HANG_UP -> Calls.hangUp(call)
         }

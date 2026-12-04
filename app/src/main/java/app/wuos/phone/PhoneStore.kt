@@ -1,5 +1,6 @@
 package app.wuos.phone
 
+import app.wuos.sms.Sms
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
@@ -29,6 +30,8 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
     var people by mutableStateOf<List<Person>>(emptyList()); private set
     var directory by mutableStateOf<Map<String, Person>>(emptyMap()); private set
     var calls by mutableStateOf<List<CallGroup>>(emptyList()); private set
+    /** A text another app asked to send (« send an SMS to… »): put in the message field. */
+    var draft by mutableStateOf<String?>(null)
     /** A number another app asked to compose (DialActivity): the keypad opens with it. */
     var dialing by mutableStateOf<String?>(null)
     var sims by mutableStateOf<List<Sim>>(emptyList()); private set
@@ -114,7 +117,13 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
 
     private fun loadThread() {
         val id = thread ?: return
-        scope.launch { messages = withContext(Dispatchers.IO) { PhoneData.messages(app, id) } }
+        scope.launch {
+            messages = withContext(Dispatchers.IO) {
+                // Shown: read (when WuOS is the SMS app; else Android's app keeps that).
+                Sms.markRead(app, id)
+                PhoneData.messages(app, id)
+            }
+        }
     }
 
     /** Sends to everyone in the conversation (one SMS each, as Android does without MMS). */

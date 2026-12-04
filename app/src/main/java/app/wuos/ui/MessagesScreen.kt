@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -192,6 +193,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     val group = with.size > 1
     val title = PhoneText.title(with, store.directory)
     var draft by rememberSaveable(with) { mutableStateOf("") }
+    LaunchedEffect(store.draft) { store.draft?.let { draft = it; store.draft = null } }
     var problem by remember { mutableStateOf<String?>(null) }
     var zoom by remember { mutableStateOf<String?>(null) }
     zoom?.let { PictureFull(it) { zoom = null } }
@@ -224,7 +226,9 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.size(46.dp).clip(CircleShape).background(Wu.surface).clickable(role = Role.Button, onClickLabel = "Envoyer une photo (app SMS d'Android)") {
-                PhoneData.openInSmsApp(context, with)
+                // WuOS is the SMS app: it does not send MMS yet (the old app would just reopen WuOS).
+                if (app.wuos.sms.Sms.isDefault(context)) android.widget.Toast.makeText(context, "Envoyer une photo (MMS) : bientôt dans WuOS", android.widget.Toast.LENGTH_LONG).show()
+                else PhoneData.openInSmsApp(context, with)
             },
             contentAlignment = Alignment.Center,
         ) { WuIconImage(WuIcons.camera, 22.dp, Wu.teal, Wu.teal.copy(alpha = 0.20f)) }
