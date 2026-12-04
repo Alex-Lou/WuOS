@@ -72,7 +72,7 @@ import java.io.DataInputStream
  * view when zoomed, or to scroll the page when not.
  */
 @Composable
-fun RemoteScreenView(remote: Remote, link: Remote.Link) {
+fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, onFull: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val metrics = context.resources.displayMetrics
     val maxWidth = remember { maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(960, 1920) }
@@ -86,7 +86,9 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link) {
         if (link.screen == null) { delay(6000); late = true }
     }
     val offer = link.screen
-    Column(Modifier.fillMaxSize()) {
+    if (full) FullScreen(onExit = { onFull(false) })
+    var keys by remember { mutableStateOf(!full) }
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
             when {
                 offer != null -> Video(remote, link, offer)
@@ -96,9 +98,46 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link) {
                 )
                 else -> Text("Connexion à l'écran…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
             }
+            // Full screen: two small buttons on the picture, the keys only when asked.
+            if (full) Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Floating(if (keys) "⌨✕" else "⌨") { keys = !keys }
+                Floating("✕") { onFull(false) }
+            }
         }
-        ScreenKeys(remote, link)
+        if (keys) ScreenKeys(remote, link, if (full) null else ({ onFull(true) }))
     }
+}
+
+/** Plein écran: the phone on its side, Android's bars hidden (a swipe from the edge shows them a moment). */
+@Composable
+private fun FullScreen(onExit: () -> Unit) {
+    val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.activity.compose.BackHandler(onBack = onExit)
+    DisposableEffect(Unit) {
+        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
+        val before = activity?.requestedOrientation
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val bars = activity?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            // Turning the phone rebuilds the screen: stay as we are then.
+            if (activity?.isChangingConfigurations != true) {
+                bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                activity?.requestedOrientation = before ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+}
+
+@Composable
+private fun Floating(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.55f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Color.White, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
 }
 
 @Composable
@@ -286,7 +325,7 @@ private fun drain(c: MediaCodec, info: MediaCodec.BufferInfo) {
 
 /** Under the screen: typing, and the keys most needed. */
 @Composable
-private fun ScreenKeys(remote: Remote, link: Remote.Link) {
+private fun ScreenKeys(remote: Remote, link: Remote.Link, onFull: (() -> Unit)?) {
     var typing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     fun send() { if (text.isNotEmpty()) { remote.type(link, text); text = "" } }
@@ -304,6 +343,7 @@ private fun ScreenKeys(remote: Remote, link: Remote.Link) {
             Key("⌫", Modifier.weight(1f)) { remote.key(link, Kde.Key.BACKSPACE) }
             Key("Échap", Modifier.weight(1.3f)) { remote.key(link, Kde.Key.ESCAPE) }
             Key("Tab", Modifier.weight(1f)) { remote.key(link, Kde.Key.TAB) }
+            if (onFull != null) Key("⛶", Modifier.weight(1f)) { onFull() }
         }
     }
 }

@@ -73,13 +73,20 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
     val context = LocalContext.current
     DisposableEffect(Unit) {
         remote.start()
-        onDispose { remote.stop() }
+        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
+        // Turning the phone rebuilds the screen: the links stay.
+        onDispose { if (activity?.isChangingConfigurations != true) remote.stop() }
     }
     LaunchedEffect(remote.note) {
         remote.note?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); remote.note = null }
     }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val link = remote.links.firstOrNull { it.id == chosen && it.paired }
+    var full by rememberSaveable { mutableStateOf(false) }
+    if (link != null && full) {
+        RemoteScreenView(remote, link, full = true) { full = it }
+        return
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Header(if (link == null) "Télécommande" else link.name, onBack = { if (link != null) chosen = null else onBack() }) {
@@ -92,7 +99,7 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
                     .background(Wu.danger.copy(alpha = 0.18f)).clickable { remote.problem = null }.padding(12.dp),
             )
         }
-        if (link == null) Computers(remote) { chosen = it } else Controls(remote, link)
+        if (link == null) Computers(remote) { chosen = it } else Controls(remote, link) { full = true }
     }
 }
 
@@ -151,7 +158,7 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
             }
         }
         Text(
-            "Le PC n'a rien de nous à installer : KDE Connect suffit. Tout passe chiffré, et seulement entre ce téléphone et un PC que tu as jumelé.",
+            "Sur le PC : WuLink (écran, souris, clavier, son) ou KDE Connect (sans l'écran). Tout passe chiffré, et seulement entre ce téléphone et un PC que tu as jumelé.",
             color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp, bottom = 16.dp),
         )
     }
@@ -178,7 +185,7 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
 // ------------------------------------------------------------ Controls --
 
 @Composable
-private fun Controls(remote: Remote, link: Remote.Link) {
+private fun Controls(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(RemoteTab.SCREEN) }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Wu.surface).padding(4.dp),
@@ -194,7 +201,7 @@ private fun Controls(remote: Remote, link: Remote.Link) {
         }
     }
     when (tab) {
-        RemoteTab.SCREEN -> RemoteScreenView(remote, link)
+        RemoteTab.SCREEN -> RemoteScreenView(remote, link) { if (it) onFull() }
         RemoteTab.MOUSE -> Mouse(remote, link)
         RemoteTab.KEYS -> Keyboard(remote, link)
         RemoteTab.MEDIA -> Media(remote, link)
