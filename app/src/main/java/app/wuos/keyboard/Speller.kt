@@ -51,8 +51,12 @@ class Speller private constructor(private val words: Array<String>, private val 
      * space bar touched instead of a space (« quenje » → que je). Null if
      * nothing is likely enough.
      */
-    fun propose(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? {
-        if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return null
+    fun propose(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? =
+        proposals(typed, prev, learned, 1, alive).firstOrNull()
+
+    /** The [most] likeliest words meant by [typed] (not a word), best first ([propose] gives the first). */
+    fun proposals(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): List<String> {
+        if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return emptyList()
         val w = norm(typed)
         val best = HashMap<String, Double>()
         fun offer(candidate: String, cost: Double) {
@@ -75,7 +79,7 @@ class Speller private constructor(private val words: Array<String>, private val 
             if (w[i] in NEAR_SPACE && b.isNotEmpty()) pair(w.substring(0, i), b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
             pair(w.substring(0, i), w.substring(i))?.let { (s, f) -> if (f >= 12) best.merge(s, f - 3.0, ::maxOf) }
         }
-        if (!alive()) return null
+        if (!alive()) return emptyList()
         // The costlier searches only when nothing good is found yet (they are many times dearer):
         // glued words with their own slips (« jaindepuso » → j'ai depuis), one slip each, then two.
         fun glued(deep: Boolean) {
@@ -85,27 +89,38 @@ class Speller private constructor(private val words: Array<String>, private val 
             }
         }
         if ((best.values.maxOrNull() ?: 0.0) < GOOD) glued(deep = false)
-        if (!alive()) return null
+        if (!alive()) return emptyList()
         // Nothing one letter away: two letters (common words only), and glued words with two slips.
         // Glued words with two slips on one side first: far cheaper than two in a long word.
         if (best.isEmpty() && w.length >= 5) glued(deep = true)
         if (best.isEmpty() && w.length >= 5) {
             for ((c, cost) in near) {
-                if (!alive()) return null
+                if (!alive()) return emptyList()
                 for ((c2, cost2) in edits(c, all = false)) {
                     val f = frequency(c2)
                     if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
                 }
             }
         }
-        if (!alive()) return null
+        if (!alive()) return emptyList()
         // The word before: « comme cz » → ça rather than ce.
         if (prev != null && learned != null) best.replaceAll { c, score ->
             val n = learned.follows(prev, c.substringBefore(' '))
             if (n > 0) score + minOf(2 + n, 6) else score
         }
-        val (word, score) = best.maxByOrNull { it.value } ?: return null
-        return if (score >= MIN_SCORE) shaped(word, typed) else null
+        return best.entries.filter { it.value >= MIN_SCORE }.sortedByDescending { it.value }.take(most).map { shaped(it.key, typed) }
+    }
+
+    /**
+     * [typed] is a word: the same written with other accents, the most used
+     * first (« a » → à, « mange » → mangé, « ou » → où). Empty if none.
+     */
+    fun otherAccents(typed: String): List<String> {
+        if (!plain(typed)) return emptyList()
+        val w = norm(typed)
+        val f = fold(w)
+        val all = (folded[f]?.map { words[it] }.orEmpty() + (if (index(f) >= 0) listOf(f) else emptyList())).distinct()
+        return all.filter { it != w && frequency(it) >= 3 }.sortedByDescending { frequency(it) }.map { shaped(it, typed) }
     }
 
     /** Two words, each a word or one slip away from one: both, and the lower score. */

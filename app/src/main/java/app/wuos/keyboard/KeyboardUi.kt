@@ -98,16 +98,20 @@ interface Typist {
     fun newLine()
     /** Two spaces quickly: the space just typed becomes « . ». */
     fun stop()
-    /** The word proposed above the keys: written instead of the one typed. */
-    fun accept()
+    /** One of the words proposed above the keys: written instead of the one typed. */
+    fun accept(word: String)
 }
 
 /**
- * A word proposed instead of [typed] (one or two letters seemed wrong):
- * while the word is typed ([end] null), or just after it ([end]: the space
- * or mark typed after). Never written without a tap; gone at the next letter.
+ * Up to three words proposed instead of [typed] (letters or accents seemed
+ * wrong, or the agreement): while the word is typed ([end] null), just after
+ * it ([end]: the space or mark typed after), or for the word the cursor was
+ * put in ([touched]: [typed] is its part before the cursor, [after] the rest).
+ * Never written without a tap; gone at the next letter.
  */
-class Proposal(val typed: String, val word: String, val end: String?)
+class Proposal(val typed: String, val words: List<String>, val end: String?, val after: String = "", val touched: Boolean = false) {
+    val word: String get() = words.first()
+}
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
 class KeyboardState {
@@ -733,31 +737,36 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette):
     }
 }
 
-/** Above the keys: the word proposed, touched to be written instead of the one typed. */
+/** Above the keys: the words proposed (the likeliest first, brighter), one touched is written instead of the one typed. */
 @Composable
 private fun ProposalBar(p: Proposal, typist: Typist) {
     val view = LocalView.current
+    val typed = p.typed + p.after
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp),
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Wu.teal.copy(alpha = 0.16f))
-                .clickable(onClickLabel = "Écrire ${p.word} au lieu de ${p.typed}") {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    typist.accept()
-                }
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                p.word, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
+        p.words.forEachIndexed { i, word ->
+            Box(
+                Modifier
+                    .weight(1f, fill = p.words.size > 1)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Wu.teal.copy(alpha = if (i == 0) 0.2f else 0.08f))
+                    .clickable(onClickLabel = "Écrire $word au lieu de $typed") {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        typist.accept(word)
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    word, color = if (i == 0) Wu.teal else Wu.text, fontFamily = Fonts.body,
+                    fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal, fontSize = 17.sp,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

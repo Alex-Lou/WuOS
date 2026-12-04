@@ -60,6 +60,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             state.clip = null // typing: the 📋 bar goes
             forgetProposal() // the next letter: the proposal goes
             val ic = currentInputConnection ?: return
+            own = true
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
             // Each question to the app waits for it (slow when it is busy): the selection is known from onUpdateSelection.
             val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
@@ -82,9 +83,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 // Words joined by a full stop (the key beside the space bar): spaces proposed.
                 val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
-                if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), spaced, text); return }
+                if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), listOf(spaced), text); return }
                 // Not a word (and, while typed, no word starts so): a proposal, not written.
-                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, prev)
+                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, prev, if (ends) before.dropLast(word.length).toString() else null)
                 return
             }
             ic.beginBatchEdit()
@@ -95,7 +96,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             undo = Undo(done.word, done.replacement + text, text)
         }
 
-        override fun accept() {
+        override fun accept(word: String) {
             val p = state.proposal ?: return
             forgetProposal()
             val ic = currentInputConnection ?: return
@@ -103,23 +104,27 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val typed = p.typed + end
             // Only if the text is still as it was (the cursor not moved meanwhile).
             if (ic.getTextBeforeCursor(typed.length, 0)?.toString() != typed) return
-            // While typed: a space after it, as on an iPhone.
-            val after = p.end ?: " "
+            if (p.after.isNotEmpty() && ic.getTextAfterCursor(p.after.length, 0)?.toString() != p.after) return
+            // While typed: a space after it, as on an iPhone; a word touched: just the word.
+            val after = if (p.touched) "" else p.end ?: " "
+            own = true
             ic.beginBatchEdit()
-            ic.deleteSurroundingText(typed.length, 0)
-            ic.commitText(p.word + after, 1)
+            ic.deleteSurroundingText(typed.length, p.after.length)
+            ic.commitText(word + after, 1)
             ic.endBatchEdit()
             // Chosen by a tap: ⌫ just after erases letters of it, the word typed does not come back.
             undo = null
-            // The word typed was a slip; the one chosen follows the word before.
-            learned.slip(p.typed)
-            val prev = ic.getTextBeforeCursor(40 + p.word.length + after.length, 0)?.dropLast(after.length)
-                ?.let { Learned.wordBefore(it, p.word.substringBefore(' ')) }
-            if (prev != null && p.word.none { it == ' ' || it == '.' }) learned.pair(prev, p.word)
+            // The word typed was a slip (not when it was a word, put in agreement); the one chosen follows the word before.
+            val whole = p.typed + p.after
+            if (speller?.isWord(whole) != true) learned.slip(whole)
+            val prev = ic.getTextBeforeCursor(40 + word.length + after.length, 0)?.dropLast(after.length)
+                ?.let { Learned.wordBefore(it, word.substringBefore(' ')) }
+            if (prev != null && word.none { it == ' ' || it == '.' }) learned.pair(prev, word)
             state.refreshCaps(this)
         }
 
         override fun stop() {
+            own = true
             undo = null
             forgetProposal()
             val ic = currentInputConnection ?: return
@@ -130,6 +135,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         override fun paste() {
+            own = true
             undo = null
             forgetProposal()
             val text = clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@WuKeyboard)
@@ -157,15 +163,17 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 ic.endBatchEdit()
                 kept = u.word.lowercase()
                 if (correct) learned.kept(u.word)
+                own = true
                 return
             }
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         }
 
         // The app's own action (Envoyer, Rechercher…) when it has one, else a new line.
-        override fun enter() { undo = null; forgetProposal(); sendKeyChar('\n') }
+        override fun enter() { own = true; undo = null; forgetProposal(); sendKeyChar('\n') }
 
         override fun moveCursor(steps: Int) {
+            own = false
             undo = null
             forgetProposal()
             val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
@@ -176,7 +184,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun before(): CharSequence = justBefore?.also { justBefore = null }?.takeLast(4)
             ?: currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
-        override fun newLine() { undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
+        override fun newLine() { own = true; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
@@ -206,6 +214,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The French words (read once, in the background, the first time the corrector is on). */
     @Volatile private var speller: Speller? = null
+    /** The agreements (« ils mange » → mangent), read with the words. */
+    @Volatile private var grammar: Grammar? = null
     private var reading = false
     private var proposing: kotlinx.coroutines.Job? = null
 
@@ -241,6 +251,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         reading = true
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             speller = runCatching { assets.open("fr_words.txt").bufferedReader().use { Speller.read(it) } }.getOrNull()
+            grammar = runCatching { assets.open("fr_forms.txt").bufferedReader().use { Grammar.read(it) } }.getOrNull()
             reading = false
         }
     }
@@ -282,26 +293,69 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     private fun forgetProposal() {
         proposing?.cancel()
         proposing = null
+        around?.cancel()
+        around = null
         state.proposal = null
     }
 
-    /** Looks (in the background) for the word meant by [word]; shown above the keys if there is one. */
-    private fun propose(word: String, end: String?, prev: String? = null) {
+    /**
+     * Looks (in the background) for the words meant by [word]; shown above the
+     * keys if there are. Just after it ([end]): also its agreement with the
+     * words [before] it (« ils mange » → mangent), first.
+     */
+    private fun propose(word: String, end: String?, prev: String? = null, before: String? = null) {
         val s = speller ?: return
         if (word.length < 2) return
         // Still being typed, and some word starts so: wait for the end of it.
         if (end == null && s.startsAWord(word)) return
+        val g = grammar.takeIf { end != null && before != null }
+        // A word, and no agreement to check: nothing to look for.
+        if (g == null && s.isWord(word)) return
         proposing = scope.launch {
             // Typing fast inside a word: wait for a short pause (each letter would start it all again).
             if (end == null) delay(50)
             val started = System.nanoTime()
             val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val agreed = if (g != null && before != null) g.fix(before, word) else null
                 // Stopped as soon as the next letter comes (it no longer runs for nothing behind).
-                s.propose(word, prev, learned) { isActive }
+                (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
             }
             slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
-            if (found == null) return@launch
+            if (found.isEmpty()) return@launch
             state.proposal = Proposal(word, found, end)
+        }
+    }
+
+    /** Our own typing moved the cursor (not a tap, not ⌫): no look at the word around it. */
+    private var own = false
+    private var around: kotlinx.coroutines.Job? = null
+
+    /**
+     * The cursor was put in a word, or ⌫ took a letter of it: up to three
+     * words for it, the whole word (its letters or accents, or its agreement
+     * with the words before), written instead of it with a tap.
+     */
+    private fun lookAround() {
+        val s = speller ?: return
+        around?.cancel()
+        around = scope.launch {
+            // Moving the cursor or erasing fast: wait for a short pause (one question to the app, not one per step).
+            delay(150)
+            val ic = currentInputConnection ?: return@launch
+            val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: return@launch
+            val after = ic.getTextAfterCursor(24, 0)?.toString() ?: ""
+            val head = before.takeLastWhile { it.isLetter() || it == '-' }
+            val tail = after.takeWhile { it.isLetter() || it == '-' }
+            val word = (head + tail).trim('-')
+            if (word.length < 2 || word != head + tail || !word.first().isLetter()) return@launch
+            val rest = before.dropLast(head.length)
+            val g = grammar
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                if (!s.isWord(word)) s.proposals(word, Learned.wordBefore(rest + word, word), learned, 3) { isActive }
+                else (listOfNotNull(g?.fix(rest, word)) + s.otherAccents(word)).distinct().take(3)
+            }
+            if (found.isEmpty() || state.proposal != null) return@launch
+            state.proposal = Proposal(head, found, null, tail, touched = true)
         }
     }
 
@@ -471,5 +525,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val typed = p.typed + (p.end ?: "")
             if (newSelStart != newSelEnd || currentInputConnection?.getTextBeforeCursor(typed.length, 0)?.toString() != typed) forgetProposal()
         }
+        // A tap in a word, or ⌫ in it (not our own typing): the words it may be.
+        val ours = own
+        own = false
+        if (!ours && !selecting && correct && state.layout == Prefs.KeyboardLayout.AZERTY && state.proposal == null) lookAround()
     }
 }

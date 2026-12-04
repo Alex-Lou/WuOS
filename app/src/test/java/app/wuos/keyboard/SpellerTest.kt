@@ -69,4 +69,18 @@ class SpellerTest {
         assertNull(fr.spaces("correcteur"))
         assertNull(fr.spaces("le.xqzt"))
     }
+
+    @Test fun upToThreeProposals() {
+        val three = fr.proposals("maintnant")
+        assertEquals("maintenant", three.first())
+        assertTrue(three.size in 1..3)
+        assertTrue(fr.proposals("maison").isEmpty())
+    }
+
+    @Test fun otherAccentsOfAWord() {
+        assertEquals("à", fr.otherAccents("a").first())
+        assertTrue("mangé" in fr.otherAccents("mange"))
+        assertTrue("mange" in fr.otherAccents("mangé"))
+        assertTrue("où" in fr.otherAccents("ou"))
+    }
 }
