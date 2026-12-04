@@ -269,6 +269,8 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
         if (on) {
             Line("Langues : français, espagnol ou les deux") { Installed.start(context, Device.keyboardLanguages(context)) }
             Note("Avec les deux, la touche 🌐 du clavier passe de l'une à l'autre. Appui long sur 🌐 : choisir un autre clavier, comme Gboard.")
+            Toggle("Correcteur léger (français)", model.prefs.keyboardCorrect) { model.updatePrefs(model.prefs.copy(keyboardCorrect = it)) }
+            Note("À l'espace, remet accents et apostrophes oubliés : ca → ça, tres → très, jai → j'ai. Jamais dans les mots de passe ni les adresses. ⌫ juste après annule.")
         }
         // Diagnostic: what Android says, and the keyboard's last error. A tap copies it, to send it.
         val report = Device.keyboardReport(context) + (Device.keyboardCrash(context)?.let { "\n\nDernière erreur :\n$it" } ?: "")

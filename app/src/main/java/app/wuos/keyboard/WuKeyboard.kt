@@ -26,8 +26,9 @@ import app.wuos.ui.applyLook
 
 /**
  * "WuOS Clavier": the phone's keyboard, in every app, in WuOS's colours and
- * font (read from WuOS's settings each time it opens). No correction, no
- * suggestion, nothing sent anywhere: it only types what is touched.
+ * font (read from WuOS's settings each time it opens). No suggestion,
+ * nothing sent anywhere: it types what is touched, and, if switched on in
+ * Réglages, puts back a few forgotten accents and apostrophes ([Corrector]).
  */
 class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -39,13 +40,46 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     private val scope = kotlinx.coroutines.MainScope()
     private var noticeJob: kotlinx.coroutines.Job? = null
 
+    /** The light corrector, for this field (Réglages → Clavier; never in passwords, addresses, numbers). */
+    private var correct = false
+    /** The last correction, put back by ⌫ typed just after: the word typed, and what was written instead. */
+    private class Undo(val word: String, val written: String, val end: String)
+    private var undo: Undo? = null
+    /** The word put back by ⌫: not corrected again at the next space. */
+    private var kept: String? = null
+
     private val typist = object : Typist {
         override fun type(text: String) {
             state.clip = null // typing: the 📋 bar goes
-            currentInputConnection?.commitText(text, 1)
+            val ic = currentInputConnection ?: return
+            val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
+            val fix = if (correct && ends && state.layout == Prefs.KeyboardLayout.AZERTY && ic.getSelectedText(0).isNullOrEmpty()) {
+                Corrector.fixLast(ic.getTextBeforeCursor(40, 0) ?: "", kept)
+            } else null
+            if (ends) kept = null
+            if (fix == null) {
+                undo = null
+                ic.commitText(text, 1)
+                return
+            }
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(fix.word.length, 0)
+            ic.commitText(fix.replacement + text, 1)
+            ic.endBatchEdit()
+            undo = Undo(fix.word, fix.replacement + text, text)
+        }
+
+        override fun stop() {
+            undo = null
+            val ic = currentInputConnection ?: return
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(". ", 1)
+            ic.endBatchEdit()
         }
 
         override fun paste() {
+            undo = null
             val text = clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@WuKeyboard)
             if (!text.isNullOrEmpty()) currentInputConnection?.commitText(text, 1)
             dismissClip()
@@ -58,19 +92,34 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         // A key event, not "delete one char": the app removes a whole emoji, or the selection.
-        override fun delete() { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+        // Just after a correction: the word as it was typed comes back instead.
+        override fun delete() {
+            val u = undo
+            undo = null
+            val ic = currentInputConnection
+            if (u != null && ic != null && ic.getTextBeforeCursor(u.written.length, 0)?.toString() == u.written) {
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(u.written.length, 0)
+                ic.commitText(u.word + u.end, 1)
+                ic.endBatchEdit()
+                kept = u.word.lowercase()
+                return
+            }
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        }
 
         // The app's own action (Envoyer, Rechercher…) when it has one, else a new line.
-        override fun enter() { sendKeyChar('\n') }
+        override fun enter() { undo = null; sendKeyChar('\n') }
 
         override fun moveCursor(steps: Int) {
+            undo = null
             val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
             repeat(Math.abs(steps)) { sendDownUpKeyEvents(key) }
         }
 
         override fun before(): CharSequence = currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
-        override fun newLine() { currentInputConnection?.commitText("\n", 1) }
+        override fun newLine() { undo = null; currentInputConnection?.commitText("\n", 1) }
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
@@ -210,6 +259,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
         )
         state.autoCap = cls == InputType.TYPE_CLASS_TEXT && !noCaps
+        // The app asks for no suggestions (a code, a name to type exactly): no correction either.
+        val noSuggestions = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        correct = prefs.keyboardCorrect && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
+        undo = null
+        kept = null
         if (!restarting) {
             state.emojis = false
             state.shift = KeyboardState.Shift.OFF

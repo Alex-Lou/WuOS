@@ -33,6 +33,8 @@ data class Prefs(
     val wuIcons: Boolean = false,
     /** The screen turns off: WuOS comes back in front (not during a call), so waking up shows it. */
     val backOnWake: Boolean = true,
+    /** WuOS Clavier's light French corrector (accents, cedillas, apostrophes: [app.wuos.keyboard.Corrector]). */
+    val keyboardCorrect: Boolean = false,
     /** Personnaliser: the font of the text (titles, names, words). */
     val font: FontChoice = FontChoice.ROUND,
     /** Personnaliser: the font of the clock and the numbers. */

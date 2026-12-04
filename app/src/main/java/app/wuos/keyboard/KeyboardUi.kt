@@ -96,6 +96,8 @@ interface Typist {
     fun nextStyle()
     /** A new line, even where the enter key sends (held down). */
     fun newLine()
+    /** Two spaces quickly: the space just typed becomes « . ». */
+    fun stop()
 }
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
@@ -220,10 +222,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             Kind.SPACE -> if (!t.cursor) {
                 val before = typist.before()
                 val quick = System.currentTimeMillis() - lastSpace < 700
-                if (quick && Keys.doubleSpaceMakesStop(before)) {
-                    typist.delete()
-                    typist.type(". ")
-                } else typist.type(" ")
+                if (quick && Keys.doubleSpaceMakesStop(before)) typist.stop() else typist.type(" ")
                 lastSpace = System.currentTimeMillis()
                 // As on an iPhone: a space after numbers or symbols goes back to the letters.
                 if (state.page != Page.LETTERS) state.page = Page.LETTERS
