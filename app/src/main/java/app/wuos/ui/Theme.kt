@@ -65,10 +65,11 @@ object Palettes {
         glows = listOf(Glow(Color(0x4DA855F7), 0.06f, -0.12f, 0.70f), Glow(Color(0x2122D3EE), 1.14f, 0.14f, 0.55f), Glow(Color(0x33FF3D9A), 0.50f, 1.20f, 0.64f)),
     )
     val paper = Palette(
-        bg = Color(0xFFF2E9DA), elev1 = Color(0xFFF7EFE2), elev2 = Color(0xFFFBF2E4), elev3 = Color(0xFFE4D6BF), surface = Color(0xFFFFFAF1),
+        // A touch of rose in the paper, and cards never white: it does not glare.
+        bg = Color(0xFFEDD8CF), elev1 = Color(0xFFF1E1DA), elev2 = Color(0xFFF4E8E2), elev3 = Color(0xFFE0C7B7), surface = Color(0xFFF3E4DE),
         text = Color(0xFF3C332A), text2 = Color(0xFF7F705D), muted = Color(0xFFA69782),
         accent = Color(0xFFC65B7C), accent2 = Color(0xFFD98B53), onAccent = Color(0xFFFFFDF9), danger = Color(0xFFC0473A),
-        line = Color(0x143C332A), handle = Color(0xFFE4D6BF), light = true,
+        line = Color(0x143C332A), handle = Color(0xFFE0C7B7), light = true,
         drawers = listOf(Color(0xFFC65B7C), Color(0xFFD98B53), Color(0xFF6F9A76), Color(0xFF9B7BB8), Color(0xFF4F9A9F), Color(0xFFD4A73A), Color(0xFFB5838D), Color(0xFF7F705D)),
         glows = listOf(Glow(Color(0x33D98B53), -0.04f, -0.06f, 0.70f), Glow(Color(0x21C65B7C), 1.06f, 0.24f, 0.64f), Glow(Color(0x1F6F9A76), 0.40f, 1.18f, 0.61f)),
     )
@@ -83,6 +84,8 @@ object Palettes {
 
     /** The drawers' other colours in a made theme (after its two). Before the themes made with it. */
     private val DRAWER_EXTRAS = listOf(0xFF7FC9B4, 0xFFF5B65C, 0xFF5B8DEF, 0xFFC98BE0, 0xFFFF8A65, 0xFF93A1B5)
+    /** How much of its colour a light page takes, so it is not a glaring white. */
+    private const val LIGHT_TINT = 0.12f
 
     // Made from four colours (see [made]), like the ready-made looks of MemoCat.
     val starry = made(0xFF0F1030, 0xFF2A1650, 0xFFFFD45E, 0xFF9F8CFF)
@@ -144,21 +147,24 @@ object Palettes {
      * the two colours.
      */
     fun made(bg: Long, bg2: Long?, accent: Long, accent2: Long): Palette {
-        val b = Color(bg.toInt())
-        val b2 = bg2?.let { Color(it.toInt()) }
+        val raw = Color(bg.toInt())
+        val raw2 = bg2?.let { Color(it.toInt()) }
         val a = Color(accent.toInt())
         val a2 = Color(accent2.toInt())
-        val light = (b.luminance() + (b2 ?: b).luminance()) / 2 > 0.45f
+        val light = (raw.luminance() + (raw2 ?: raw).luminance()) / 2 > 0.45f
+        // Light: the page takes a touch of its colours, so no theme glares white (it stays bright).
+        val b = if (light) lerp(raw, a, LIGHT_TINT) else raw
+        val b2 = raw2?.let { if (light) lerp(it, a2, LIGHT_TINT) else it }
         val ink = if (light) Color(0xFF2E2630) else Color(0xFFF4F1F8)
-        // Light: cards whiter than the page; dark: a little lighter, toward the text.
+        // Light: cards lighter than the page, never white; dark: a little lighter, toward the text.
         val up = if (light) Color.White else ink
         val text = lerp(ink, a, 0.04f)
         return Palette(
             bg = b,
-            elev1 = lerp(b, up, if (light) 0.30f else 0.03f),
-            elev2 = lerp(b, up, if (light) 0.60f else 0.08f),
+            elev1 = lerp(b, up, if (light) 0.22f else 0.03f),
+            elev2 = lerp(b, up, if (light) 0.40f else 0.08f),
             elev3 = lerp(b, ink, if (light) 0.12f else 0.15f),
-            surface = lerp(b, up, if (light) 0.50f else 0.05f),
+            surface = lerp(b, up, if (light) 0.32f else 0.05f),
             text = text, text2 = lerp(text, b, 0.32f), muted = lerp(text, b, 0.52f),
             accent = a, accent2 = a2, onAccent = if (a.luminance() > 0.5f) Color(0xFF14101A) else Color.White,
             danger = if (light) Color(0xFFC0473A) else Color(0xFFFF5C6C),
