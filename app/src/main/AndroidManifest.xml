@@ -122,6 +122,19 @@
             android:authorities="app.wuos.vault"
             android:exported="true" />
 
+        <!-- The WuOS panel's notifications: reads the phone's notifications to show them in our
+             own pull-down. Off until you grant « accès aux notifications » in Android's settings.
+             Read only; nothing leaves the phone. -->
+        <service
+            android:name=".panel.WuNotificationService"
+            android:exported="true"
+            android:label="WuOS"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Android's answer after an install: asks to confirm, or says how it went. -->
         <receiver
             android:name=".apps.InstallResult"

@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
+import app.wuos.ui.QuickPanel
 import app.wuos.ui.SecurityLabyrinthScreen
 import app.wuos.ui.SecurityReportScreen
 import app.wuos.ui.SecurityScreen
@@ -126,6 +127,8 @@ class MainActivity : ComponentActivity() {
                     var query by rememberSaveable { mutableStateOf("") }
                     // Sheets are not kept across a rotation: one less state to restore.
                     var sheet by remember { mutableStateOf<Sheet?>(null) }
+                    // The WuOS panel, pulled down from the top of the home screen.
+                    var panelOpen by remember { mutableStateOf(false) }
                     val context = LocalContext.current
 
                     // Whether WuOS is the phone's home screen: then Back on the home does nothing.
@@ -142,6 +145,7 @@ class MainActivity : ComponentActivity() {
                         screen = Screen.Home
                         query = ""
                         sheet = null
+                        panelOpen = false
                     }
 
                     val becomeHome = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -240,6 +244,7 @@ class MainActivity : ComponentActivity() {
                                     onBecomeHome = if (isHome || later) null else askBecomeHome,
                                     onLater = { later = true },
                                     onSecurity = { query = ""; securityFrom = Screen.Home; screen = Screen.Security },
+                                    onPullDown = { panelOpen = true },
                                 )
                                 Screen.Drawers -> DrawersScreen(
                                     model, query, { query = it },
@@ -272,6 +277,12 @@ class MainActivity : ComponentActivity() {
                             is Sheet.Drawer -> DrawerSheet(model, s.id) { sheet = null }
                             null -> {}
                         }
+
+                        BackHandler(enabled = panelOpen) { panelOpen = false }
+                        if (panelOpen) QuickPanel(
+                            onClose = { panelOpen = false },
+                            onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
+                        )
                     }
                 }
             }

@@ -97,6 +97,7 @@ fun HomeScreen(
     onBecomeHome: (() -> Unit)? = null,
     onLater: () -> Unit = {},
     onSecurity: () -> Unit = {},
+    onPullDown: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // The discreet cross to leave WuOS, for a few seconds after a double tap at the top right.
@@ -124,7 +125,7 @@ fun HomeScreen(
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
                     onVerticalDrag = { _, dy -> total += dy },
-                    onDragEnd = { if (total < -60.dp.toPx()) onOpenDrawers() },
+                    onDragEnd = { if (total < -60.dp.toPx()) onOpenDrawers() else if (total > 60.dp.toPx()) onPullDown() },
                 )
             }
             // A double tap on the background: the camera; at the top right, the cross to leave WuOS.
