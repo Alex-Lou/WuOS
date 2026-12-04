@@ -57,6 +57,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.home.Prefs
+import app.wuos.apps.BubbleShapes
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.luminance
 import app.wuos.system.Agenda
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.result.contract.ActivityResultContracts
@@ -82,10 +85,6 @@ import kotlin.math.sin
 fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
     val prefs = model.prefs
     val set = model::updatePrefs
-    // An app to show the bubbles with: the first of the dock, else any.
-    val sample = remember(model.layout, model.apps) {
-        model.layout.dock.firstOrNull { pkg -> model.apps.any { it.pkg == pkg } } ?: model.apps.firstOrNull()?.pkg
-    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -160,7 +159,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
 
             Category("🐾", "Apps et icônes", shapeNames.first { it.first == prefs.bubble.shape }.second, open == "apps", { toggle("apps") }) {
                 Title("Forme des apps")
-                ShapePicker(sample, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
+                ShapePicker(null, prefs.bubble.shape, prefs.bubble.color) { set(prefs.copy(bubble = prefs.bubble.copy(shape = it))) }
                 if (prefs.bubble.shape != Prefs.Shape.NATURAL) {
                     Title("Couleur des bulles")
                     ColorPicker(prefs.bubble.color, "De l'app", BUBBLE_COLORS) { set(prefs.copy(bubble = prefs.bubble.copy(color = it))) }
@@ -703,7 +702,11 @@ private val shapeNames = listOf(
     Prefs.Shape.HEN to "Poule",
 )
 
-/** Each shape shows a real app in it ([sample]), in the bubbles' [color]. */
+/**
+ * Each shape: with a real app in it ([sample], one app's own sheet), or
+ * alone (Personnaliser: no app's icon, so no mix-up), filled in the bubbles'
+ * [color] or the main colour.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ShapePicker(sample: String?, selected: Prefs.Shape, color: Long?, onSelect: (Prefs.Shape) -> Unit) {
@@ -714,12 +717,28 @@ internal fun ShapePicker(sample: String?, selected: Prefs.Shape, color: Long?, o
                     if (sample != null) {
                         AppIcon(sample, 46.dp, Prefs.Bubble(shape, color))
                     } else {
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(Wu.elev3))
+                        ShapeGlyph(shape, color, Modifier.size(46.dp))
                     }
                     Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
+    }
+}
+
+/**
+ * A shape alone, in the bubbles' [color] or the main colour, made lighter
+ * on a dark theme and darker on a light one so it always stands out.
+ * « D'origine » (each app keeps its own icon): only its outline.
+ */
+@Composable
+private fun ShapeGlyph(shape: Prefs.Shape, color: Long?, modifier: Modifier) {
+    val base = color?.let { Color(it.toInt()) } ?: Wu.teal
+    val darkTheme = Wu.bg.luminance() < 0.4f
+    val fill = if (darkTheme) lerp(base, Color.White, 0.25f) else lerp(base, Color.Black, 0.25f)
+    Canvas(modifier) {
+        val path = BubbleShapes.path(shape, size.minDimension).asComposePath()
+        if (shape == Prefs.Shape.NATURAL) drawPath(path, fill, style = Stroke(2.dp.toPx())) else drawPath(path, fill)
     }
 }
 
