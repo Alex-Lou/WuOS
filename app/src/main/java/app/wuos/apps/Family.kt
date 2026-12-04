@@ -43,6 +43,9 @@ object Family {
     fun releasesUrl(app: FamilyApp) =
         "https://github.com/Alex-Lou/${app.repo}" + if (app.tag != null) "/releases" else ""
 
+    /** Not an APK: WuOS's own security console shown as an app ("Memo Dash"), opened inside WuOS. */
+    const val DASH = "wuos.memodash"
+
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"
     const val NOTES = "app.kitnnote.notes"

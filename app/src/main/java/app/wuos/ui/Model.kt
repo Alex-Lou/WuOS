@@ -62,7 +62,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     val phone = PhoneStore(app, viewModelScope)
 
     /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
-    enum class Want { PHONE, MESSAGES }
+    enum class Want { PHONE, MESSAGES, SECURITY }
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
@@ -158,8 +158,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                     applyLook(prefs)
                 }
             }
-            apps = installed
-            update(placeNew(layout, installed, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
+            // Memo Dash: WuOS's own security console shown as an app (opened inside WuOS, not a package).
+            val withDash = installed + AppInfo(Family.DASH, "Memo Dash")
+            apps = withDash
+            update(placeNew(layout, withDash, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             // Once: the camera in the dock (it was a shortcut on the home).
             val camera = Device.camera(getApplication())
             if (!prefs.cameraDocked && camera != null && apps.any { it.pkg == camera }) {
@@ -327,6 +329,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the app and counts it for "Souvent utilisées". False if it could not be opened. */
     fun open(context: Context, pkg: String): Boolean {
+        if (pkg == Family.DASH) {
+            want = Want.SECURITY
+            update(recordLaunch(layout, pkg))
+            return true
+        }
         if (prefs.wuPhone) {
             val inside = when (pkg) {
                 Device.defaultDialer(context) -> Want.PHONE

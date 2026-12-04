@@ -75,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
+import app.wuos.R
 import app.wuos.apps.Catalog
+import app.wuos.apps.Family
 import app.wuos.apps.FamilyApp
 import app.wuos.apps.Installed
 import app.wuos.home.Prefs
@@ -115,6 +117,13 @@ private val iconShape = RoundedCornerShape(14.dp)
  */
 @Composable
 fun AppIcon(pkg: String, size: Dp = LocalTileSizes.current.icon, bubble: Prefs.Bubble? = null) {
+    // Memo Dash is WuOS's own security console shown as an app: its bundled icon, not a package's.
+    if (pkg == Family.DASH) {
+        Box(Modifier.size(size).clip(iconShape)) {
+            Image(painterResource(R.drawable.memo_dash), contentDescription = null, modifier = Modifier.size(size))
+        }
+        return
+    }
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val wuStyle = LocalWuIcons.current

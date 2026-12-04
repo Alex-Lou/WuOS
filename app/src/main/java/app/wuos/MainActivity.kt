@@ -164,8 +164,11 @@ class MainActivity : ComponentActivity() {
                         val want = model.want ?: return@LaunchedEffect
                         model.want = null
                         query = ""
-                        if (want == WuModel.Want.MESSAGES) model.phone.close()
-                        screen = if (want == WuModel.Want.PHONE) Screen.Phone else Screen.Messages
+                        when (want) {
+                            WuModel.Want.PHONE -> screen = Screen.Phone
+                            WuModel.Want.MESSAGES -> { model.phone.close(); screen = Screen.Messages }
+                            WuModel.Want.SECURITY -> { securityFrom = Screen.Home; screen = Screen.Security }
+                        }
                     }
 
                     BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {

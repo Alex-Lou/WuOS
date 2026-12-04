@@ -1,0 +1,28 @@
+<!-- Memo Dash: a radar on a dark WuOS tile (security console shown as an app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1C1420"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:strokeColor="#FF7D96"
+        android:strokeWidth="3"
+        android:strokeAlpha="0.45"
+        android:pathData="M20,54 a34,34 0 1,0 68,0 a34,34 0 1,0 -68,0 Z" />
+    <path
+        android:strokeColor="#FF7D96"
+        android:strokeWidth="3"
+        android:strokeAlpha="0.8"
+        android:pathData="M33,54 a21,21 0 1,0 42,0 a21,21 0 1,0 -42,0 Z" />
+    <path
+        android:strokeColor="#F6B566"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L82,26" />
+    <path
+        android:fillColor="#FF7D96"
+        android:pathData="M48,54 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+</vector>
