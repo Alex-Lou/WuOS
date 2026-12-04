@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -88,10 +89,10 @@ interface Typist {
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
     fun chooseKeyboard()
-    /** Pastes what was copied (the 📋 bar). */
-    fun paste()
-    /** Hides the 📋 bar until something new is copied. */
-    fun dismissClip()
+    /** Pastes one of the copies of the 📋 bar (then it leaves the bar). */
+    fun paste(id: Long)
+    /** Takes one copy off the 📋 bar (its ✕), without pasting it. */
+    fun dismissClip(id: Long)
     /** The next style (☺ held down), kept for the next times. */
     fun nextStyle()
     /** A new line, even where the enter key sends (held down). */
@@ -129,8 +130,8 @@ class KeyboardState {
     var globe by mutableStateOf(false)
     /** The style chosen in Personnaliser, or with ☺ held down (in the theme's colours). */
     var style by mutableStateOf(KeyboardStyle.MATCHED)
-    /** Something copied a moment ago: its first words (or dots if sensitive), offered to paste. */
-    var clip by mutableStateOf<String?>(null)
+    /** The last copies (3 at most, newest first), offered to paste until pasted or ✕. */
+    var clips by mutableStateOf<List<ClipItem>>(emptyList())
     /** A word shown a moment on the space bar (the new style's name). */
     var notice by mutableStateOf<String?>(null)
     var enterIsAction by mutableStateOf(false)
@@ -175,11 +176,11 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
     val bg = keyLook(state.style).bg
     Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
         val proposal = state.proposal
-        val clip = state.clip
+        val clips = state.clips
         when {
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
-            clip != null -> ClipBar(clip, typist)
+            clips.isNotEmpty() -> ClipBar(clips, typist)
             // The band stays (empty): the keys don't jump when a word is proposed.
             state.suggesting && state.layout == app.wuos.home.Prefs.KeyboardLayout.AZERTY -> Box(Modifier.fillMaxWidth().height(48.dp))
         }
@@ -771,34 +772,43 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
     }
 }
 
-/** Above the keys, just after a copy: « 📋 Coller · its first words », and ✕ to hide it. */
+/** One copy offered on the 📋 bar: its first words (dots for a password). */
+data class ClipItem(val id: Long, val preview: String)
+
+/**
+ * Above the keys, the last copies (3 at most, newest first and widest, the
+ * older ones a little paler): touch one to paste it, its ✕ to take it off.
+ * Like a blinker, each stays until it is pasted or taken off.
+ */
 @Composable
-private fun ClipBar(preview: String, typist: Typist) {
+private fun ClipBar(clips: List<ClipItem>, typist: Typist) {
     val view = LocalView.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Wu.teal.copy(alpha = 0.16f))
-                .clickable(onClickLabel = "Coller") { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); typist.paste() }
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("📋 Coller", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(
-                " · « $preview »", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
+        clips.forEachIndexed { i, c ->
+            Row(
+                Modifier
+                    .weight(if (i == 0) 1.5f else 1f)
+                    .padding(start = if (i == 0) 0.dp else 6.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Wu.teal.copy(alpha = if (i == 0) 0.16f else 0.09f))
+                    .clickable(onClickLabel = "Coller") { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); typist.paste(c.id) }
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    (if (i == 0) "📋 " else "") + c.preview, color = if (i == 0) Wu.teal else Wu.text2, fontFamily = Fonts.body,
+                    fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.fillMaxHeight().width(30.dp).clickable(onClickLabel = "Retirer") { typist.dismissClip(c.id) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("✕", color = Wu.text2, fontSize = 12.sp) }
+            }
         }
-        Box(
-            Modifier.padding(start = 6.dp).size(40.dp).clip(CircleShape)
-                .clickable(onClickLabel = "Masquer") { typist.dismissClip() },
-            contentAlignment = Alignment.Center,
-        ) { Text("✕", color = Wu.text2, fontSize = 16.sp) }
     }
 }

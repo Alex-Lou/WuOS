@@ -57,7 +57,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         private fun typeNow(text: String) {
-            state.clip = null // typing: the 📋 bar goes
             forgetProposal() // the next letter: the proposal goes
             val ic = currentInputConnection ?: return
             own = true
@@ -134,19 +133,18 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             ic.endBatchEdit()
         }
 
-        override fun paste() {
+        override fun paste(id: Long) {
+            val copy = copies.firstOrNull { it.at == id } ?: return
             own = true
             undo = null
             forgetProposal()
-            val text = clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@WuKeyboard)
-            if (!text.isNullOrEmpty()) currentInputConnection?.commitText(text, 1)
-            dismissClip()
+            currentInputConnection?.commitText(copy.text, 1)
+            forget(copy)
             state.refreshCaps(this)
         }
 
-        override fun dismissClip() {
-            pastedAt = clipboard()?.primaryClip?.description?.timestamp ?: 0L
-            state.clip = null
+        override fun dismissClip(id: Long) {
+            copies.firstOrNull { it.at == id }?.let { forget(it) }
         }
 
         // A key event, not "delete one char": the app removes a whole emoji, or the selection.
@@ -369,26 +367,55 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         return word.trimEnd('\'', '’', '-').takeIf { it.isNotEmpty() && it.first().isLetter() }
     }
 
+    private val MAX_COPIES = 3
+
     private fun imm() = getSystemService(InputMethodManager::class.java)
 
     private fun clipboard() = getSystemService(android.content.ClipboardManager::class.java)
 
-    /** A copy while the keyboard is open: the 📋 bar shows at once. */
-    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { state.clip = freshClip() }
+    /** A copy while the keyboard is open: the 📋 bar shows it at once. */
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { takeCopy() }
 
-    /** The copy already pasted or hidden (its time): not offered again. */
-    private var pastedAt = 0L
+    /** Something copied: its time (Android's), its text, whether it is a password. */
+    private class Copied(val at: Long, val text: String, val sensitive: Boolean)
 
-    /** A text copied less than 2 minutes ago, and not yet pasted or hidden: its first words for the 📋 bar. */
-    private fun freshClip(): String? {
-        val clip = runCatching { clipboard()?.primaryClip }.getOrNull() ?: return null
-        val at = clip.description.timestamp
-        if (clip.itemCount == 0 || at == pastedAt || System.currentTimeMillis() - at > 2 * 60_000) return null
-        val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
-        if (text.isEmpty()) return null
-        // A password copied (the app says so): only dots.
-        val sensitive = clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
-        return if (sensitive) "•••••" else text.replace(Regex("\\s+"), " ").take(40)
+    /**
+     * The last copies, newest first, 3 at most (a 4th pushes the oldest out).
+     * Kept only in memory, never written anywhere.
+     */
+    private val copies = ArrayList<Copied>()
+
+    /** The copies already pasted or taken off (their time): not offered again. */
+    private val gone = HashSet<Long>()
+
+    /** What Android holds now, put first on the 📋 bar if it is new. */
+    private fun takeCopy() {
+        val clip = runCatching { clipboard()?.primaryClip }.getOrNull()
+        val at = clip?.description?.timestamp ?: 0L
+        // Older than an hour: from before the keyboard was (re)started, not offered.
+        if (clip != null && clip.itemCount > 0 && at !in gone && copies.none { it.at == at } && System.currentTimeMillis() - at < 60 * 60_000) {
+            val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            if (text.isNotBlank()) {
+                val sensitive = clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+                copies.removeAll { it.text == text } // the same text again: moved first
+                copies.add(0, Copied(at, text, sensitive))
+                while (copies.size > MAX_COPIES) gone += copies.removeAt(copies.lastIndex).at
+            }
+        }
+        showCopies()
+    }
+
+    private fun forget(copy: Copied) {
+        copies.remove(copy)
+        gone += copy.at
+        showCopies()
+    }
+
+    /** The 📋 bar: a password copied stays a minute only, and shows as dots. */
+    private fun showCopies() {
+        val now = System.currentTimeMillis()
+        copies.filter { it.sensitive && now - it.at > 60_000 }.forEach { gone += it.at; copies.remove(it) }
+        state.clips = copies.map { ClipItem(it.at, if (it.sensitive) "•••••" else it.text.trim().replace(Regex("\\s+"), " ").take(40)) }
     }
 
     /** The letters of a language chosen in Android: Spanish QWERTY for Spanish, else AZERTY. */
@@ -470,7 +497,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val choice = KeyboardChoice.load(this)
         applyLook(choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null) } ?: prefs)
         state.style = choice.style
-        state.clip = freshClip()
+        takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
