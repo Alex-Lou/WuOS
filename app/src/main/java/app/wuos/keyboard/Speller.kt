@@ -68,7 +68,11 @@ class Speller private constructor(private val words: Array<String>, private val 
         for (i in 1 until w.length - 1) {
             val a = w.substring(0, i)
             val b = w.substring(i + 1)
-            if (w[i] in NEAR_SPACE && b.isNotEmpty()) pair(a, b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
+            if (w[i] in NEAR_SPACE && b.isNotEmpty()) {
+                pair(a, b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
+                    // Each side may have its own slip too (« jaindepuso » → j'ai depuis).
+                    ?: fixedPair(a, b)?.let { best.merge(it.first, it.second - 3.0, ::maxOf) }
+            }
             pair(w.substring(0, i), w.substring(i))?.let { (s, f) -> if (f >= 12) best.merge(s, f - 3.0, ::maxOf) }
         }
         // Nothing one letter away: two letters (common words only).
@@ -80,6 +84,45 @@ class Speller private constructor(private val words: Array<String>, private val 
         }
         val (word, score) = best.maxByOrNull { it.value } ?: return null
         return if (score >= MIN_SCORE) shaped(word, typed) else null
+    }
+
+    /** Two words, each a word or one slip away from one: both, and the lower score. */
+    private fun fixedPair(a: String, b: String): Pair<String, Double>? {
+        if (a.length < 2 || b.length < 2) return null
+        val (wa, sa) = piece(a) ?: return null
+        val (wb, sb) = piece(b) ?: return null
+        return "$wa $wb" to minOf(sa, sb)
+    }
+
+    /** [x] as a word: itself, the hand list's (« jai » → j'ai), or one slip away. Its score (frequency minus the slip). */
+    private fun piece(x: String): Pair<String, Double>? {
+        frequency(x).takeIf { it >= 0 }?.let { return x to it.toDouble() }
+        Corrector.hand(x)?.let { h -> return h to frequency(h).coerceAtLeast(10) - 0.5 }
+        var found: Pair<String, Double>? = null
+        val near = edits(x)
+        for ((c, cost) in near) {
+            val f = frequency(c)
+            if (f >= 0 && f - cost > (found?.second ?: MIN_SCORE)) found = c to f - cost
+        }
+        // Nothing one slip away: two (common words only, as in [propose]).
+        if (found == null && x.length >= 5) for ((c, cost) in near) for ((c2, cost2) in edits(c, all = false)) {
+            val f = frequency(c2)
+            if (f >= 8 && f - cost - cost2 > (found?.second ?: MIN_SCORE)) found = c2 to f - cost - cost2
+        }
+        return found
+    }
+
+    /**
+     * [run] is words joined by full stops, the key beside the space bar
+     * (« Le.correcteur », « est.le.corrige »): the words with spaces, or null.
+     * Not after a full stop that starts a sentence (a capital), nor in a link.
+     */
+    fun spaces(run: String): String? {
+        val parts = run.split('.')
+        if (parts.size < 2 || parts.any { !plain(it) }) return null
+        if (parts.drop(1).any { it.first().isUpperCase() }) return null
+        if (parts.any { !isWord(it) && accents(it) == null }) return null
+        return parts.joinToString(" ") { accents(it) ?: it }
     }
 
     /** Two real words, with the less used one's frequency. */

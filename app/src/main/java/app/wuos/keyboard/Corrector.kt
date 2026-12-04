@@ -52,6 +52,9 @@ object Corrector {
         "parceque" to "parce que", "biensur" to "bien sûr",
     )
 
+    /** The hand list's form of [word] (« jai » → j'ai), in small letters, or null. */
+    fun hand(word: String): String? = words[word.lowercase()]
+
     /** Signs that may stand just before a word (a space, an apostrophe, an opening quote or bracket). */
     private const val BEFORE = "'’(«\"“["
 

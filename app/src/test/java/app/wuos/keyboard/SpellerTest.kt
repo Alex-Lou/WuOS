@@ -53,4 +53,20 @@ class SpellerTest {
         assertEquals("chat", s.propose("chzt"))
         assertNull(s.propose("chat"))
     }
+
+    // From the messages typed on the phone.
+    @Test fun gluedWordsWithTheirOwnSlips() {
+        assertEquals("J'ai depuis", fr.propose("Jaindepuso"))
+        assertEquals("corriger des", fr.propose("corrigerndes"))
+        assertEquals("devrait", fr.propose("devrzit"))
+        assertEquals("capable", fr.propose("czpable"))
+    }
+
+    @Test fun fullStopInsteadOfSpace() {
+        assertEquals("Le correcteur", fr.spaces("Le.correcteur"))
+        assertEquals("est le corrige propose", fr.spaces("est.le.corrige.propose"))
+        assertNull(fr.spaces("fin.Puis")) // a sentence that starts: left alone
+        assertNull(fr.spaces("correcteur"))
+        assertNull(fr.spaces("le.xqzt"))
+    }
 }

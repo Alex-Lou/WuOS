@@ -67,6 +67,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             if (done == null) {
                 undo = null
                 ic.commitText(text, 1)
+                // Words joined by a full stop (the key beside the space bar): spaces proposed.
+                val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
+                val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
+                if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), spaced, text); return }
                 // Not a word (and, while typed, no word starts so): a proposal, not written.
                 if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null)
                 return
@@ -92,8 +96,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             ic.deleteSurroundingText(typed.length, 0)
             ic.commitText(p.word + after, 1)
             ic.endBatchEdit()
-            // ⌫ just after: the word as typed comes back.
-            undo = Undo(p.typed, p.word + after, end)
+            // Chosen by a tap: ⌫ just after erases letters of it, the word typed does not come back.
+            undo = null
             state.refreshCaps(this)
         }
 
