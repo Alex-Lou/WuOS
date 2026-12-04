@@ -94,6 +94,7 @@ internal val SuccessGreen = Color(0xFF4EE08F)
 private fun stateColor(state: String?) = when (state) {
     "alert", "critical", "off" -> Wu.danger
     "watch", "warning", "warn" -> Amber
+    "calm" -> SuccessGreen
     else -> Wu.teal
 }
 
