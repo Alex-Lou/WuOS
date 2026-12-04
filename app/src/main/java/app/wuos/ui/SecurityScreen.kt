@@ -80,6 +80,7 @@ import app.wuos.security.Feed
 import app.wuos.security.Gate
 import app.wuos.security.SecurityStore
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -632,6 +633,9 @@ fun EntryRequestCard(store: SecurityStore, r: app.wuos.security.EntryRequest, no
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val busy = store.deciding == r.id
+    // « Non » bans the address 7 days: a second touch confirms (« Sûr ? »), back after 4 s.
+    var sure by remember(r.id) { mutableStateOf(false) }
+    LaunchedEffect(sure) { if (sure) { delay(4000); sure = false } }
     val left = runCatching { java.time.Duration.between(now, Instant.parse(r.expiresAt)).toMinutes() }.getOrNull()
     Column(
         Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(22.dp))
@@ -662,7 +666,7 @@ fun EntryRequestCard(store: SecurityStore, r: app.wuos.security.EntryRequest, no
                 if (!store.decide(r.id, yes)) android.widget.Toast.makeText(context, store.problem ?: "Le serveur n'a pas pris la réponse", android.widget.Toast.LENGTH_LONG).show()
             }
             DecideButton("Oui", SuccessGreen, Modifier.weight(1f), enabled = !busy) { send(true) }
-            DecideButton("Non", Wu.danger, Modifier.weight(1f), enabled = !busy) { send(false) }
+            DecideButton(if (sure) "Sûr ?" else "Non", Wu.danger, Modifier.weight(1f), enabled = !busy) { if (sure) { sure = false; send(false) } else sure = true }
         }
         Text(
             "Ignorer", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
