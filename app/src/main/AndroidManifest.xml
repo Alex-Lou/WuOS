@@ -42,6 +42,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+    <!-- Dash's « Android » tab: all of Android's logs once given with adb (else WuOS's own only). -->
+    <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
 
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
@@ -126,6 +128,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Dash's journal: our apps (signed with WuOS's key) write their events there. -->
+        <provider
+            android:name=".dash.JournalProvider"
+            android:authorities="app.wuos.journal"
+            android:exported="true" />
 
         <!-- WuOS's look (theme colours, fonts) for our own apps, read only; anyone else gets nothing. -->
         <provider

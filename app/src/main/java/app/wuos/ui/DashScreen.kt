@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.dash.DeviceState
 import app.wuos.dash.Journal
+import app.wuos.dash.Logcat
 import app.wuos.security.SecurityStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,13 +54,13 @@ import java.time.format.DateTimeFormatter
 
 /** Dash's tabs, left to right. */
 enum class DashTab(val title: String) {
-    OVERVIEW("Vue générale"), MEMOCAT("MemoCat"), MEMOCHAT("MemoChat"), PHONE("Téléphone"), WUOS("WuOS"),
+    OVERVIEW("Vue générale"), MEMOCAT("MemoCat"), MEMOCHAT("MemoChat"), PHONE("Téléphone"), WUOS("Journal"), ANDROID("Android"),
 }
 
 /**
  * Dash: everything live in one place. MemoCat's console (its link, its
  * labyrinth), MemoChat (same server: its logs come with the server's next
- * step), the phone right now, and WuOS's own journal. [tab] is kept by the
+ * step), the phone right now, the journal (WuOS and our apps), Android's logs. [tab] is kept by the
  * caller (it stays when coming back from the labyrinth or the report).
  */
 @Composable
@@ -84,6 +85,7 @@ fun DashScreen(
                 DashTab.MEMOCHAT -> MemoChat()
                 DashTab.PHONE -> Phone()
                 DashTab.WUOS -> WuosJournal()
+                DashTab.ANDROID -> AndroidLogs()
             }
         }
     }
@@ -128,7 +130,7 @@ private fun Overview(store: SecurityStore, onTab: (DashTab) -> Unit) {
                 }
             }
         }
-        item { MonoLabel("WuOS") }
+        item { MonoLabel("Journal (WuOS et nos apps)") }
         item {
             WuCard(Modifier.fillMaxWidth(), onClick = { onTab(DashTab.WUOS) }) {
                 val last = entries.takeLast(6).asReversed()
@@ -290,12 +292,100 @@ private fun WuosJournal() {
             )
         }
         if (shown.isEmpty()) {
-            Text("Rien ici pour l'instant. Les appels, les SMS, les mises à jour, la console et les plantages de WuOS s'écrivent ici, en direct.",
+            Text("Rien ici pour l'instant. Les appels, les SMS, les mises à jour, la console, les plantages de WuOS et ce que nos apps envoient s'écrivent ici, en direct.",
                 color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown, key = { "${it.at}-${it.source}-${it.text.hashCode()}" }) { JournalRow(it) }
+        }
+    }
+}
+
+// ------------------------------------------------------------- Android --
+
+private fun logColor(level: Char) = when (level) {
+    'E', 'F' -> Wu.danger
+    'W' -> Amber
+    'I' -> Wu.teal
+    else -> Wu.muted
+}
+
+/** Android's logs, live while on screen (the last 1 000 lines). */
+@Composable
+private fun AndroidLogs() {
+    val context = LocalContext.current
+    val granted = remember { context.checkSelfPermission(android.Manifest.permission.READ_LOGS) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+    var min by rememberSaveable { mutableStateOf('I') }
+    var search by rememberSaveable { mutableStateOf("") }
+    var paused by remember { mutableStateOf(false) }
+    val pausedNow = androidx.compose.runtime.rememberUpdatedState(paused)
+    val lines by produceState(emptyList<Logcat.Line>()) {
+        val process = withContext(Dispatchers.IO) { runCatching { ProcessBuilder(*Logcat.command()).redirectErrorStream(true).start() }.getOrNull() } ?: return@produceState
+        val lock = Any()
+        val incoming = ArrayList<Logcat.Line>()
+        Thread {
+            runCatching { process.inputStream.bufferedReader().forEachLine { l -> Logcat.parse(l)?.let { synchronized(lock) { incoming += it; if (incoming.size > 2000) incoming.subList(0, incoming.size - 1000).clear() } } } }
+        }.apply { isDaemon = true; start() }
+        try {
+            while (true) {
+                delay(300)
+                if (pausedNow.value) continue
+                val add = synchronized(lock) { if (incoming.isEmpty()) null else ArrayList(incoming).also { incoming.clear() } }
+                if (add != null) value = (value + add).takeLast(1000)
+            }
+        } finally {
+            process.destroy()
+        }
+    }
+    val shown = remember(lines, min, search) {
+        val q = search.trim()
+        lines.filter { Logcat.rank(it.level) >= Logcat.rank(min) && (q.isEmpty() || it.tag.contains(q, true) || it.message.contains(q, true)) }.asReversed()
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (!granted) WuCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Seulement les logs de WuOS", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text("Pour tout voir, une fois, depuis un ordinateur relié en USB (débogage activé) :", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(Logcat.GRANT, color = Wu.teal, fontFamily = Fonts.mono, fontSize = 12.sp)
+                }
+                Text("Puis rouvre cet onglet.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Chip("Tout", min == 'V') { min = 'V' }
+            Chip("Info", min == 'I') { min = 'I' }
+            Chip("Attention", min == 'W', Amber) { min = 'W' }
+            Chip("Erreurs", min == 'E', Wu.danger) { min = 'E' }
+            Chip(if (paused) "Reprendre" else "Pause", paused) { paused = !paused }
+        }
+        Box(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.surface)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (search.isEmpty()) Text("Chercher (tag ou texte)", color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp)
+            androidx.compose.foundation.text.BasicTextField(
+                search, { search = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Wu.teal),
+            )
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (shown.isEmpty()) item { Text(if (lines.isEmpty()) "…" else "Rien avec ce filtre.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp) }
+            items(shown) { l ->
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(clock.format(Instant.ofEpochMilli(l.at).atZone(ZoneId.systemDefault())), color = Wu.muted, fontFamily = Fonts.mono, fontSize = 11.sp)
+                        Text(" ${l.level} ", color = logColor(l.level), fontFamily = Fonts.mono, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(l.tag, color = logColor(l.level), fontFamily = Fonts.mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(l.message, color = Wu.text, fontFamily = Fonts.mono, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
