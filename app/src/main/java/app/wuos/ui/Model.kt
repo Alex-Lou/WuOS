@@ -15,6 +15,7 @@ import android.widget.Toast
 import app.wuos.apps.Catalog
 import app.wuos.apps.Family
 import app.wuos.apps.Installer
+import app.wuos.update.UpdateCheck
 import app.wuos.apps.Release
 import app.wuos.apps.Installed
 import app.wuos.home.AppInfo
@@ -223,6 +224,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (!ok) {
                 installing = installing - pkg
                 Toast.makeText(context, "Téléchargement impossible : vérifie la connexion et réessaie", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            // Our server announced its fingerprint and size: a different file is not installed.
+            val expected = releases.values.firstOrNull { it.apkUrl == url } ?: UpdateCheck.lastRelease?.takeIf { it.apkUrl == url }
+            if (!Installer.matches(file, expected?.sha256, expected?.size)) {
+                file.delete()
+                installing = installing - pkg
+                Toast.makeText(context, "Fichier refusé : il ne correspond pas à la version annoncée", Toast.LENGTH_LONG).show()
                 return@launch
             }
             installing = installing + (pkg to 100)

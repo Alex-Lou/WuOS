@@ -20,6 +20,9 @@ object UpdateCheck {
     /** The APK to install: the one the last check found (our server or GitHub), else GitHub's latest. */
     val apkUrl: String get() = last?.apkUrl ?: APK_URL
 
+    /** The release the last check found (its fingerprint and size are checked before installing). */
+    val lastRelease: Release? get() = last
+
     fun isNewer(release: Release?): Boolean = (buildOfTag(release?.tag) ?: 0) > BuildConfig.BUILD_NUMBER
 
     suspend fun isUpdateAvailable(context: Context): Boolean {

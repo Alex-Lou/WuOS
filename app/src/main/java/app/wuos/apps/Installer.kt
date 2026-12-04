@@ -63,6 +63,25 @@ object Installer {
         }.getOrDefault(false)
     }
 
+    /**
+     * Is [file] the APK announced, with this [size] and SHA-256 [sha256]
+     * (our server's latest.json)? Nothing announced (GitHub): yes.
+     */
+    fun matches(file: File, sha256: String?, size: Long?): Boolean {
+        if (size != null && file.length() != size) return false
+        if (sha256 == null) return true
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) } == sha256.lowercase()
+    }
+
     /** Hands [apk] to Android's installer; the answer comes to [InstallResult]. */
     suspend fun install(context: Context, pkg: String, apk: File) = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller

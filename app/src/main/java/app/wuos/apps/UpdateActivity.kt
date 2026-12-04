@@ -98,6 +98,12 @@ class UpdateActivity : ComponentActivity() {
                 status = "Téléchargement impossible : vérifie la connexion et réessaie."
                 return@launch
             }
+            if (!Installer.matches(file, release.sha256, release.size)) {
+                file.delete()
+                percent = -1
+                status = "Fichier refusé : il ne correspond pas à la version annoncée. Réessaie dans un moment."
+                return@launch
+            }
             percent = 100
             status = "Android va te demander de confirmer…"
             runCatching { Installer.install(this@UpdateActivity, app.pkg, file) }

@@ -105,16 +105,42 @@ class CatalogTest {
 
     @Test
     fun theLatestJsonOfOurServerIsRead() {
-        val text = """{ "version": "0.1.25", "build": 25, "apk": "WuOS-25.apk", "sha256": "ab", "size": 21734912 }"""
+        val sha = "a".repeat(64)
+        val text = """{ "version": "0.1.25", "build": 25, "apk": "WuOS-25.apk", "sha256": "$sha", "size": 21734912 }"""
         val r = Catalog.fromLatestJson(text, "wuos", modifiedAt = 1_000L)!!
         assertEquals("v0.1.25-build.25", r.tag)
         assertEquals("https://apps.memocat.fr/wuos/WuOS-25.apk", r.apkUrl)
         assertEquals(1_000L, r.publishedAt)
+        assertEquals(sha, r.sha256)
+        assertEquals(21734912L, r.size)
+        // Without a fingerprint or a size it could not be checked: not taken.
+        assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "WuOS-2.apk", "size": 5 }""", "wuos", 1_000L))
+        assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "WuOS-2.apk", "sha256": "ab", "size": 5 }""", "wuos", 1_000L))
+        assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "WuOS-2.apk", "sha256": "$sha" }""", "wuos", 1_000L))
         // No date, no build, or a file outside the folder: not taken.
         assertNull(Catalog.fromLatestJson(text, "wuos", modifiedAt = 0L))
         assertNull(Catalog.fromLatestJson("""{ "version": "1", "apk": "WuOS-25.apk" }""", "wuos", 1_000L))
         assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "../evil.apk" }""", "wuos", 1_000L))
         assertNull(Catalog.fromLatestJson("""{ "version": "1", "build": 2, "apk": "https://x/evil.apk" }""", "wuos", 1_000L))
         assertNull(Catalog.fromLatestJson("<html>", "wuos", 1_000L))
+    }
+
+    @Test
+    fun anApkIsCheckedAgainstItsFingerprintAndSize() {
+        val f = java.io.File.createTempFile("apk", ".apk").apply { writeText("abc"); deleteOnExit() }
+        val sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" // SHA-256 of "abc"
+        assertTrue(app.wuos.apps.Installer.matches(f, sha, 3L))
+        assertTrue(app.wuos.apps.Installer.matches(f, sha.uppercase(), null))
+        assertTrue(app.wuos.apps.Installer.matches(f, null, null)) // GitHub: nothing announced
+        assertFalse(app.wuos.apps.Installer.matches(f, sha, 4L))
+        assertFalse(app.wuos.apps.Installer.matches(f, "0".repeat(64), 3L))
+    }
+
+    @Test
+    fun memoCatAndMemoChatAskForTheirOwnFolders() {
+        // app.wuos.action.UPDATE_APP with package com.memocat.mobile / com.memocat.messenger.
+        val names = app.wuos.apps.Family.apps.associate { it.pkg to it.name }
+        assertEquals("memocat", Catalog.folderOf(names.getValue("com.memocat.mobile")))
+        assertEquals("memochat", Catalog.folderOf(names.getValue("com.memocat.messenger")))
     }
 }

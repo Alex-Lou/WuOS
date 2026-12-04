@@ -84,3 +84,43 @@ jobs:
           body: |
             Build ${{ github.run_number }} depuis `${{ github.ref_name }}` @ `${{ github.sha }}`.
             S'installe par-dessus la version existante ; tes tiroirs sont gardés.
+
+      # Our server (apps.memocat.fr, MemoCat's VPS): phones ask it first.
+      # The deploy key only writes into /srv/apps (rrsync): relative paths.
+      # The APK first, then latest.json (a phone never sees a version whose
+      # file has not arrived), then the list of our apps. The last 3 APKs
+      # are kept. Without the two secrets, nothing is sent (GitHub still has it).
+      - name: Send to our server
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ]; then
+            echo "::warning::APPS_DEPLOY_KEY or APPS_HOST_KEY missing: not sent to apps.memocat.fr"
+            exit 0
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          to=deploy-apps@memocat.fr
+          n=${{ github.run_number }}
+          apk="WuOS-$n.apk"
+          mkdir -p out && cp WuOS.apk "out/$apk"
+          sha=$(sha256sum "out/$apk" | cut -d' ' -f1)
+          size=$(stat -c%s "out/$apk")
+          printf '{ "version": "0.1.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$apk" "$sha" "$size" > out/latest.json
+          cat out/latest.json
+          rsync -e "$ssh_cmd" "out/$apk" "$to:wuos/$apk"
+          rsync -e "$ssh_cmd" out/latest.json "$to:wuos/latest.json"
+          rsync -e "$ssh_cmd" catalog.json "$to:catalog.json"
+          # Older APKs: all but the last 3 go (a failure here only warns).
+          old=$(rsync -e "$ssh_cmd" --list-only "$to:wuos/" | awk '{print $NF}' | grep -E '^WuOS-[0-9]+\.apk$' | sort -t- -k2 -n | head -n -3 || true)
+          if [ -n "$old" ]; then
+            mkdir -p empty
+            args=()
+            for f in $old; do args+=(--include="$f"); done
+            rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wuos/" || echo "::warning::old APKs not removed: $old"
+          fi
+          rm -f ~/.ssh/apps

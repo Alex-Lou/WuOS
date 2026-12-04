@@ -39,7 +39,15 @@ data class CatalogFile(val apps: List<CatalogEntry> = emptyList())
  * millis. [remembered]: no step answered, this is the last answer kept on the phone.
  */
 @Serializable
-data class Release(val tag: String, val apkUrl: String, val publishedAt: Long, @Transient val remembered: Boolean = false)
+data class Release(
+    val tag: String,
+    val apkUrl: String,
+    val publishedAt: Long,
+    @Transient val remembered: Boolean = false,
+    /** From our server's latest.json: the APK's SHA-256 (hex) and size, checked before installing. Null from GitHub. */
+    val sha256: String? = null,
+    val size: Long? = null,
+)
 
 /**
  * "Nos apps", kept up to date from GitHub: the list itself (so a new app
@@ -133,7 +141,10 @@ object Catalog {
         val build = o["build"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()?.takeIf { it > 0 } ?: return null
         val version = o["version"]?.jsonPrimitive?.contentOrNull ?: return null
         val apk = o["apk"]?.jsonPrimitive?.contentOrNull?.takeIf { Regex("""^[A-Za-z0-9._-]+\.apk$""").matches(it) && ".." !in it } ?: return null
-        return Release("v$version-build.$build", "$VPS/$folder/$apk", modifiedAt)
+        // Without its fingerprint and size the APK could not be checked: not taken (GitHub next).
+        val sha256 = o["sha256"]?.jsonPrimitive?.contentOrNull?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) } ?: return null
+        val size = o["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        return Release("v$version-build.$build", "$VPS/$folder/$apk", modifiedAt, sha256 = sha256, size = size)
     }
 
     /**
