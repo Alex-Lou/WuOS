@@ -146,7 +146,8 @@ class KeyboardState {
     }
 }
 
-private val ROW = 54.dp
+/** A row of keys: taller since the empty band above them went. */
+private val ROW = 62.dp
 private val GAP_X = 3.dp
 private val GAP_Y = 5.dp
 private val RADIUS = 9.dp
@@ -181,8 +182,7 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
-            // The band stays (empty): the keys don't jump when a word is proposed.
-            state.suggesting && state.layout == app.wuos.home.Prefs.KeyboardLayout.AZERTY -> Box(Modifier.fillMaxWidth().height(48.dp))
+            // Nothing to show: no empty band, the keys take the room.
         }
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }
