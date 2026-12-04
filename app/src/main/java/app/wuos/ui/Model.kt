@@ -159,7 +159,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             // Memo Dash and Contacts: WuOS's own screens shown as apps (opened inside WuOS, not packages).
-            val withDash = installed + AppInfo(Family.DASH, "Memo Dash") + AppInfo(Family.CONTACTS, "Contacts")
+            val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts")
             apps = withDash
             update(placeNew(layout, withDash, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             // Once: the camera in the dock (it was a shortcut on the home).
@@ -261,6 +261,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             val ok = Installer.download(url, file) { p -> viewModelScope.launch { if (pkg in installing) installing = installing + (pkg to p.coerceAtMost(99)) } }
             if (!ok) {
                 installing = installing - pkg
+                app.wuos.dash.Journal.warn(context, "Mise à jour", "$pkg : téléchargement impossible")
                 Toast.makeText(context, "Téléchargement impossible : vérifie la connexion et réessaie", Toast.LENGTH_LONG).show()
                 next()
                 return@launch
@@ -270,12 +271,15 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (!Installer.matches(file, expected?.sha256, expected?.size)) {
                 file.delete()
                 installing = installing - pkg
+                app.wuos.dash.Journal.error(context, "Mise à jour", "$pkg : fichier refusé (empreinte ou taille différente)")
                 Toast.makeText(context, "Fichier refusé : il ne correspond pas à la version annoncée", Toast.LENGTH_LONG).show()
                 next()
                 return@launch
             }
             installing = installing + (pkg to 100)
+            app.wuos.dash.Journal.info(context, "Mise à jour", "$pkg : téléchargé, confié à Android")
             runCatching { Installer.install(context, pkg, file) }.onFailure {
+                app.wuos.dash.Journal.error(context, "Mise à jour", "$pkg : installation impossible (${it.javaClass.simpleName})")
                 installing = installing - pkg
                 Toast.makeText(context, "Installation impossible", Toast.LENGTH_LONG).show()
                 next()

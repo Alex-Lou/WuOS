@@ -132,8 +132,14 @@ fun SecurityScreen(store: SecurityStore, onBack: () -> Unit, onOpenLabyrinth: ()
             Text("Sécurité MemoCat", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f).semantics { heading() })
             if (store.signedIn) LinkBadge(store.link)
         }
-        if (!store.signedIn) SignIn(store) else Console(store, onOpenLabyrinth, onOpenReport)
+        SecurityBody(store, onOpenLabyrinth, onOpenReport)
     }
+}
+
+/** The console without its title: sign in, or the console (also Dash's « MemoCat » tab). */
+@Composable
+fun SecurityBody(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}, onOpenReport: () -> Unit = {}) {
+    if (!store.signedIn) SignIn(store) else Console(store, onOpenLabyrinth, onOpenReport)
 }
 
 /** Live (a beating dot), every 10 s, connecting, or not linked. */

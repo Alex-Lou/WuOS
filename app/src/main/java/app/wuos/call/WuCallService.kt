@@ -18,6 +18,7 @@ class WuCallService : InCallService() {
         CallNotifications.update(this)
         // Who calls (the contact's name), for the notification too.
         val number = Calls.number(call)
+        app.wuos.dash.Journal.info(this, "Appel", if (call.details.callDirection == Call.Details.DIRECTION_INCOMING) "Entrant : $number" else "Sortant : $number")
         Thread { CallerCache.lookup(applicationContext, number); android.os.Handler(mainLooper).post { CallNotifications.update(this) } }.start()
         // The call screen at once (Android lets the phone app open it, even locked).
         Installed.start(applicationContext, Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -25,6 +26,7 @@ class WuCallService : InCallService() {
 
     override fun onCallRemoved(call: Call) {
         Calls.remove(call)
+        app.wuos.dash.Journal.info(this, "Appel", "Terminé : ${Calls.number(call)}")
         CallNotifications.update(this)
     }
 

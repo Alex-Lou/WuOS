@@ -23,6 +23,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     val body = list.joinToString("") { it.displayMessageBody.orEmpty() }
                     val thread = Sms.keepReceived(context, address, body, list.first().timestampMillis, subId)
                     SmsNotifications.show(context, address, body, thread)
+                    app.wuos.dash.Journal.info(context, "SMS", "Reçu de $address")
                 }
             } finally { pending.finish() }
         }.start()
@@ -36,6 +37,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 class MmsPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         SmsNotifications.mmsWaiting(context)
+        app.wuos.dash.Journal.warn(context, "MMS", "Reçu, pas encore lu par WuOS")
     }
 }
 

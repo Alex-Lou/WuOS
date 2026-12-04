@@ -35,7 +35,8 @@ import app.wuos.ui.CustomizeScreen
 import app.wuos.ui.QuickPanel
 import app.wuos.ui.SecurityLabyrinthScreen
 import app.wuos.ui.SecurityReportScreen
-import app.wuos.ui.SecurityScreen
+import app.wuos.ui.DashScreen
+import app.wuos.ui.DashTab
 import app.wuos.ui.PhoneScreen
 import app.wuos.ui.MessagesScreen
 import app.wuos.ui.AppsScreen
@@ -177,6 +178,8 @@ class MainActivity : ComponentActivity() {
                     var customizeFrom by rememberSaveable { mutableStateOf(Screen.Home) }
                     // The security console too (from its widget on the home, or from the settings).
                     var securityFrom by rememberSaveable { mutableStateOf(Screen.Home) }
+                    // Dash's tab (kept when coming back from the labyrinth or the report).
+                    var dashTab by rememberSaveable { mutableStateOf(DashTab.OVERVIEW) }
 
                     // An icon asked for WuOS's Téléphone or Messages (see WuModel.open).
                     LaunchedEffect(model.want) {
@@ -186,7 +189,7 @@ class MainActivity : ComponentActivity() {
                         when (want) {
                             WuModel.Want.PHONE -> screen = Screen.Phone
                             WuModel.Want.MESSAGES -> { model.phone.close(); screen = Screen.Messages }
-                            WuModel.Want.SECURITY -> { securityFrom = Screen.Home; screen = Screen.Security }
+                            WuModel.Want.SECURITY -> { securityFrom = Screen.Home; dashTab = DashTab.OVERVIEW; screen = Screen.Security }
                             WuModel.Want.CONTACTS -> screen = Screen.Contacts
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
@@ -260,7 +263,7 @@ class MainActivity : ComponentActivity() {
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onBecomeHome = if (isHome || later) null else askBecomeHome,
                                     onLater = { later = true },
-                                    onSecurity = { query = ""; securityFrom = Screen.Home; screen = Screen.Security },
+                                    onSecurity = { query = ""; securityFrom = Screen.Home; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
                                     onPullDown = { panelOpen = true },
                                 )
                                 Screen.Drawers -> DrawersScreen(
@@ -272,11 +275,14 @@ class MainActivity : ComponentActivity() {
                                 Screen.Settings -> SettingsScreen(
                                     model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome,
                                     onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
-                                    onSecurity = { securityFrom = Screen.Settings; screen = Screen.Security },
+                                    onSecurity = { securityFrom = Screen.Settings; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
                                     onApps = { appsStart = null; screen = Screen.Apps },
                                 )
                                 Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
-                                Screen.Security -> SecurityScreen(model.security, onBack = { screen = securityFrom }, onOpenLabyrinth = { screen = Screen.Labyrinth }, onOpenReport = { screen = Screen.Report })
+                                Screen.Security -> DashScreen(
+                                    model.security, dashTab, { dashTab = it }, onBack = { screen = securityFrom },
+                                    onOpenLabyrinth = { screen = Screen.Labyrinth }, onOpenReport = { screen = Screen.Report },
+                                )
                                 Screen.Labyrinth -> SecurityLabyrinthScreen(model.security, onBack = { screen = Screen.Security })
                                 Screen.Report -> SecurityReportScreen(model.security, onBack = { screen = Screen.Security })
                                 Screen.Phone -> PhoneScreen(model.phone, onBack = { screen = Screen.Home }) { number ->

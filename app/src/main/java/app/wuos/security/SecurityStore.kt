@@ -25,6 +25,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
     enum class Link { OFF, CONNECTING, LIVE, POLLING }
 
     private val vault = Vault(context.applicationContext)
+    private val appContext = context.applicationContext
     private val api = SecurityApi()
 
     var signedIn by mutableStateOf(vault.token != null); private set
@@ -260,6 +261,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         when (frame.command) {
             "CONNECTED" -> {
                 ws.send(Stomp.subscribe("security", SecurityApi.QUEUE))
+                if (link != Link.LIVE) app.wuos.dash.Journal.info(appContext, "Console", "MemoCat en direct")
                 link = Link.LIVE
                 poller?.cancel()
                 // Our heart-beat every 10 s, as agreed.
@@ -301,6 +303,7 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
             return
         }
         if (code == 401) return signedOutNow()
+        if (link != Link.POLLING) app.wuos.dash.Journal.warn(appContext, "Console", "Direct coupé" + (code?.let { " ($it)" } ?: "") + " : lecture toutes les 10 s")
         link = Link.POLLING
         if (poller?.isActive != true) poller = scope.launch {
             while (isActive && watchers > 0) {

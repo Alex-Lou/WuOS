@@ -63,6 +63,8 @@ class SmsSentReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val message = intent.data ?: return
         val type = if (resultCode == Activity.RESULT_OK) T.MESSAGE_TYPE_SENT else T.MESSAGE_TYPE_FAILED
+        if (type == T.MESSAGE_TYPE_SENT) app.wuos.dash.Journal.info(context, "SMS", "Envoyé")
+        else app.wuos.dash.Journal.warn(context, "SMS", "Envoi échoué (code $resultCode)")
         runCatching { context.contentResolver.update(message, ContentValues().apply { put(T.TYPE, type) }, null, null) }
     }
 }
