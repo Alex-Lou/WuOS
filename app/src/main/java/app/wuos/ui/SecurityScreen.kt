@@ -212,6 +212,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
     val zone = remember { ZoneId.systemDefault() }
     var confirm by remember { mutableStateOf<Ban?>(null) }
     var showOld by rememberSaveable { mutableStateOf(false) }
+    var showSuccesses by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val overview = store.overview
 
@@ -221,7 +222,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
         }
         item { Hero(store, now, zone) }
         if (overview != null) {
-            item { Counts(overview) }
+            item { Counts(overview) { showSuccesses = true } }
             item { Heading("Le labyrinthe") }
             item { SecurityMaze(overview, store, now) }
             item { OpenLabyrinth(onOpenLabyrinth) }
@@ -269,6 +270,51 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}) {
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Annuler", color = Wu.text2) } },
         )
+    }
+
+    if (showSuccesses) SuccessesDialog(store.events, now, zone) { showSuccesses = false }
+}
+
+/** « Connexions réussies » : who got in (you or a trusted device), from where, flagging an unusual place. */
+@Composable
+private fun SuccessesDialog(events: List<Event>, now: Instant, zone: ZoneId, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Wu.elev1,
+        title = { Text("Connexions réussies", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = { SuccessesList(events, now, zone) },
+        confirmButton = { TextButton(onClick = onClose) { Text("Fermer", color = Wu.teal, fontWeight = FontWeight.Bold) } },
+    )
+}
+
+/** The list inside [SuccessesDialog] (its own composable so it can be shown and shot on its own). */
+@Composable
+fun SuccessesList(events: List<Event>, now: Instant, zone: ZoneId) {
+    val list = events.filter { it.kind == "LOGIN_OK" }
+    if (list.isEmpty()) {
+        Text("Aucune connexion réussie récente.", color = Wu.text2, fontFamily = Fonts.body)
+        return
+    }
+    Column {
+        Text("Qui est entré, et d'où. Une réussite, c'est toujours toi (ou un appareil de confiance).", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+        LazyColumn {
+            itemsIndexed(list, key = { _, e -> "ok-" + e.id }) { i, e ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("💚 " + (e.account ?: e.username ?: "?"), color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text(Feed.ago(e.at, now, zone), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                    }
+                    e.device?.let { Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp) }
+                    val place = listOfNotNull(e.ip, e.location?.takeIf { it.isNotBlank() }?.let { "📍 $it" }).joinToString(" · ")
+                    if (place.isNotBlank()) Text(place, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                    if (e.unusual) Text(
+                        "⚠️ Lieu inhabituel — c'était bien toi ?", color = Amber, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Amber.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -344,10 +390,10 @@ private fun DrawScope.shieldPath(x: Float, y: Float, w: Float, h: Float) = Path(
 }
 
 @Composable
-private fun Counts(o: app.wuos.security.Overview) {
+private fun Counts(o: app.wuos.security.Overview, onSuccesses: () -> Unit) {
     Column(Modifier.padding(top = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Count("Réussies", o.last24h.success, Wu.teal, Modifier.weight(1f))
+            Count("Réussies", o.last24h.success, Wu.teal, Modifier.weight(1f), onClick = onSuccesses)
             Count("Refusées", o.last24h.refused, Amber, Modifier.weight(1f))
             Count("Bloquées", o.last24h.blocked, Wu.danger, Modifier.weight(1f))
         }
@@ -361,9 +407,14 @@ private fun Counts(o: app.wuos.security.Overview) {
 }
 
 @Composable
-private fun Count(label: String, value: Int, color: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Wu.surface).border(1.dp, Wu.line, RoundedCornerShape(16.dp)).padding(12.dp)) {
-        Text(value.toString(), color = color, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+private fun Count(label: String, value: Int, color: Color, modifier: Modifier, onClick: (() -> Unit)? = null) {
+    val box = modifier.clip(RoundedCornerShape(16.dp)).background(Wu.surface).border(1.dp, Wu.line, RoundedCornerShape(16.dp))
+    val clickable = if (onClick != null) box.clickable(role = Role.Button, onClickLabel = "Voir le détail", onClick = onClick) else box
+    Column(clickable.padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(value.toString(), color = color, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp, modifier = Modifier.weight(1f, fill = false))
+            if (onClick != null) Text(" ›", color = Wu.text2, fontFamily = Fonts.body, fontSize = 18.sp)
+        }
         Text(label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

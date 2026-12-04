@@ -55,6 +55,10 @@ data class Event(
     val device: String? = null,
     val userAgent: String? = null,
     val detail: String? = null,
+    /** Where the server places this IP (city, country), computed server-side, or null. */
+    val location: String? = null,
+    /** true when the server judges this sign-in unusual (new place for this account). */
+    val unusual: Boolean = false,
 )
 
 @Serializable

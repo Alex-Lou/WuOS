@@ -90,7 +90,11 @@ object Maze {
             "LOGIN_FAILED" -> listOf(p("🔑 Mauvais mot de passe pour "), b(account), p(" → refusé"))
             "PASSWORD_CHANGE_FAILED" -> listOf(p("🔑 Changement de mot de passe "), b("refusé"), p(" pour $account"))
             "LOCKED" -> listOf(p("🔒 Compte « ${e.username ?: account} » "), b("verrouillé"), p(" : trop d'essais"))
-            "LOGIN_OK" -> listOf(p("💚 "), b(account), p(" est entré" + (e.device?.let { " · $it" } ?: "")))
+            "LOGIN_OK" -> buildList {
+                add(p("💚 ")); add(b(account)); add(p(" est entré" + (e.device?.let { " · $it" } ?: "")))
+                e.location?.takeIf { it.isNotBlank() }?.let { add(p(" · 📍 $it")) }
+                if (e.unusual) add(b(" · ⚠️ lieu inhabituel"))
+            }
             "PASSWORD_CHANGED" -> listOf(p("🔁 Mot de passe de $account changé → "), b("c'était vous ?"))
             "LOGOUT_ALL" -> listOf(p("🔁 $account a déconnecté tous ses appareils → "), b("c'était vous ?"))
             "DEVICE_PENDING" -> listOf(p("📱 Un appareil inconnu ($detail) a donné le "), b("bon mot de passe"), p(" de $account → il attend un oui"))
