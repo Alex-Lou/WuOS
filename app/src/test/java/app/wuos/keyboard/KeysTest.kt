@@ -92,8 +92,9 @@ class KeysTest {
         val es = app.wuos.home.Prefs.KeyboardLayout.QWERTY_ES
         assertEquals("á", Keys.accentsOf("a", upper = false, layout = es)[1])
         assertEquals("à", Keys.accentsOf("a", upper = false)[1])
-        val marks = Keys.rows(Page.NUMBERS, es)[2].map { it.text }
-        assertTrue("¿" in marks && "¡" in marks)
+        // As on Android: ¿ and ¡ held down on ? and !.
+        assertEquals("¿", Keys.accentsOf("?", upper = false, layout = es)[1])
+        assertEquals("¡", Keys.accentsOf("!", upper = false, layout = es)[1])
         assertEquals("espacio", Keys.rows(Page.LETTERS, es).last().first { it.kind == Kind.SPACE }.label)
     }
 }

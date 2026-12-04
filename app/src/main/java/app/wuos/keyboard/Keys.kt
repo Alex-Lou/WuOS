@@ -31,19 +31,18 @@ object Keys {
         listOf(Key(Kind.SHIFT, label = "⇧", width = 1.5f)) + chars("z x c v b n m") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
+    // As on Android (Gboard, French): the same places in both languages; ¿ and ¡ held down on ? and !.
+    @Suppress("UNUSED_PARAMETER")
     private fun numbers(layout: Layout) = listOf(
         chars("1 2 3 4 5 6 7 8 9 0"),
-        chars("- / : ; ( ) € & @ \""),
-        // In Spanish, ¿ and ¡ in place of ' and % (still on the next page).
-        listOf(Key(Kind.SYMBOLS, label = "#+=", width = 1.5f)) +
-            chars(if (layout == Layout.QWERTY_ES) ". , ¿ ? ¡ !" else ". , ? ! ' %").map { it.copy(width = 7f / 6f) } +
-            Key(Kind.DELETE, label = "⌫", width = 1.5f),
+        chars("@ # € _ & - + ( ) /"),
+        listOf(Key(Kind.SYMBOLS, label = "=\\<", width = 1.5f)) + chars("* \" ' : ; ! ?") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
     private val symbols = listOf(
-        chars("[ ] { } # % ^ * + ="),
-        chars("_ \\ | ~ < > $ £ ¥ •"),
-        listOf(Key(Kind.NUMBERS, label = "123", width = 1.5f)) + chars(". , ? ! ' °").map { it.copy(width = 7f / 6f) } + Key(Kind.DELETE, label = "⌫", width = 1.5f),
+        chars("~ ` | • √ π ÷ × ¶ ∆"),
+        chars("£ ¥ $ ¢ ^ ° = { } \\"),
+        listOf(Key(Kind.NUMBERS, label = "?123", width = 1.5f)) + chars("% © ® ™ ✓ [ ]") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
     /**
@@ -51,7 +50,7 @@ object Keys {
      * language, when both are on), comma, space, full stop, enter.
      */
     private fun bottom(page: Page, layout: Layout, globe: Boolean) = listOfNotNull(
-        if (page == Page.LETTERS) Key(Kind.NUMBERS, label = "123", width = 1.25f) else Key(Kind.LETTERS, label = "ABC", width = 1.25f),
+        if (page == Page.LETTERS) Key(Kind.NUMBERS, label = "?123", width = 1.25f) else Key(Kind.LETTERS, label = "ABC", width = 1.25f),
         Key(Kind.EMOJI, label = "☺", width = if (globe) 1f else 1.25f),
         if (globe) Key(Kind.GLOBE, label = "🌐", width = 1f) else null,
         Key(Kind.CHAR, ","),
