@@ -220,6 +220,26 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
                     }
                     Note("✓ : permis. Pour en retirer ou couper ses notifications, touche ici (Android le fait).")
                 }
+                // One of ours: WuOS updates it (with no question once it is its updater).
+                if (pkg in model.ourPackages) Card {
+                    Label("Mises à jour")
+                    Text(
+                        if (i.source == "WuOS") "Par WuOS, sans confirmation d'Android."
+                        else "Par WuOS. Android demandera une fois de confier les suivantes à WuOS, puis plus rien.",
+                        color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
+                    )
+                    if (pkg in model.updates) {
+                        val progress = model.installing[pkg]
+                        WideButton(
+                            when {
+                                progress == null -> "Mettre à jour"
+                                progress >= 100 -> "Installation…"
+                                else -> "Téléchargement… ${progress.coerceAtLeast(0)} %"
+                            },
+                            Modifier.padding(top = 10.dp),
+                        ) { if (progress == null) model.install(context, pkg) }
+                    } else Text("À jour.", color = Wu.teal, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                }
                 Card {
                     Label("Infos")
                     Line2("Installée le", day(i.installedAt))
