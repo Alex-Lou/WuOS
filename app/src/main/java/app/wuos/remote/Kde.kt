@@ -36,9 +36,14 @@ object Kde {
     const val RUN = "kdeconnect.runcommand"
     const val RUN_REQUEST = "kdeconnect.runcommand.request"
 
+    /** WuLink's own (our program on the PC): its screen as video, the pointer put at a place. */
+    const val SCREEN = "wulink.screen"
+    const val SCREEN_REQUEST = "wulink.screen.request"
+    const val POINTER = "wulink.pointer"
+
     /** What we take from the PC, and what we send it. */
-    private val IN = listOf(PING, MPRIS, RUN)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST)
+    private val IN = listOf(PING, MPRIS, RUN, SCREEN)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
@@ -134,6 +139,16 @@ object Kde {
             else -> null
         } ?: return emptyList()
         return list.mapNotNull { (key, v) -> (v as? JsonObject)?.text("name")?.let { key to it } }
+    }
+
+    /** Where WuLink sends its screen: a port of its own, and the video's size. */
+    data class ScreenOffer(val port: Int, val width: Int, val height: Int)
+
+    fun screen(body: JsonObject): ScreenOffer? {
+        val port = body.int("port") ?: return null
+        val w = body.int("width") ?: return null
+        val h = body.int("height") ?: return null
+        return if (port > 0 && w > 0 && h > 0) ScreenOffer(port, w, h) else null
     }
 
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

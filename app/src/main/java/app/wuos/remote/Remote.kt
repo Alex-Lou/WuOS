@@ -64,6 +64,8 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         var playing by mutableStateOf<Kde.Playing?>(null); internal set
         /** The PC's commands (key, name); null: not heard yet. */
         var commands by mutableStateOf<List<Pair<String, String>>?>(null); internal set
+        /** WuLink's answer to « show me the screen » (null: not yet, or not WuLink). */
+        var screen by mutableStateOf<Kde.ScreenOffer?>(null); internal set
 
         internal val out = Channel<String>(Channel.UNLIMITED)
         internal fun send(line: String) { out.trySend(line) }
@@ -176,6 +178,38 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     fun volume(link: Link, volume: Int) {
         val p = link.player ?: return
         link.send(Kde.packet(Kde.MPRIS_REQUEST, "player" to p, "setVolume" to volume))
+    }
+
+    /** Asks WuLink for its screen, [maxWidth] pixels wide at most. */
+    fun watchScreen(link: Link, maxWidth: Int) {
+        link.screen = null
+        link.send(Kde.packet(Kde.SCREEN_REQUEST, "start" to true, "maxWidth" to maxWidth))
+    }
+
+    fun stopScreen(link: Link) {
+        link.screen = null
+        link.send(Kde.packet(Kde.SCREEN_REQUEST, "stop" to true))
+    }
+
+    /** The pointer to a place of the screen shown (0 to 1); move, down, up, click, doubleclick or rightclick. */
+    fun pointer(link: Link, x: Float, y: Float, action: String) =
+        link.send(Kde.packet(Kde.POINTER, "x" to x, "y" to y, "action" to action))
+
+    /** The video's own link: TLS to the port WuLink gave, only to the PC paired (its certificate). */
+    suspend fun openScreen(link: Link, offer: Kde.ScreenOffer): SSLSocket = withContext(Dispatchers.IO) {
+        val c = Socket()
+        try {
+            c.connect(InetSocketAddress(link.host, offer.port), 4000)
+            c.tcpNoDelay = true
+            val (tls, _) = keys.tls(link.fingerprint)
+            (tls.socketFactory.createSocket(c, link.host, offer.port, true) as SSLSocket).apply {
+                useClientMode = true
+                startHandshake()
+            }
+        } catch (e: Exception) {
+            runCatching { c.close() }
+            throw e
+        }
     }
 
     fun run(link: Link, key: String) = link.send(Kde.packet(Kde.RUN_REQUEST, "key" to key))
@@ -292,6 +326,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
                     Kde.playing(p.body, link.playing)?.takeIf { it.player == link.player }?.let { link.playing = it }
                 }
                 Kde.RUN -> Kde.commands(p.body)?.let { link.commands = it }
+                Kde.SCREEN -> Kde.screen(p.body)?.let { link.screen = it }
                 Kde.PING -> note = "${link.name} te fait coucou"
             }
         }

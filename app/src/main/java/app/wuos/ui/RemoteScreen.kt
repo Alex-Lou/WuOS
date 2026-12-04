@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.sp
 import app.wuos.remote.Kde
 import app.wuos.remote.Remote
 
-private enum class RemoteTab(val title: String) { MOUSE("Souris"), KEYS("Clavier"), MEDIA("Médias"), COMMANDS("Commandes") }
+private enum class RemoteTab(val title: String) { SCREEN("Écran"), MOUSE("Souris"), KEYS("Clavier"), MEDIA("Médias"), COMMANDS("Commandes") }
 
 /**
  * Télécommande: the PC from the phone, through KDE Connect on the PC.
@@ -179,7 +179,7 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
 
 @Composable
 private fun Controls(remote: Remote, link: Remote.Link) {
-    var tab by rememberSaveable { mutableStateOf(RemoteTab.MOUSE) }
+    var tab by rememberSaveable { mutableStateOf(RemoteTab.SCREEN) }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Wu.surface).padding(4.dp),
     ) {
@@ -194,6 +194,7 @@ private fun Controls(remote: Remote, link: Remote.Link) {
         }
     }
     when (tab) {
+        RemoteTab.SCREEN -> RemoteScreenView(remote, link)
         RemoteTab.MOUSE -> Mouse(remote, link)
         RemoteTab.KEYS -> Keyboard(remote, link)
         RemoteTab.MEDIA -> Media(remote, link)
