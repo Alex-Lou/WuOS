@@ -149,16 +149,19 @@ object Palettes {
     fun made(bg: Long, bg2: Long?, accent: Long, accent2: Long): Palette {
         val raw = Color(bg.toInt())
         val raw2 = bg2?.let { Color(it.toInt()) }
-        val a = Color(accent.toInt())
-        val a2 = Color(accent2.toInt())
+        val pick = Color(accent.toInt())
+        val pick2 = Color(accent2.toInt())
         val light = (raw.luminance() + (raw2 ?: raw).luminance()) / 2 > 0.45f
         // Light: the page takes a touch of its colours, so no theme glares white (it stays bright).
-        val b = if (light) lerp(raw, a, LIGHT_TINT) else raw
-        val b2 = raw2?.let { if (light) lerp(it, a2, LIGHT_TINT) else it }
+        val b = if (light) lerp(raw, pick, LIGHT_TINT) else raw
+        val b2 = raw2?.let { if (light) lerp(it, pick2, LIGHT_TINT) else it }
         val ink = if (light) Color(0xFF2E2630) else Color(0xFFF4F1F8)
         // Light: cards lighter than the page, never white; dark: a little lighter, toward the text.
         val up = if (light) Color.White else ink
-        val text = lerp(ink, a, 0.04f)
+        val text = lerp(ink, pick, 0.04f)
+        // The two lit colours, readable on the page (see readableOn): a colour too close to the background is darkened or lightened.
+        val a = readableOn(pick, b, light)
+        val a2 = readableOn(pick2, b, light)
         return Palette(
             bg = b,
             elev1 = lerp(b, up, if (light) 0.22f else 0.03f),

@@ -27,4 +27,11 @@ class AccentTest {
         val p = dark.withAccent(0xFF2A1B6E)
         assertTrue(contrast(p.accent, p.bg) >= 3f)
     }
+
+    @Test fun myThemeKeepsItsColoursReadableToo() {
+        // A pale page with pale yellow and pale pink: both made readable.
+        val p = Palettes.made(0xFFFAF6EE, null, 0xFFFFF0A0, 0xFFFFD6E0)
+        assertTrue(contrast(p.accent, p.bg) >= 3f)
+        assertTrue(contrast(p.accent2, p.bg) >= 3f)
+    }
 }
