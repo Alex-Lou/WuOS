@@ -90,6 +90,10 @@ object Installer {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(pkg)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            // Android 14+: WuOS asks to be the app's update owner. Once granted (Android
+            // asks once, the first update through WuOS), its later updates install with no
+            // confirmation. Only for our own apps, only from their repository.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setRequestUpdateOwnership(true)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
