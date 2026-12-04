@@ -73,7 +73,7 @@ object ContactWrite {
     /**
      * Puts [image] (a photo chosen in the gallery) as the contact's photo:
      * made at most 720 px, on the raw contact that already has the photo,
-     * else the Google or phone one. Android makes the small one itself.
+     * else the phone's own one, else the Google one. Android makes the small one itself.
      */
     fun setPhoto(context: Context, id: Long, image: Uri): Boolean = runCatching {
         val bytes = jpeg(context, image, 720) ?: return false
@@ -104,7 +104,8 @@ object ContactWrite {
         context.contentResolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.CONTACT_ID} = ?", arrayOf(id.toString()), null)
             ?.use { c ->
                 val all = buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }
-                all.firstOrNull { it.second == "com.google" }?.first ?: all.firstOrNull { it.second !in messengers }?.first
+                // The phone's own copy first (not sent to Google), the Google one only if there is no other.
+                all.firstOrNull { it.second != "com.google" && it.second !in messengers }?.first ?: all.firstOrNull { it.second == "com.google" }?.first
             }
 
     private fun jpeg(context: Context, image: Uri, maxPx: Int): ByteArray? {
