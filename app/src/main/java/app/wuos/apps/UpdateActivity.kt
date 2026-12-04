@@ -76,7 +76,7 @@ class UpdateActivity : ComponentActivity() {
         val app = app ?: return
         if (!Installer.allowed(this)) {
             needsAllow = true
-            status = "Autorise WuOS à installer nos apps (une seule fois), puis reviens ici."
+            status = "Autorise WuOS à installer des applications (une seule fois), puis reviens ici."
             return
         }
         needsAllow = false

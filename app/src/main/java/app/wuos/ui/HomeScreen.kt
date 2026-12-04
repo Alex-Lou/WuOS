@@ -174,11 +174,11 @@ fun HomeScreen(
             }
         }
         UpdatePill(model, resumed, Modifier.padding(start = 20.dp, top = 8.dp))
-        val behind = model.updates.count { it !in model.installing }
+        val behind = model.updates.count { it !in model.installing && it !in model.waiting }
         if (behind > 0) {
             val n = behind
             Text(
-                "↓  " + if (n == 1) "1 mise à jour de nos apps" else "$n mises à jour de nos apps",
+                "↓  " + if (n == 1) "Mise à jour d'une application" else "Mise à jour de $n applications",
                 color = Wu.teal,
                 fontFamily = Fonts.body,
                 fontWeight = FontWeight.SemiBold,

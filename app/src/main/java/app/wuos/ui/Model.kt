@@ -81,6 +81,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var installing by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
 
+    /** « Tout mettre à jour »: the apps waiting their turn, one installed after the other. */
+    var waiting by mutableStateOf<List<String>>(emptyList())
+        private set
+
     /** GitHub is being asked (the button "Vérifier" turns). */
     var checking by mutableStateOf(false)
         private set
@@ -128,6 +132,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         Installer.onDone = { pkg, _ ->
             installing = installing - pkg
             findUpdates()
+            next()
         }
         refresh()
     }
@@ -205,6 +210,31 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * « Tout mettre à jour »: one app at a time. The next one starts only
+     * once Android has finished with the one before (installed, refused or
+     * cancelled), so its screens never pile up.
+     */
+    fun installAll(context: Context, pkgs: List<String>) {
+        val todo = pkgs.filter { it !in installing && it !in waiting }
+        if (todo.isEmpty()) return
+        if (!Installer.allowed(context)) {
+            install(context, todo.first()) // asks for the permission first
+            return
+        }
+        waiting = waiting + todo.drop(1)
+        install(context, todo.first())
+    }
+
+    /** The next app waiting its turn, if none is being installed. */
+    private fun next() {
+        if (installing.isNotEmpty()) return
+        val pkg = waiting.firstOrNull() ?: return
+        waiting = waiting.drop(1)
+        if (pkg !in updates || releases[pkg] == null) return next()
+        install(getApplication(), pkg)
+    }
+
+    /**
      * Downloads the newest APK of [pkg] (or [url]) and hands it to Android's
      * installer. The first time, Android must allow WuOS to install apps:
      * its page opens, and the user taps again once allowed.
@@ -213,7 +243,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         if (url == null) return
         if ((installing[pkg] ?: 100) < 100) return // already downloading
         if (!Installer.allowed(context)) {
-            Toast.makeText(context, "Autorise WuOS à installer nos apps, puis reviens et touche à nouveau", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Autorise WuOS à installer des applications, puis reviens et touche à nouveau", Toast.LENGTH_LONG).show()
             Installed.start(context, Installer.allowIntent(context))
             return
         }
@@ -224,6 +254,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (!ok) {
                 installing = installing - pkg
                 Toast.makeText(context, "Téléchargement impossible : vérifie la connexion et réessaie", Toast.LENGTH_LONG).show()
+                next()
                 return@launch
             }
             // Our server announced its fingerprint and size: a different file is not installed.
@@ -232,12 +263,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 file.delete()
                 installing = installing - pkg
                 Toast.makeText(context, "Fichier refusé : il ne correspond pas à la version annoncée", Toast.LENGTH_LONG).show()
+                next()
                 return@launch
             }
             installing = installing + (pkg to 100)
             runCatching { Installer.install(context, pkg, file) }.onFailure {
                 installing = installing - pkg
                 Toast.makeText(context, "Installation impossible", Toast.LENGTH_LONG).show()
+                next()
             }
         }
     }

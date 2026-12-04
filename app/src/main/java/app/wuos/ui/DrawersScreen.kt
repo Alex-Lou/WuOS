@@ -267,7 +267,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("made by Lou", Modifier.offset(x = 4.dp).weight(1f))
-            val behind = model.updates.filter { it !in model.installing }
+            val behind = model.updates.filter { it !in model.installing && it !in model.waiting }
             if (behind.isNotEmpty()) {
                 Text(
                     if (behind.size == 1) "Mettre à jour" else "Tout mettre à jour (${behind.size})",
@@ -278,7 +278,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(Wu.teal)
-                        .clickable(role = Role.Button) { behind.forEach { model.install(context, it) } }
+                        .clickable(role = Role.Button) { model.installAll(context, behind.toList()) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -318,7 +318,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                 when {
                     t is Ours.Soon -> toast(context, "${t.name} : bientôt, on la construit !")
                     t is Ours.App && installed(t) -> model.open(context, t.app.pkg)
-                    t is Ours.App && t.app.pkg in model.installing -> {}
+                    t is Ours.App && (t.app.pkg in model.installing || t.app.pkg in model.waiting) -> {}
                     t is Ours.App && t.app.pkg in model.releases -> {
                         toast(context, "Téléchargement de ${t.app.name}…")
                         model.install(context, t.app.pkg)
@@ -340,6 +340,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                     val pkg = t.app.pkg
                     val progress = model.installing[pkg]
                     val label = when {
+                        progress == null && pkg in model.waiting -> "En attente"
                         progress == null -> t.app.name
                         progress >= 100 -> "Installe…"
                         progress < 0 -> "…"
