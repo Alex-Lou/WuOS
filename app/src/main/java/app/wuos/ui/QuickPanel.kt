@@ -1,6 +1,11 @@
 package app.wuos.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,12 +30,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +55,8 @@ import app.wuos.panel.WuNotif
 import app.wuos.panel.notificationAccessGranted
 import app.wuos.panel.openNotificationAccess
 import java.time.Instant
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -116,7 +129,7 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit) {
             } else if (NotificationStore.items.isEmpty()) {
                 Text("Aucune notification", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
             } else {
-                for (n in NotificationStore.items) NotifRow(n)
+                for (n in NotificationStore.items) key(n.key) { NotifRow(n, onOpened = onClose) }
             }
         }
     }
@@ -139,11 +152,40 @@ private fun Toggle(icon: String, label: String, active: Boolean, modifier: Modif
 
 private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 
+/** Touched: opens what the notification points to, then closes the panel. Swiped sideways: gone (if it may be). */
 @Composable
-private fun NotifRow(n: WuNotif) {
+private fun NotifRow(n: WuNotif, onOpened: () -> Unit) {
+    val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    var width by remember { mutableIntStateOf(1) }
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(Wu.surface).padding(12.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .onSizeChanged { width = it.width.coerceAtLeast(1) }
+            .graphicsLayer {
+                translationX = offset.value
+                alpha = 1f - (abs(offset.value) / width).coerceIn(0f, 1f) * 0.7f
+            }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                enabled = n.clearable,
+                state = rememberDraggableState { d -> scope.launch { offset.snapTo(offset.value + d) } },
+                onDragStopped = { velocity ->
+                    val gone = abs(offset.value) > width * 0.35f || abs(velocity) > 1500f
+                    if (gone) {
+                        offset.animateTo(if (offset.value + velocity * 0.1f < 0) -width.toFloat() else width.toFloat(), tween(150))
+                        NotificationStore.dismiss(n.key)
+                    } else {
+                        offset.animateTo(0f)
+                    }
+                },
+            )
+            .clip(RoundedCornerShape(14.dp)).background(Wu.surface)
+            .clickable(role = Role.Button, onClickLabel = "Ouvrir") {
+                if (NotificationStore.open(context, n)) onOpened() else android.widget.Toast.makeText(context, "${n.app} ne s'ouvre pas", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .padding(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {

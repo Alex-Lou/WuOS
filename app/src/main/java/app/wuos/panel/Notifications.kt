@@ -1,9 +1,12 @@
 package app.wuos.panel
 
+import android.app.ActivityOptions
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -22,6 +25,10 @@ data class WuNotif(
     val text: String,
     val whenMs: Long,
     val clearable: Boolean,
+    /** What the app opens when its notification is touched (null: we open the app itself). */
+    val intent: PendingIntent? = null,
+    /** The app asked for its notification to go once touched. */
+    val autoCancel: Boolean = false,
 )
 
 /**
@@ -62,6 +69,24 @@ object NotificationStore {
         items.removeAll { it.key == key }
     }
 
+    /**
+     * Touched: what the app asked for (its content intent), else the app itself.
+     * WuOS is in front, so it lends its right to start an activity (Android 14+).
+     */
+    fun open(context: Context, n: WuNotif): Boolean {
+        val sent = n.intent != null && runCatching {
+            val options = if (Build.VERSION.SDK_INT >= 34) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            } else null
+            n.intent.send(context, 0, null, null, null, null, options)
+        }.isSuccess
+        val opened = sent || Installed.launch(context, n.pkg)
+        if (opened && n.autoCancel && n.clearable) dismiss(n.key)
+        return opened
+    }
+
     /** « Tout effacer » : dismiss every clearable notification. */
     fun clearAll() {
         runCatching { service?.cancelAllNotifications() }
@@ -81,6 +106,8 @@ object NotificationStore {
             text = text,
             whenMs = sbn.notification.`when`.takeIf { it > 0 } ?: sbn.postTime,
             clearable = sbn.isClearable,
+            intent = sbn.notification.contentIntent,
+            autoCancel = sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
         )
     }
 
