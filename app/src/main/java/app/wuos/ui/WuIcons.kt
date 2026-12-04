@@ -131,6 +131,16 @@ object WuIcons {
         listOf("M12 3.2 19 6v5.2c0 4.4-3 8-7 9.6-4-1.6-7-5.2-7-9.6V6z", "M9 12l2 2 4-4.2"),
         soft = listOf("M12 3.2 19 6v5.2c0 4.4-3 8-7 9.6-4-1.6-7-5.2-7-9.6V6z"),
     )
+    // Téléphone et Messages.
+    val mail = WuIcon(
+        listOf("M4 6.5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z", "M3.5 7.5 12 13l8.5-5.5"),
+        soft = listOf("M4 6.5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"),
+    )
+    val camera = WuIcon(
+        listOf("M4 8.5h3l1.3-2h7.4l1.3 2H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z", "M12 16.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"),
+        soft = listOf("M4 8.5h3l1.3-2h7.4l1.3 2H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z"),
+    )
+
     // The emoji families' tabs (the keyboard).
     val smile = WuIcon(
         listOf("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M8.5 14.2c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"),

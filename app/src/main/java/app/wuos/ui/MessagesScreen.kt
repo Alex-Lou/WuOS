@@ -218,7 +218,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
                 PhoneData.openInSmsApp(context, with)
             },
             contentAlignment = Alignment.Center,
-        ) { Text("📷", fontSize = 20.sp) }
+        ) { WuIconImage(WuIcons.camera, 22.dp, Wu.teal, Wu.teal.copy(alpha = 0.20f)) }
         Box(
             Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).background(Wu.surface).padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,

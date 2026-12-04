@@ -336,7 +336,7 @@ private fun ContactSheet(who: Who, onDismiss: () -> Unit, onCall: (String) -> Un
                         if (n.label.isNotBlank()) Text(n.label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
                         Text(n.number, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp)
                     }
-                    RoundAction("✉", Wu.teal, "Message à ${n.number}") { onMessage(n.number) }
+                    RoundAction(WuIcons.mail, Wu.teal, "Message à ${n.number}") { onMessage(n.number) }
                     RoundAction(null, CallGreen, "Appeler ${n.number}") { onCall(n.number) }
                 }
             }
@@ -348,12 +348,12 @@ private fun ContactSheet(who: Who, onDismiss: () -> Unit, onCall: (String) -> Un
 }
 
 @Composable
-private fun RoundAction(glyph: String?, color: Color, label: String, onClick: () -> Unit) {
+private fun RoundAction(icon: WuIcon?, color: Color, label: String, onClick: () -> Unit) {
     Box(
         Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (glyph == null) Icon(Icons.Filled.Call, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-        else Text(glyph, color = color, fontSize = 20.sp)
+        if (icon == null) Icon(Icons.Filled.Call, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        else WuIconImage(icon, 22.dp, color, color.copy(alpha = 0.20f))
     }
 }
