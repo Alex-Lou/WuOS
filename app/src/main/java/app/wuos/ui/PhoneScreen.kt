@@ -1,10 +1,14 @@
 package app.wuos.ui
 
+import androidx.compose.foundation.layout.heightIn
+import android.media.RingtoneManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
+import app.wuos.apps.FoldUp
 import android.app.Activity
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -461,7 +465,9 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
             ringtone = withContext(Dispatchers.IO) { ContactWrite.ringtoneName(context, uri) }
         }
     }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { image ->
+    // The photo: chosen in Fold-Up (Android's picker only without it).
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val image = FoldUp.picked(result)
         if (image != null && p != null) scope.launch {
             if (withContext(Dispatchers.IO) { ContactWrite.setPhoto(context, p.id, image) }) {
                 forgetPictures()
@@ -469,14 +475,19 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
             } else say("Android n'a pas accepté cette photo")
         }
     }
-    val pickRingtone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val (answered, uri) = ContactWrite.picked(result.data)
-        if (result.resultCode == Activity.RESULT_OK && answered && p != null) scope.launch {
+    // The ringtone: WuOS's own list (each one heard when touched).
+    var choosingRingtone by remember { mutableStateOf(false) }
+    fun setRingtone(uri: Uri?) {
+        if (p != null) scope.launch {
             if (withContext(Dispatchers.IO) { ContactWrite.setRingtone(context, p.id, uri) }) {
                 current = uri
                 ringtone = withContext(Dispatchers.IO) { ContactWrite.ringtoneName(context, uri) }
             } else say("Android n'a pas accepté cette sonnerie")
         }
+    }
+    if (choosingRingtone && p != null) RingtoneDialog("Sonnerie de ${p.name}", current, onDismiss = { choosingRingtone = false }) {
+        choosingRingtone = false
+        setRingtone(it)
     }
     var deleting by remember { mutableStateOf(false) }
 
@@ -489,15 +500,12 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WideButton("Modifier", Modifier.weight(1f), quiet = true) { PhoneData.showContact(context, p.id) }
             WideButton("Photo", Modifier.weight(1f), quiet = true) {
-                withWrite { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                withWrite { pickPhoto.launch(FoldUp.pick(context, "image/*")) }
             }
         }
         Spacer(Modifier.height(8.dp))
         WideButton("Sonnerie · " + (ringtone ?: "…"), quiet = true) {
-            withWrite {
-                val opened = runCatching { pickRingtone.launch(ContactWrite.ringtonePicker(current, "Sonnerie de ${p.name}")) }.isSuccess
-                if (!opened) say("Ce téléphone n'a pas de liste de sonneries")
-            }
+            withWrite { choosingRingtone = true }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -544,5 +552,53 @@ private fun RoundAction(icon: WuIcon?, color: Color, label: String, onClick: () 
     ) {
         if (icon == null) Icon(Icons.Filled.Call, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
         else WuIconImage(icon, 22.dp, color, color.copy(alpha = 0.20f))
+    }
+}
+
+/**
+ * WuOS's list of the phone's ringtones: touching one plays it (once more stops
+ * it), « Choisir » keeps it. [current]: the one now (null: the phone's own).
+ */
+@Composable
+private fun RingtoneDialog(title: String, current: Uri?, onDismiss: () -> Unit, onChoose: (Uri?) -> Unit) {
+    val context = LocalContext.current
+    val tones by produceState<List<Pair<String, Uri>>?>(null) { value = withContext(Dispatchers.IO) { ContactWrite.ringtones(context) } }
+    var chosen by remember { mutableStateOf(current) }
+    var playing by remember { mutableStateOf<android.media.Ringtone?>(null) }
+    fun stop() { playing?.stop(); playing = null }
+    fun hear(uri: Uri?) {
+        stop()
+        val tone = runCatching { RingtoneManager.getRingtone(context, uri ?: android.provider.Settings.System.DEFAULT_RINGTONE_URI) }.getOrNull()
+        tone?.play()
+        playing = tone
+    }
+    DisposableEffect(Unit) { onDispose { stop() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Wu.elev1,
+        title = { Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            val list = tones
+            if (list == null) Text("…", color = Wu.text2, fontFamily = Fonts.body)
+            else LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                item { ToneRow("Celle du téléphone", chosen == null) { chosen = null; hear(null) } }
+                items(list, key = { it.second.toString() }) { (name, uri) ->
+                    ToneRow(name, chosen == uri) { chosen = uri; hear(uri) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { stop(); onChoose(chosen) }) { Text("Choisir", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { stop(); onDismiss() }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
+    )
+}
+
+@Composable
+private fun ToneRow(name: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.RadioButton, onClick = onClick).padding(vertical = 10.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(18.dp).clip(CircleShape).background(if (on) Wu.teal else Wu.elev2))
+        Text(name, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
     }
 }

@@ -53,22 +53,12 @@ object ContactWrite {
         context.contentResolver.update(contactUri(id), values, null, null) > 0
     }.getOrDefault(false)
 
-    /** Android's list to choose a ringtone, the contact's own already ticked. */
-    fun ringtonePicker(current: Uri?, title: String): Intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
-        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-        .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, android.provider.Settings.System.DEFAULT_RINGTONE_URI)
-        .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, current ?: android.provider.Settings.System.DEFAULT_RINGTONE_URI)
-        .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, title)
-
-    /** What the list answered: null for « Par défaut » (the phone's own). */
-    fun picked(result: Intent?): Pair<Boolean, Uri?> {
-        if (result == null) return false to null
-        @Suppress("DEPRECATION")
-        val uri = result.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        return true to uri?.takeIf { it != android.provider.Settings.System.DEFAULT_RINGTONE_URI }
-    }
+    /** The phone's ringtones (name, link), for WuOS's own list. */
+    fun ringtones(context: Context): List<Pair<String, Uri>> = runCatching {
+        val m = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_RINGTONE) }
+        val c = m.cursor
+        buildList { while (c.moveToNext()) add(c.getString(RingtoneManager.TITLE_COLUMN_INDEX) to m.getRingtoneUri(c.position)) }
+    }.getOrDefault(emptyList())
 
     /**
      * Puts [image] (a photo chosen in the gallery) as the contact's photo:
