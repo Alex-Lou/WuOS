@@ -84,9 +84,9 @@ class UpdateActivity : ComponentActivity() {
             status = "Recherche de la dernière version…"
             val entry = Catalog.fetch(this@UpdateActivity)?.let { Catalog.merge(Family.apps, it) }?.firstOrNull { it.pkg == app.pkg } ?: app
             val tag = entry.tag
-            val release = if (tag == null) null else Catalog.releases(entry.repo)?.let { Catalog.latest(it, tag, entry.asset) }
+            val release = if (tag == null) null else Catalog.latestRelease(entry.repo, tag, entry.asset)
             if (release == null) {
-                status = "Pas de version en ligne trouvée. Vérifie la connexion et réessaie."
+                status = "GitHub ne donne pas la dernière version pour l'instant. Réessaie dans un moment."
                 return@launch
             }
             percent = 0

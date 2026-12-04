@@ -71,4 +71,27 @@ class CatalogTest {
         assertFalse(Catalog.isNewer(release, installedAt = 9_000_000L)) // within the hour
         assertFalse(Catalog.isNewer(release, installedAt = 11_000_000L))
     }
+
+    @Test
+    fun theLatestTagIsReadFromTheWebRedirect() {
+        assertEquals("v0.1.29-build.29", Catalog.tagOfLocation("https://github.com/Alex-Lou/WuOS/releases/tag/v0.1.29-build.29"))
+        assertNull(Catalog.tagOfLocation("https://github.com/Alex-Lou/WuOS/releases"))
+        assertNull(Catalog.tagOfLocation(null))
+    }
+
+    @Test
+    fun theApkIsFoundInTheWebPageOfFiles() {
+        // As GitHub's expanded_assets page has it: the APK, then the source archives (not "download" links).
+        val html = """
+          <a href="/Alex-Lou/Fold-Up/releases/download/v0.1.9-build.9/Fold-Up.apk" rel="nofollow">Fold-Up.apk</a>
+          <span>12 MB</span><relative-time datetime="2026-12-03T22:03:51Z"></relative-time>
+          <a href="/Alex-Lou/Fold-Up/archive/refs/tags/v0.1.9-build.9.zip">Source code</a>
+          <relative-time datetime="2026-12-03T22:01:04Z"></relative-time>
+        """
+        val r = Catalog.assetFromPage(html, "v0.1.9-build.9", """\.apk$""")!!
+        assertEquals("v0.1.9-build.9", r.tag)
+        assertEquals("https://github.com/Alex-Lou/Fold-Up/releases/download/v0.1.9-build.9/Fold-Up.apk", r.apkUrl)
+        assertEquals(java.time.Instant.parse("2026-12-03T22:03:51Z").toEpochMilli(), r.publishedAt)
+        assertNull(Catalog.assetFromPage(html, "v0.1.9-build.9", """^Nyx\.apk$"""))
+    }
 }

@@ -1,6 +1,7 @@
 package app.wuos.update
 
 import app.wuos.BuildConfig
+import app.wuos.apps.Catalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -35,7 +36,8 @@ object UpdateCheck {
      * refreshes what the home's pill shows.
      */
     suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
-        val build = runCatching {
+        // GitHub's web address first (not counted in the API's 60 an hour), the API if it fails.
+        val build = buildOfTag(Catalog.latestTag("WuOS")) ?: runCatching {
             val c = URL(LATEST_API).openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
             c.setRequestProperty("Accept", "application/vnd.github+json")

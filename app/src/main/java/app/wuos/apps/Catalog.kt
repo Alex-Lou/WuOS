@@ -43,6 +43,9 @@ data class Release(val tag: String, val apkUrl: String, val publishedAt: Long)
 object Catalog {
     const val URL = "https://raw.githubusercontent.com/Alex-Lou/WuOS/main/catalog.json"
     private const val API = "https://api.github.com/repos/Alex-Lou"
+    /** GitHub's web pages: unlike the API (60 questions an hour per connection), they are not counted. */
+    private const val SITE = "https://github.com"
+    private const val WEB = "$SITE/Alex-Lou"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -84,6 +87,24 @@ object Catalog {
         }.maxByOrNull { it.publishedAt }
     }
 
+    /** The tag in the address GitHub sends to for « latest » (…/releases/tag/<tag>), or null. */
+    fun tagOfLocation(location: String?): String? =
+        location?.substringAfter("/releases/tag/", "")?.takeIf { it.isNotEmpty() }?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+
+    /**
+     * The APK of release [tag] in its web page of files (…/releases/expanded_assets/<tag>):
+     * the first link whose file name matches [asset], with its upload time
+     * (the first `datetime` after the link). Null if none.
+     */
+    fun assetFromPage(html: String, tag: String, asset: String): Release? {
+        val pattern = Regex(asset)
+        val link = Regex("""href="(/[^"]*/releases/download/[^"]+)"""").findAll(html)
+            .firstOrNull { pattern.containsMatchIn(it.groupValues[1].substringAfterLast('/')) } ?: return null
+        val at = Regex("""datetime="([^"]+)"""").find(html, link.range.last)?.groupValues?.get(1)
+            ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return null
+        return Release(tag, SITE + link.groupValues[1], at)
+    }
+
     /**
      * Is [release] newer than the installed app, last installed or updated
      * at [installedAt]? Published more than an hour after it: yes (an APK
@@ -99,6 +120,35 @@ object Catalog {
         val text = get(URL)?.takeIf { parse(it) != null }?.also { runCatching { saved.writeText(it) } }
             ?: runCatching { saved.readText() }.getOrNull()
         text?.let(::parse)
+    }
+
+    /**
+     * The newest APK of an app: from GitHub's web pages first (not counted),
+     * from the API if they fail or if the newest release is of another tag
+     * family (MemoCat and MemoChat share a repository). Null if neither answers.
+     */
+    suspend fun latestRelease(repo: String, tag: String, asset: String): Release? =
+        latestFromSite(repo, tag, asset) ?: releases(repo)?.let { latest(it, tag, asset) }
+
+    private suspend fun latestFromSite(repo: String, tag: String, asset: String): Release? {
+        val newest = latestTag(repo)?.takeIf { it.startsWith(tag) } ?: return null
+        val page = withContext(Dispatchers.IO) { get("$WEB/$repo/releases/expanded_assets/$newest") } ?: return null
+        return assetFromPage(page, newest, asset)
+    }
+
+    /** The tag of a repository's latest release, read from the web address « latest » sends to; null if it fails. */
+    suspend fun latestTag(repo: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = URL("$WEB/$repo/releases/latest").openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.requestMethod = "HEAD"
+            c.connectTimeout = 8000; c.readTimeout = 8000
+            try {
+                if (c.responseCode in 301..308) tagOfLocation(c.getHeaderField("Location")) else null
+            } finally {
+                c.disconnect()
+            }
+        }.getOrNull()
     }
 
     /** A repository's latest releases (GitHub's JSON list), or null. */
