@@ -144,6 +144,19 @@ object PhoneText {
         }
     }
 
+    /** A call or a conversation found by what is typed: its name (accents and capitals ignored) or the digits of one of its numbers. */
+    fun matches(name: String, numbers: List<String>, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        if (fold(name).contains(fold(q))) return true
+        val digits = q.filter { it.isDigit() }
+        return digits.length >= 2 && q.all { it.isDigit() || it in "+ ." } && numbers.any { it.filter(Char::isDigit).contains(digits) }
+    }
+
+    /** The last calls with someone (any of their numbers), newest first as the log is. */
+    fun callsWith(calls: List<CallGroup>, numbers: List<String>, max: Int = 5): List<CallGroup> =
+        calls.filter { g -> numbers.any { sameNumber(it, g.first.number) } }.take(max)
+
     /** Without accents nor capitals: « Élodie » is found by typing « elo ». */
     fun fold(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}"), "").lowercase()

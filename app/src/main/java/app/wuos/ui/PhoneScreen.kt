@@ -111,7 +111,7 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
 
     shown?.let { who ->
         ContactSheet(
-            who, onDismiss = { shown = null },
+            who, store.calls, onDismiss = { shown = null },
             onCall = { shown = null; store.callWith(ask, it) },
             onMessage = { shown = null; onMessage(it) },
         )
@@ -154,7 +154,7 @@ fun ContactsScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) ->
 
     shown?.let { who ->
         ContactSheet(
-            who, onDismiss = { shown = null },
+            who, store.calls, onDismiss = { shown = null },
             onCall = { shown = null; store.callWith(ask, it) },
             onMessage = { shown = null; onMessage(it) },
         )
@@ -229,8 +229,17 @@ private fun Recents(store: PhoneStore, onCall: (String) -> Unit, onInfo: (CallGr
         if (store.loaded) Empty("Aucun appel pour l'instant")
         return
     }
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = remember(store.calls, store.directory, query) {
+        store.calls.filter { g ->
+            val c = g.first
+            PhoneText.matches(store.directory[PhoneText.key(c.number)]?.name ?: c.name.orEmpty(), listOf(c.number), query)
+        }
+    }
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-        items(store.calls, key = { it.first.id }) { g ->
+        item(key = "search") { SearchField(query, { query = it }, "Chercher un nom ou un numéro", Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) }
+        if (found.isEmpty()) item(key = "none") { Empty("Aucun appel avec « ${query.trim()} »") }
+        items(found, key = { it.first.id }) { g ->
             val c = g.first
             val person = store.directory[PhoneText.key(c.number)]
             val name = person?.name ?: c.name ?: c.number.ifBlank { "Numéro masqué" }
@@ -247,8 +256,7 @@ private fun Recents(store: PhoneStore, onCall: (String) -> Unit, onInfo: (CallGr
                         color = if (kind == PhoneText.Kind.MISSED) Wu.danger else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    val arrow = when (kind) { PhoneText.Kind.OUT -> "↗ Sortant"; PhoneText.Kind.IN -> "↙ Entrant"; PhoneText.Kind.MISSED -> "↙ Manqué" }
-                    val bits = listOfNotNull(arrow, simShort(store.sims, c.account), PhoneText.duration(c.duration).ifBlank { null })
+                    val bits = listOfNotNull(arrowOf(kind), simShort(store.sims, c.account), PhoneText.duration(c.duration).ifBlank { null })
                     Text(bits.joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
                 }
                 Text(PhoneText.day(c.at), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
@@ -259,6 +267,8 @@ private fun Recents(store: PhoneStore, onCall: (String) -> Unit, onInfo: (CallGr
         }
     }
 }
+
+private fun arrowOf(kind: PhoneText.Kind) = when (kind) { PhoneText.Kind.OUT -> "↗ Sortant"; PhoneText.Kind.IN -> "↙ Entrant"; PhoneText.Kind.MISSED -> "↙ Manqué" }
 
 // ------------------------------------------------------------------ contacts
 
@@ -361,7 +371,7 @@ private fun Pad(store: PhoneStore, onCall: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ContactSheet(who: Who, onDismiss: () -> Unit, onCall: (String) -> Unit, onMessage: (String) -> Unit) {
+private fun ContactSheet(who: Who, calls: List<CallGroup>, onDismiss: () -> Unit, onCall: (String) -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val p = who.person
     val name = p?.name ?: who.number
@@ -382,6 +392,19 @@ private fun ContactSheet(who: Who, onDismiss: () -> Unit, onCall: (String) -> Un
                     }
                     RoundAction(WuIcons.mail, Wu.teal, "Message à ${n.number}") { onMessage(n.number) }
                     RoundAction(null, CallGreen, "Appeler ${n.number}") { onCall(n.number) }
+                }
+            }
+            val history = remember(calls, numbers) { PhoneText.callsWith(calls, numbers.map { it.number }) }
+            if (history.isNotEmpty()) {
+                MonoLabel("Appels récents", Modifier.fillMaxWidth().padding(start = 4.dp, top = 14.dp, bottom = 4.dp))
+                history.forEach { g ->
+                    val kind = PhoneText.kind(g.first.type)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val bits = listOfNotNull(arrowOf(kind) + if (g.count > 1) " (${g.count})" else "", PhoneText.duration(g.first.duration).ifBlank { null })
+                        Text(bits.joinToString(" · "), color = if (kind == PhoneText.Kind.MISSED) Wu.danger else Wu.text, fontFamily = Fonts.body, fontSize = 14.sp,
+                            modifier = Modifier.weight(1f))
+                        Text(PhoneText.day(g.first.at), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))

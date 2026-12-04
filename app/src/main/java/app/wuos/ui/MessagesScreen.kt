@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.wuos.phone.Conversation
 import app.wuos.phone.Message
 import app.wuos.phone.PhoneData
@@ -104,12 +106,17 @@ private fun Conversations(store: PhoneStore, onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, contentDescription = null, tint = Wu.onTeal) }
     }
-    if (store.conversations.isEmpty()) {
-        if (store.loaded) Text("Aucune conversation", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, textAlign = TextAlign.Center,
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = remember(store.conversations, store.directory, query) {
+        store.conversations.filter { c -> PhoneText.matches(PhoneText.title(c.addresses, store.directory), c.addresses, query) }
+    }
+    if (store.conversations.isNotEmpty()) SearchField(query, { query = it }, "Chercher un nom ou un numéro", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    if (found.isEmpty()) {
+        if (store.loaded) Text(if (query.isBlank()) "Aucune conversation" else "Aucune conversation avec « ${query.trim()} »", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(32.dp))
     }
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        items(store.conversations, key = { it.threadId }) { c -> ConversationRow(store, c, now) { store.open(c) } }
+        items(found, key = { it.threadId }) { c -> ConversationRow(store, c, now) { store.open(c) } }
     }
     if (writing) NewMessage(store, onDismiss = { writing = false }) { writing = false; store.openWith(it) }
 }
@@ -186,6 +193,8 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     val title = PhoneText.title(with, store.directory)
     var draft by rememberSaveable(with) { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
+    var zoom by remember { mutableStateOf<String?>(null) }
+    zoom?.let { PictureFull(it) { zoom = null } }
 
     Header(title, onBack = { store.close() }) {
         if (!group) Box(
@@ -201,7 +210,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
         val list = store.messages
         for (i in list.indices.reversed()) {
             val m = list[i]
-            item(key = m.id) { Bubble(m, if (group && !m.mine) m.address?.let { PhoneText.title(listOf(it), store.directory) } else null) }
+            item(key = m.id) { Bubble(m, if (group && !m.mine) m.address?.let { PhoneText.title(listOf(it), store.directory) } else null) { zoom = it } }
             val day = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate()
             val before = list.getOrNull(i - 1)?.let { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
             if (before != day) item(key = "day-${m.id}") {
@@ -249,8 +258,23 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     }
 }
 
+/** A photo of a message, the whole screen on black; a tap (or back) closes it. */
 @Composable
-private fun Bubble(m: Message, from: String?) {
+private fun PictureFull(uri: String, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Fermer la photo", onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            val picture = rememberPicture(uri, 2048)
+            if (picture != null) Image(picture, contentDescription = "Photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            else Text("Chargement…", color = Color.White.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun Bubble(m: Message, from: String?, onPicture: (String) -> Unit) {
     val time = remember(m.at) { Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) } }
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         if (from != null) Text(from, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
@@ -261,7 +285,8 @@ private fun Bubble(m: Message, from: String?) {
         ) {
             m.images.forEach { uri ->
                 val picture = rememberPicture(uri, 720)
-                if (picture != null) Image(picture, contentDescription = "Photo", contentScale = ContentScale.FillWidth, modifier = Modifier.padding(4.dp).widthIn(max = 292.dp).clip(RoundedCornerShape(16.dp)))
+                if (picture != null) Image(picture, contentDescription = "Photo", contentScale = ContentScale.FillWidth, modifier = Modifier.padding(4.dp).widthIn(max = 292.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Voir la photo en grand") { onPicture(uri) })
                 else Box(Modifier.padding(4.dp).size(200.dp).clip(RoundedCornerShape(16.dp)).background(Wu.elev2))
             }
             if (m.text.isNotBlank()) Text(

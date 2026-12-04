@@ -51,4 +51,20 @@ class PhoneTextTest {
         assertEquals("ÉM", PhoneText.initials("Élodie Martin"))
         assertEquals("#", PhoneText.initials("+33 6"))
     }
+
+    @Test fun aCallOrAConversationIsFoundByNameOrNumber() {
+        assertTrue(PhoneText.matches("Élodie Martin", listOf("06 12 34 56 78"), ""))
+        assertTrue(PhoneText.matches("Élodie Martin", listOf("06 12 34 56 78"), "MART"))
+        assertTrue(PhoneText.matches("Élodie Martin", listOf("06 12 34 56 78"), "34 56"))
+        assertFalse(PhoneText.matches("Élodie Martin", listOf("06 12 34 56 78"), "sam"))
+        assertFalse(PhoneText.matches("", listOf("0612345678"), "7")) // one digit: too vague
+    }
+
+    @Test fun theCallsWithSomeoneAreTheirs() {
+        val g = { id: Long, n: String -> CallGroup(Call(id, n, null, 1, 0), 1) }
+        val log = listOf(g(1, "0612345678"), g(2, "0700000000"), g(3, "+33 6 12 34 56 78"), g(4, "0612345678"))
+        assertEquals(listOf(1L, 3L, 4L), PhoneText.callsWith(log, listOf("06 12 34 56 78")).map { it.first.id })
+        assertEquals(listOf(1L, 3L), PhoneText.callsWith(log, listOf("06 12 34 56 78"), max = 2).map { it.first.id })
+        assertTrue(PhoneText.callsWith(log, emptyList()).isEmpty())
+    }
 }
