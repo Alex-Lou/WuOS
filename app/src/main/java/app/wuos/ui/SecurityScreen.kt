@@ -201,6 +201,14 @@ private fun SignIn(store: SecurityStore) {
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+        // This phone not trusted yet: one yes from a trusted device, once, and it stays trusted.
+        store.awaitingYes?.let { a ->
+            Text(
+                "Premier passage de ce téléphone : en attente d'un oui" + (a.approver?.let { " de $it" } ?: " (MemoCat, sur un appareil de confiance)") +
+                    (a.code?.let { ". Numéro à vérifier : $it" } ?: "") + ". Une fois accordé, il ne sera plus demandé.",
+                color = Amber, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp),
+            )
+        }
         Box(
             Modifier.padding(top = 16.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp))
                 .background(if (busy) Wu.elev2 else Wu.teal)

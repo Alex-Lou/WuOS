@@ -70,11 +70,21 @@ class Vault(context: Context) {
         get() = prefs.getString("username", null)
         set(value) = prefs.edit().putString("username", value).apply()
 
-    /** This phone's key for MemoCat's trusted devices: 32 random bytes, made once. */
-    val deviceKey: String
-        get() = open(prefs.getString("deviceKey", null)) ?: run {
+    /**
+     * This phone's key for MemoCat's trusted devices: 32 random bytes, made
+     * once and never again. If the one kept can't be read (the Keystore not
+     * answering a moment), null: never a new one in its place, which MemoCat
+     * would take for a new device.
+     */
+    val deviceKey: String?
+        @Synchronized get() {
+            val kept = prefs.getString("deviceKey", null)
+            if (kept != null) return open(kept) ?: open(kept)
             val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING).also { prefs.edit().putString("deviceKey", seal(it)).apply() }
+            val key = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            // Written at once (commit, not apply): two sign-ins can't make two keys.
+            prefs.edit().putString("deviceKey", seal(key)).commit()
+            return key
         }
 
     val deviceName get() = "WuOS · " + Build.MODEL

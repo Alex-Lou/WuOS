@@ -89,23 +89,68 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** Signing in from a device MemoCat doesn't trust yet: the number shown, and who must say yes. */
+    data class AwaitingYes(val code: Int?, val approver: String?)
+    var awaitingYes by mutableStateOf<AwaitingYes?>(null); private set
+
     suspend fun signIn(user: String, password: String): Boolean {
         problem = null
-        return when (val r = api.login(LoginRequest(user.trim(), password, vault.deviceKey, vault.deviceName))) {
+        val key = vault.deviceKey ?: run { problem = "Le coffre du téléphone ne répond pas : réessaie dans un instant"; return false }
+        return when (val r = api.login(LoginRequest(user.trim(), password, key, vault.deviceName))) {
             is Reply.Ok -> {
-                vault.token = r.value.token
-                vault.expiresAt = r.value.expiresAt
-                vault.username = user.trim()
-                username = user.trim()
-                if (vault.saveLogin(user, password)) savedName = vault.savedUsername
-                signedIn = true
-                if (watchers > 0) start()
-                true
+                val a = r.value
+                val token = a.token
+                when {
+                    token != null -> { connected(user, password, LoginReply(token, a.expiresAt)); true }
+                    a.pending && a.secret != null -> awaitYes(user, password, a)
+                    else -> { problem = "Réponse illisible du serveur"; false }
+                }
             }
             Reply.SignedOut -> { problem = "Nom ou mot de passe incorrect"; false }
             Reply.NotAllowed -> { problem = "Accès refusé : ce compte n'a pas la console, ou cette adresse est bannie"; false }
             Reply.TooMany -> { problem = "Trop d'essais : réessaie dans un moment"; false }
             is Reply.Failed -> { problem = r.message; false }
+        }
+    }
+
+    private fun connected(user: String, password: String, login: LoginReply) {
+        vault.token = login.token
+        vault.expiresAt = login.expiresAt
+        vault.username = user.trim()
+        username = user.trim()
+        if (vault.saveLogin(user, password)) savedName = vault.savedUsername
+        signedIn = true
+        if (watchers > 0) start()
+    }
+
+    /**
+     * This phone is not yet one of the account's trusted devices: MemoCat asks
+     * the trusted ones (or the guardian) for a yes. Asked every 3 s, 10 min at
+     * most; once let in, this phone's key is trusted for good (no more asking).
+     */
+    private suspend fun awaitYes(user: String, password: String, a: LoginAnswer): Boolean {
+        val secret = a.secret ?: return false
+        awaitingYes = AwaitingYes(a.code, a.approver)
+        try {
+            val until = System.currentTimeMillis() + 10 * 60_000L
+            while (System.currentTimeMillis() < until) {
+                kotlinx.coroutines.delay(3000)
+                val w = api.waitForYes(secret)
+                if (w !is Reply.Ok) continue // no network a moment: ask again
+                when (w.value.status) {
+                    "approved" -> {
+                        val login = w.value.login ?: run { problem = "Accordé, mais la connexion n'est pas venue : reconnecte-toi"; return false }
+                        connected(user, password, login)
+                        return true
+                    }
+                    "refused" -> { problem = "Entrée refusée"; return false }
+                    "expired" -> { problem = "La demande a expiré : reconnecte-toi"; return false }
+                }
+            }
+            problem = "Personne n'a répondu : reconnecte-toi"
+            return false
+        } finally {
+            awaitingYes = null
         }
     }
 

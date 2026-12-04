@@ -27,8 +27,12 @@ sealed interface Reply<out T> {
 /** MemoCat's security API (HTTPS, a Bearer token on each call). */
 class SecurityApi(val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()) {
 
-    suspend fun login(body: LoginRequest): Reply<LoginReply> =
-        call(Request.Builder().url("$BASE/api/auth/login").post(SecurityJson.encodeToString(body).toRequestBody(JSON)).build(), LoginReply.serializer())
+    suspend fun login(body: LoginRequest): Reply<LoginAnswer> =
+        call(Request.Builder().url("$BASE/api/auth/login").post(SecurityJson.encodeToString(body).toRequestBody(JSON)).build(), LoginAnswer.serializer())
+
+    /** A device waiting for a yes asks whether it came (its secret, from [login]'s 202). */
+    suspend fun waitForYes(secret: String): Reply<WaitAnswer> =
+        call(Request.Builder().url("$BASE/api/auth/device-requests/wait").post(SecurityJson.encodeToString(WaitAsk(secret)).toRequestBody(JSON)).build(), WaitAnswer.serializer())
 
     suspend fun overview(token: String) = call(get("/api/security/overview", token), Overview.serializer())
 

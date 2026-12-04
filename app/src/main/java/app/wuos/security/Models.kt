@@ -85,6 +85,27 @@ data class Ban(
 @Serializable
 data class LoginReply(val token: String, val expiresAt: String? = null)
 
+/**
+ * The answer to signing in: the connection (200, a trusted device), or (202,
+ * a device MemoCat doesn't trust yet) a number and a wait for someone's yes.
+ */
+@Serializable
+data class LoginAnswer(
+    val token: String? = null,
+    val expiresAt: String? = null,
+    val pending: Boolean = false,
+    val code: Int? = null,
+    val secret: String? = null,
+    val approver: String? = null,
+)
+
+/** Asked every few seconds while waiting: waiting, approved (then [login], once), refused or expired. */
+@Serializable
+data class WaitAnswer(val status: String = "", val login: LoginReply? = null)
+
+@Serializable
+data class WaitAsk(val secret: String)
+
 @Serializable
 data class LoginRequest(val username: String, val password: String, val deviceKey: String, val deviceName: String)
 
