@@ -51,13 +51,18 @@ class Speller private constructor(private val words: Array<String>, private val 
      * space bar touched instead of a space (« quenje » → que je). Null if
      * nothing is likely enough.
      */
-    fun propose(typed: String): String? {
-        if (!plain(typed) || typed.length < 2 || isWord(typed)) return null
+    fun propose(typed: String, prev: String? = null, learned: Learned? = null): String? {
+        if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return null
         val w = norm(typed)
         val best = HashMap<String, Double>()
         fun offer(candidate: String, cost: Double) {
             val f = frequency(candidate)
-            if (f < 0) return
+            if (f < 0) {
+                // Not a word: maybe one of the hand list (« ca » → ça), or one the person uses (« android »).
+                Corrector.hand(candidate)?.let { return offer(it, cost + 0.5) }
+                learned?.form(candidate)?.let { best.merge(it, LEARNED_FREQ - cost, ::maxOf) }
+                return
+            }
             val score = f - cost
             if (score > (best[candidate] ?: Double.NEGATIVE_INFINITY)) best[candidate] = score
         }
@@ -81,6 +86,11 @@ class Speller private constructor(private val words: Array<String>, private val 
                 val f = frequency(c2)
                 if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
             }
+        }
+        // The word before: « comme cz » → ça rather than ce.
+        if (prev != null && learned != null) best.replaceAll { c, score ->
+            val n = learned.follows(prev, c.substringBefore(' '))
+            if (n > 0) score + minOf(2 + n, 6) else score
         }
         val (word, score) = best.maxByOrNull { it.value } ?: return null
         return if (score >= MIN_SCORE) shaped(word, typed) else null
@@ -167,6 +177,9 @@ class Speller private constructor(private val words: Array<String>, private val 
     companion object {
         /** Below this (frequency minus the cost of the changes), nothing is proposed. */
         private const val MIN_SCORE = 4.0
+
+        /** A word the person uses counts as a common one. */
+        private const val LEARNED_FREQ = 14.0
 
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûüœ'"
 

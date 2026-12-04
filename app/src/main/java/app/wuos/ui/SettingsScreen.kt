@@ -25,7 +25,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -55,12 +57,15 @@ import app.wuos.BuildConfig
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.home.Prefs
+import app.wuos.keyboard.Learned
 import app.wuos.home.forgetUses
 import app.wuos.home.resort
 import app.wuos.home.toggleHidden
 import app.wuos.system.Device
 import app.wuos.update.UpdateCheck
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings, kept short: the way to Personnaliser (the looks), WuOS first
@@ -274,6 +279,7 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
             Toggle("Correcteur léger (français)", model.prefs.keyboardCorrect) { model.updatePrefs(model.prefs.copy(keyboardCorrect = it)) }
             Note("À l'espace, remet accents et apostrophes oubliés : ca → ça, deja → déjà, jai → j'ai. Un mot mal tapé (femle) : le bon mot (femme) est proposé au-dessus des touches, jamais écrit sans le toucher, et disparaît à la lettre suivante. Jamais dans les mots de passe ni les adresses. ⌫ juste après annule. Tout reste sur le téléphone.")
             Note("Dictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0.")
+            LearnedWords()
         }
         // Diagnostic: what Android says, and the keyboard's last error. A tap copies it, to send it.
         val report = Device.keyboardReport(context) + (Device.keyboardCrash(context)?.let { "\n\nDernière erreur :\n$it" } ?: "")
@@ -389,4 +395,58 @@ internal fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
             ),
         )
     }
+}
+
+/**
+ * The words WuOS Clavier learned (its file, read here, written back when one is
+ * forgotten; the keyboard reads it again the next time it opens).
+ */
+@Composable
+private fun LearnedWords() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val file = remember { java.io.File(context.filesDir, Learned.FILE) }
+    var learned by remember { mutableStateOf<Learned?>(null) }
+    var words by remember { mutableStateOf(emptyList<String>()) }
+    var open by remember { mutableStateOf(false) }
+    var sure by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        scope.launch {
+            val l = withContext(Dispatchers.IO) { Learned.load(file) }
+            learned = l
+            words = l.words()
+        }
+        onPauseOrDispose { }
+    }
+    fun change(edit: (Learned) -> Unit) {
+        val l = learned ?: return
+        edit(l)
+        words = l.words()
+        scope.launch(Dispatchers.IO) { l.save(file) }
+    }
+    Line("Mots appris : ${words.size}", color = Wu.text2) { sure = false; open = true }
+    Note("Tes mots hors dictionnaire (gardés avec ⌫ ou tapés 2 fois) ne sont plus corrigés, et les mots que tu mets à la suite aident à choisir (comme cz → comme ça). Sur le téléphone seulement.")
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        containerColor = Wu.elev1,
+        title = { Text("Mots appris", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (words.isEmpty()) Text("Aucun pour l'instant.", color = Wu.text2, fontFamily = Fonts.body)
+                words.forEach { w ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(w, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text("✕", color = Wu.text2, fontFamily = Fonts.body, fontSize = 16.sp,
+                            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { change { it.forget(w) } }.padding(10.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Fermer", color = Wu.text, fontFamily = Fonts.body) } },
+        dismissButton = {
+            TextButton(onClick = { if (sure) { change { it.clear() }; open = false } else sure = true }) {
+                Text(if (sure) "Sûr ? Tout oublier" else "Tout oublier", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
 }

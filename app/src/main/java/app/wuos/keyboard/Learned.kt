@@ -1,0 +1,149 @@
+package app.wuos.keyboard
+
+import java.io.File
+
+/**
+ * What the keyboard learns of the person, on the phone only (a file of WuOS,
+ * never sent, never in passwords: only where the corrector is on):
+ *  - their words that are not in the dictionary (« Android », « Lumo »): learned once
+ *    kept with ⌫ after a correction, or typed the same way twice. Then never
+ *    corrected, and proposed (zndroid → Android);
+ *  - the words they put one after the other (« comme ça »), to choose between two
+ *    proposals by the word before. A few common pairs are known from the start.
+ * Seen and forgotten in Réglages → Clavier. Without Android: tested (LearnedTest).
+ * Used by the keyboard (main thread) and its proposals (background): synchronized.
+ */
+class Learned {
+    private class Seen(var form: String, var count: Int)
+
+    /** Words not in the dictionary, by their small letters: as typed last, and how often. */
+    private val seen = HashMap<String, Seen>()
+    /** « prev word » → how often typed one after the other. */
+    private val pairs = HashMap<String, Int>()
+
+    /** Changed since read or written. */
+    @Volatile var dirty = false
+        private set
+
+    @Synchronized fun knows(word: String) = (seen[key(word)]?.count ?: 0) >= LEARNED
+
+    /** The learned word as the person writes it (« Android »), or null. */
+    @Synchronized fun form(word: String): String? = seen[key(word)]?.takeIf { it.count >= LEARNED }?.form
+
+    /** The learned words, A to Z. */
+    @Synchronized fun words(): List<String> = seen.values.filter { it.count >= LEARNED }.map { it.form }.sortedBy { key(it) }
+
+    /** [word], not in the dictionary, was typed and left as it was. */
+    @Synchronized fun typed(word: String) {
+        val s = seen.getOrPut(key(word)) { Seen(word, 0) }
+        s.form = word
+        s.count++
+        trim()
+        dirty = true
+    }
+
+    /** [word] was put back with ⌫ after a correction: learned at once. */
+    @Synchronized fun kept(word: String) {
+        val s = seen.getOrPut(key(word)) { Seen(word, 0) }
+        s.form = word
+        s.count = maxOf(s.count, LEARNED)
+        trim()
+        dirty = true
+    }
+
+    /** [word] was a slip (its proposal was taken): not counted towards learning it. */
+    @Synchronized fun slip(word: String) {
+        val s = seen[key(word)] ?: return
+        if (s.count < LEARNED) { seen.remove(key(word)); dirty = true }
+    }
+
+    /** [word] typed just after [prev]. */
+    @Synchronized fun pair(prev: String, word: String) {
+        pairs.merge("${key(prev)} ${key(word)}", 1, Int::plus)
+        if (pairs.size > MAX) pairs.entries.sortedBy { it.value }.take(pairs.size - MAX * 3 / 4).forEach { pairs.remove(it.key) }
+        dirty = true
+    }
+
+    /** How strongly [word] follows [prev]: 0 if never (the pairs known from the start count 3). */
+    @Synchronized fun follows(prev: String, word: String): Int {
+        val k = "${key(prev)} ${key(word)}"
+        return (pairs[k] ?: 0) + if (k in HAND) 3 else 0
+    }
+
+    /** Forgets [word] and the pairs it is in. */
+    @Synchronized fun forget(word: String) {
+        val k = key(word)
+        seen.remove(k)
+        pairs.keys.removeAll { it.substringBefore(' ') == k || it.substringAfter(' ') == k }
+        dirty = true
+    }
+
+    @Synchronized fun clear() { seen.clear(); pairs.clear(); dirty = true }
+
+    /** The words not yet learned go first when there are too many. */
+    private fun trim() {
+        if (seen.size <= MAX) return
+        seen.entries.filter { it.value.count < LEARNED }.sortedBy { it.value.count }
+            .take(seen.size - MAX * 3 / 4).forEach { seen.remove(it.key) }
+    }
+
+    /** « w<TAB>form<TAB>count » and « p<TAB>prev word<TAB>count », a line each. */
+    @Synchronized fun write(): String = buildString {
+        seen.values.forEach { append("w\t").append(it.form).append('\t').append(it.count).append('\n') }
+        pairs.forEach { (k, n) -> append("p\t").append(k).append('\t').append(n).append('\n') }
+    }
+
+    @Synchronized fun replaceWith(other: Learned) {
+        seen.clear(); seen.putAll(other.seen)
+        pairs.clear(); pairs.putAll(other.pairs)
+        dirty = false
+    }
+
+    @Synchronized fun save(file: File) {
+        runCatching { file.writeText(write()); dirty = false }
+    }
+
+    companion object {
+        /** Typed twice (or kept once with ⌫): learned. */
+        const val LEARNED = 2
+        private const val MAX = 3000
+        const val FILE = "keyboard_words.txt"
+
+        /** Pairs common enough to know from the start. */
+        private val HAND = setOf(
+            "comme ça", "ça va", "je suis", "tu es", "il est", "elle est", "je vais", "on va", "je pense",
+            "tu peux", "je peux", "de rien", "merci beaucoup", "bonne nuit", "bonne journée", "bonne soirée",
+            "à demain", "à plus", "pas de", "tout le", "c'est ça", "il y", "je t'aime", "je sais",
+        )
+
+        private fun key(word: String) = word.lowercase().replace('’', '\'')
+
+        fun read(text: String): Learned {
+            val l = Learned()
+            text.lineSequence().forEach { line ->
+                val parts = line.split('\t')
+                val n = parts.getOrNull(2)?.toIntOrNull() ?: return@forEach
+                when (parts[0]) {
+                    "w" -> if (parts[1].isNotEmpty()) l.seen[key(parts[1])] = Seen(parts[1], n)
+                    "p" -> if (' ' in parts[1]) l.pairs[parts[1]] = n
+                }
+            }
+            return l
+        }
+
+        fun load(file: File): Learned = runCatching { read(file.readText()) }.getOrElse { Learned() }
+
+        /**
+         * The word just before [last], at the end of [text] (« … comme cz » → comme),
+         * or null: none, or a full stop, a comma… between them (another sentence).
+         */
+        fun wordBefore(text: CharSequence, last: String): String? {
+            val s = text.toString()
+            if (!s.endsWith(last)) return null
+            val head = s.dropLast(last.length)
+            if (head.isEmpty() || !head.last().isWhitespace()) return null
+            val word = head.trimEnd().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }
+            return word.takeIf { it.isNotEmpty() && it.first().isLetter() }
+        }
+    }
+}

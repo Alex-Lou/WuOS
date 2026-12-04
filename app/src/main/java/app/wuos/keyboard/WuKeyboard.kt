@@ -58,21 +58,25 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && ic.getSelectedText(0).isNullOrEmpty()
             val before = if (french) ic.getTextBeforeCursor(40, 0) ?: "" else ""
             // At a space or a mark: the hand list first (ça, j'ai…), then the accents with only one way.
-            var fix = if (french && ends) Corrector.fixLast(before, kept) else null
             val word = if (french) lastWord(if (ends) before else "$before$text") else null
-            if (fix == null && ends && word != null && word.lowercase() != kept) speller?.accents(word)?.let { fix = Corrector.Fix(word, it) }
+            // A word the person uses (learned): never corrected.
+            val known = word != null && learned.knows(word)
+            var fix = if (french && ends && !known) Corrector.fixLast(before, kept) else null
+            if (fix == null && ends && !known && word != null && word.lowercase() != kept) speller?.accents(word)?.let { fix = Corrector.Fix(word, it) }
+            val prev = word?.let { Learned.wordBefore(if (ends) before else "$before$text", it) }
             val wasKept = kept
             if (ends) kept = null
             val done = fix
             if (done == null) {
                 undo = null
+                if (ends && word != null) learn(word, prev)
                 ic.commitText(text, 1)
                 // Words joined by a full stop (the key beside the space bar): spaces proposed.
                 val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
                 if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), spaced, text); return }
                 // Not a word (and, while typed, no word starts so): a proposal, not written.
-                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null)
+                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, prev)
                 return
             }
             ic.beginBatchEdit()
@@ -98,6 +102,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             ic.endBatchEdit()
             // Chosen by a tap: ⌫ just after erases letters of it, the word typed does not come back.
             undo = null
+            // The word typed was a slip; the one chosen follows the word before.
+            learned.slip(p.typed)
+            val prev = ic.getTextBeforeCursor(40 + p.word.length + after.length, 0)?.dropLast(after.length)
+                ?.let { Learned.wordBefore(it, p.word.substringBefore(' ')) }
+            if (prev != null && p.word.none { it == ' ' || it == '.' }) learned.pair(prev, p.word)
             state.refreshCaps(this)
         }
 
@@ -138,6 +147,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 ic.commitText(u.word + u.end, 1)
                 ic.endBatchEdit()
                 kept = u.word.lowercase()
+                if (correct) learned.kept(u.word)
                 return
             }
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -197,6 +207,40 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
+    /** The person's words and pairs (Learned), read with the dictionary; written when the keyboard closes. */
+    private val learned = Learned()
+    @Volatile private var learnedAt = -1L
+    private fun learnedFile() = java.io.File(filesDir, Learned.FILE)
+
+    /** Read again if Réglages changed it (a word forgotten) since. */
+    private fun readLearned() {
+        val file = learnedFile()
+        val at = if (file.exists()) file.lastModified() else 0L
+        if (at == learnedAt) return
+        learnedAt = at
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { learned.replaceWith(Learned.load(file)) }
+    }
+
+    private fun saveLearned() {
+        if (!learned.dirty) return
+        val file = learnedFile()
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            learned.save(file)
+            learnedAt = file.lastModified()
+        }
+    }
+
+    /** A word ended (space or mark) and left as typed: learned if not in the dictionary, and its pair. */
+    private fun learn(word: String, prev: String?) {
+        val s = speller ?: return
+        if (!s.isWord(word) && !learned.knows(word)) {
+            // Only a word-like one, and not a slip that a proposal would fix (that one is counted, not learned at once).
+            if (word.length >= 2) learned.typed(word)
+            return
+        }
+        if (prev != null && (s.isWord(prev) || learned.knows(prev))) learned.pair(prev, word)
+    }
+
     private fun forgetProposal() {
         proposing?.cancel()
         proposing = null
@@ -204,13 +248,13 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     /** Looks (in the background) for the word meant by [word]; shown above the keys if there is one. */
-    private fun propose(word: String, end: String?) {
+    private fun propose(word: String, end: String?, prev: String? = null) {
         val s = speller ?: return
         if (word.length < 2) return
         // Still being typed, and some word starts so: wait for the end of it.
         if (end == null && s.startsAWord(word)) return
         proposing = scope.launch {
-            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { s.propose(word) } ?: return@launch
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { s.propose(word, prev, learned) } ?: return@launch
             state.proposal = Proposal(word, found, end)
         }
     }
@@ -299,6 +343,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onDestroy() {
         clipboard()?.removePrimaryClipChangedListener(clipListener)
+        if (learned.dirty) learned.save(learnedFile())
         scope.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
@@ -344,7 +389,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         kept = null
         forgetProposal()
         state.suggesting = correct
-        if (correct) readWords()
+        if (correct) { readWords(); readLearned() }
         if (!restarting) {
             state.emojis = false
             state.shift = KeyboardState.Shift.OFF
@@ -359,6 +404,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         )
         enterLabel()
         state.refreshCaps(typist)
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        saveLearned()
     }
 
     // The cursor moved (a tap in the text, or our own typing): a capital if a sentence starts there.
