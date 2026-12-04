@@ -87,6 +87,9 @@ import java.time.ZoneId
 /** The amber of « vigilance » and of warnings (the same in every theme). */
 internal val Amber = Color(0xFFF5B84C)
 
+/** The green of « réussi » (the same value as the labyrinth's « us » dot, in every theme). */
+internal val SuccessGreen = Color(0xFF4EE08F)
+
 /** The colour of a state (calm, watch, alert), a severity or a door's status. */
 private fun stateColor(state: String?) = when (state) {
     "alert", "critical", "off" -> Wu.danger
@@ -413,7 +416,7 @@ private fun DrawScope.shieldPath(x: Float, y: Float, w: Float, h: Float) = Path(
 private fun Counts(o: app.wuos.security.Overview, onSuccesses: () -> Unit) {
     Column(Modifier.padding(top = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Count("Réussies", o.last24h.success, Wu.teal, Modifier.weight(1f), onClick = onSuccesses)
+            Count("Réussies", o.last24h.success, SuccessGreen, Modifier.weight(1f), onClick = onSuccesses)
             Count("Refusées", o.last24h.refused, Amber, Modifier.weight(1f))
             Count("Bloquées", o.last24h.blocked, Wu.danger, Modifier.weight(1f))
         }

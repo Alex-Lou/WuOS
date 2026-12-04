@@ -182,16 +182,16 @@ private fun ReportSectionCard(s: ReportSection) {
     }
 }
 
-/** The state's colour (calm, watch, alert). */
+/** The state's colour: calm (all good) is green, vigilance amber, alert red. */
 private fun stateTone(state: String?): Color = when (state) {
     "alert", "critical", "off" -> Wu.danger
     "watch", "warning", "warn" -> Amber
-    else -> Wu.teal
+    else -> SuccessGreen
 }
 
-/** A figure's tone to a colour (green ok, amber refused, red blocked). */
+/** A figure's tone to a colour (green for a success, amber refused, red blocked). */
 private fun toneColor(tone: String?): Color = when (tone) {
-    "ok", "success", "good" -> Wu.teal
+    "ok", "success", "good" -> SuccessGreen
     "no", "refused", "warn", "warning", "watch" -> Amber
     "block", "blocked", "danger", "alert", "bad" -> Wu.danger
     else -> Wu.text
