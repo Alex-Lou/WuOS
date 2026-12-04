@@ -200,7 +200,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
     var popup by remember { mutableStateOf<Popup?>(null) }
     var now by remember { mutableLongStateOf(0L) }
     var lastShift by remember { mutableLongStateOf(0L) }
-    var lastSpace by remember { mutableLongStateOf(0L) }
 
     // The drops' animation: a frame at a time while any is still spreading.
     LaunchedEffect(Unit) {
@@ -240,10 +239,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 popup = null
             }
             Kind.SPACE -> if (!t.cursor) {
-                val before = typist.before()
-                val quick = System.currentTimeMillis() - lastSpace < 700
-                if (quick && Keys.doubleSpaceMakesStop(before)) typist.stop() else typist.type(" ")
-                lastSpace = System.currentTimeMillis()
+                // Always a space: two spaces never become a full stop (it came by itself when typing fast).
+                typist.type(" ")
                 // As on an iPhone: a space after numbers or symbols goes back to the letters.
                 if (state.page != Page.LETTERS) state.page = Page.LETTERS
                 state.refreshCaps(typist)
