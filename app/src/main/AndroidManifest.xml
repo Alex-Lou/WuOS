@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- To check for newer versions and download our apps. -->
+    <!-- The keyboard's 🎤: what is said is sent to our own server (memocat.fr) to be written, nowhere else. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Install and update our own apps from their GitHub releases. Android still
@@ -115,6 +117,20 @@
                 android:name="android.view.im"
                 android:resource="@xml/keyboard" />
         </service>
+
+        <!-- The keyboard's 🎤: asks Android for the microphone (a keyboard can't), then goes. -->
+        <activity
+            android:name=".keyboard.MicPermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The MemoCat account's key for the keyboard's 🎤 (another process of WuOS); WuOS only. -->
+        <provider
+            android:name=".security.DictationProvider"
+            android:authorities="app.wuos.dictation"
+            android:exported="false" />
 
         <!-- « Mettre à jour » in one of our apps: WuOS downloads that app's newest APK from its
              own GitHub releases and Android asks to confirm. Only our apps (checked inside). -->
