@@ -1,0 +1,25 @@
+<!-- Télécommande: a screen and a phone on a dark WuOS tile (WuOS's own remote for the PC, shown as an app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M22,28 L74,28 A5,5 0 0 1 79,33 L79,66 A5,5 0 0 1 74,71 L22,71 A5,5 0 0 1 17,66 L17,33 A5,5 0 0 1 22,28 Z" />
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M23,34 L73,34 L73,65 L23,65 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M40,71 L56,71 L58,80 L38,80 Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M70,46 L86,46 A4,4 0 0 1 90,50 L90,84 A4,4 0 0 1 86,88 L70,88 A4,4 0 0 1 66,84 L66,50 A4,4 0 0 1 70,46 Z" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M75,80 L81,80 L81,83 L75,83 Z" />
+</vector>

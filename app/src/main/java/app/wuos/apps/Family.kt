@@ -53,6 +53,9 @@ object Family {
     /** Not an APK: WuOS's own Agenda (the phone's calendars, and « WuOS », one on the phone only). */
     const val AGENDA = "wuos.agenda"
 
+    /** Not an APK: WuOS's own remote for the PC (through KDE Connect on the PC), opened inside WuOS. */
+    const val REMOTE = "wuos.remote"
+
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"
     const val NOTES = "app.kitnnote.notes"

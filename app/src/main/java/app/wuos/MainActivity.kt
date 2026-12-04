@@ -40,6 +40,7 @@ import app.wuos.ui.DashTab
 import app.wuos.ui.PhoneScreen
 import app.wuos.ui.MessagesScreen
 import app.wuos.ui.AppsScreen
+import app.wuos.ui.RemoteScreen
 import app.wuos.ui.AgendaScreen
 import app.wuos.ui.ContactsScreen
 import androidx.compose.ui.unit.Density
@@ -71,7 +72,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.SECURITY -> { securityFrom = Screen.Home; dashTab = DashTab.OVERVIEW; screen = Screen.Security }
                             WuModel.Want.CONTACTS -> screen = Screen.Contacts
                             WuModel.Want.AGENDA -> screen = Screen.Agenda
+                            WuModel.Want.REMOTE -> screen = Screen.Remote
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
@@ -294,6 +296,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.Messages -> MessagesScreen(model.phone, onBack = { model.phone.close(); screen = Screen.Home })
                                 Screen.Apps -> AppsScreen(model, appsStart, onBack = { screen = if (appsStart != null) Screen.Home else Screen.Settings })
                                 Screen.Agenda -> AgendaScreen(onBack = { screen = Screen.Home })
+                                Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
                                 Screen.Contacts -> ContactsScreen(
                                     model.phone,
                                     onBack = { screen = Screen.Home },

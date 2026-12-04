@@ -1,0 +1,350 @@
+package app.wuos.remote
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import java.io.InputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLSocket
+
+/**
+ * The remote for the PC, through KDE Connect (installed on the PC; nothing
+ * of ours there). Open only while its screen is: [start] looks for PCs on
+ * the Wi-Fi (and calls the known ones), [stop] closes everything.
+ *
+ * How a link is made (KDE Connect's way): one side says who it is (UDP to
+ * port 1716, or straight by TCP); the side that opened the TCP connection
+ * is the TLS server. Then both are known by their certificate: a PC is
+ * paired once both said yes, and kept by its fingerprint.
+ * Everything seen by the screen changes on the main thread.
+ */
+class Remote(context: Context, private val scope: CoroutineScope) {
+    private val keys = RemoteKeys(context)
+    private val prefs = context.applicationContext.getSharedPreferences("remote", Context.MODE_PRIVATE)
+    private val myName = "WuOS · " + Build.MODEL
+
+    /** A paired PC, kept: its id, name, certificate fingerprint and last address. */
+    @Serializable
+    data class Known(val id: String, val name: String, val fingerprint: String, val host: String? = null)
+
+    var known by mutableStateOf(loadKnown()); private set
+
+    /** A PC linked now (paired or not). */
+    class Link internal constructor(private val socket: SSLSocket, val host: String, val fingerprint: String, id: String, name: String) {
+        var id by mutableStateOf(id); internal set
+        var name by mutableStateOf(name); internal set
+        var paired by mutableStateOf(false); internal set
+        /** We asked to pair: waiting for a yes on the PC. */
+        var asked by mutableStateOf(false); internal set
+        /** The PC asks to pair: waiting for our yes. */
+        var asking by mutableStateOf(false); internal set
+        var players by mutableStateOf<List<String>>(emptyList()); internal set
+        var player by mutableStateOf<String?>(null); internal set
+        var playing by mutableStateOf<Kde.Playing?>(null); internal set
+        /** The PC's commands (key, name); null: not heard yet. */
+        var commands by mutableStateOf<List<Pair<String, String>>?>(null); internal set
+
+        internal val out = Channel<String>(Channel.UNLIMITED)
+        internal fun send(line: String) { out.trySend(line) }
+        internal fun close() { out.close(); runCatching { socket.close() } }
+    }
+
+    var links by mutableStateOf<List<Link>>(emptyList()); private set
+    var searching by mutableStateOf(false); private set
+    /** Something to tell (said in French), or null. */
+    var problem by mutableStateOf<String?>(null)
+    var note by mutableStateOf<String?>(null)
+
+    private var job: Job? = null
+    private var server: ServerSocket? = null
+    private var port: Int? = null
+
+    fun start() {
+        if (job != null) return
+        problem = null
+        job = scope.launch {
+            withContext(Dispatchers.IO) {
+                server = (Kde.PORT..Kde.PORT_MAX).firstNotNullOfOrNull { p -> runCatching { ServerSocket(p) }.getOrNull() }
+                port = server?.localPort
+            }
+            server?.let { s -> launch(Dispatchers.IO) { listen(s) } }
+            known.mapNotNull { it.host }.distinct().forEach { h -> launch { connect(h, quiet = true) } }
+            search()
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        runCatching { server?.close() }
+        server = null
+        links.forEach { it.close() }
+        links = emptyList()
+        searching = false
+    }
+
+    /** Says « here I am » to the whole Wi-Fi: the PCs with KDE Connect call back. */
+    fun search() {
+        scope.launch {
+            searching = true
+            val sent = withContext(Dispatchers.IO) {
+                runCatching {
+                    val data = Kde.identity(keys.deviceId, myName, port).toByteArray()
+                    DatagramSocket().use { u ->
+                        u.broadcast = true
+                        broadcasts().forEach { a -> runCatching { u.send(DatagramPacket(data, data.size, a, Kde.PORT)) } }
+                    }
+                }.isSuccess
+            }
+            if (!sent) problem = "Pas de réseau : la télécommande passe par le Wi-Fi"
+            delay(5000)
+            searching = false
+        }
+    }
+
+    /** Calls the PC at [host] (an address typed, or a known one). */
+    fun call(host: String) {
+        scope.launch { connect(host.trim(), quiet = false) }
+    }
+
+    fun pair(link: Link) {
+        link.asked = true
+        link.send(Kde.pair(true))
+        note = "Accepte sur le PC (KDE Connect) : « $myName »"
+        scope.launch {
+            delay(30_000)
+            if (link.asked && !link.paired) { link.asked = false; note = "Pas de réponse du PC" }
+        }
+    }
+
+    /** The PC asked: yes or no. */
+    fun answer(link: Link, yes: Boolean) {
+        link.asking = false
+        link.send(Kde.pair(yes))
+        if (yes) paired(link)
+    }
+
+    /** Unpairs (if linked) and forgets the PC. */
+    fun forget(id: String) {
+        links.firstOrNull { it.id == id }?.let { it.send(Kde.pair(false)); it.paired = false }
+        saveKnown(known.filter { it.id != id })
+    }
+
+    // -- What the remote sends ------------------------------------------------
+
+    fun move(link: Link, dx: Float, dy: Float) = link.send(Kde.packet(Kde.MOUSE, "dx" to dx, "dy" to dy))
+    fun scroll(link: Link, dy: Float) = link.send(Kde.packet(Kde.MOUSE, "scroll" to true, "dx" to 0, "dy" to dy))
+    /** singleclick, doubleclick, rightclick or middleclick. */
+    fun click(link: Link, kind: String) = link.send(Kde.packet(Kde.MOUSE, kind to true))
+    fun type(link: Link, text: String) = text.forEach { link.send(Kde.packet(Kde.MOUSE, "key" to it.toString())) }
+    fun key(link: Link, special: Int) = link.send(Kde.packet(Kde.MOUSE, "specialKey" to special))
+    fun ping(link: Link) = link.send(Kde.packet(Kde.PING, "message" to "Coucou de $myName"))
+
+    fun choose(link: Link, player: String) {
+        link.player = player
+        link.playing = null
+        askPlaying(link)
+    }
+
+    /** PlayPause, Next, Previous or Stop. */
+    fun media(link: Link, action: String) {
+        val p = link.player ?: return
+        link.send(Kde.packet(Kde.MPRIS_REQUEST, "player" to p, "action" to action))
+    }
+
+    fun volume(link: Link, volume: Int) {
+        val p = link.player ?: return
+        link.send(Kde.packet(Kde.MPRIS_REQUEST, "player" to p, "setVolume" to volume))
+    }
+
+    fun run(link: Link, key: String) = link.send(Kde.packet(Kde.RUN_REQUEST, "key" to key))
+
+    fun refreshCommands(link: Link) = link.send(Kde.packet(Kde.RUN_REQUEST, "requestCommandList" to true))
+
+    // -- The links ---------------------------------------------------------------
+
+    /** A PC called back after our « here I am »: it says who it is, then we are TLS's client. */
+    private suspend fun listen(s: ServerSocket) {
+        while (true) {
+            val c = runCatching { s.accept() }.getOrNull() ?: return
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    c.soTimeout = 10_000
+                    val peer = Kde.parse(readLine(c.getInputStream()))?.let(Kde::peer) ?: return@runCatching c.close()
+                    if (peer.id == keys.deviceId) return@runCatching c.close()
+                    val host = c.inetAddress.hostAddress ?: ""
+                    val (tls, pinned) = keys.tls(known.firstOrNull { it.id == peer.id }?.fingerprint)
+                    val ssl = tls.socketFactory.createSocket(c, host, c.port, true) as SSLSocket
+                    ssl.useClientMode = true
+                    ssl.startHandshake()
+                    linked(ssl, host, pinned.seen, peer)
+                }.onFailure { runCatching { c.close() } }
+            }
+        }
+    }
+
+    /** We call the PC: we say who we are, then we are TLS's server. */
+    private suspend fun connect(host: String, quiet: Boolean) = withContext(Dispatchers.IO) {
+        if (host.isBlank() || links.any { it.host == host }) return@withContext
+        val c = Socket()
+        runCatching {
+            c.connect(InetSocketAddress(host, Kde.PORT), 4000)
+            c.soTimeout = 10_000
+            c.getOutputStream().apply { write(Kde.identity(keys.deviceId, myName, port).toByteArray()); flush() }
+            val (tls, pinned) = keys.tls(null)
+            val ssl = tls.socketFactory.createSocket(c, host, Kde.PORT, true) as SSLSocket
+            ssl.useClientMode = false
+            ssl.needClientAuth = true
+            ssl.startHandshake()
+            linked(ssl, host, pinned.seen, null)
+        }.onFailure {
+            runCatching { c.close() }
+            if (!quiet) withContext(Dispatchers.Main) { problem = "Pas de KDE Connect à $host (même Wi-Fi ? KDE Connect ouvert sur le PC ?)" }
+        }
+    }
+
+    /** TLS is up: who it is, then its packets until it goes. On the IO threads. */
+    private suspend fun linked(ssl: SSLSocket, host: String, cert: X509Certificate?, peer: Kde.Peer?) {
+        val seen = cert ?: ssl.session.peerCertificates.firstOrNull() as? X509Certificate ?: return ssl.close()
+        val fingerprint = RemoteKeys.fingerprint(seen)
+        val id = peer?.id ?: RemoteKeys.nameIn(seen) ?: return ssl.close()
+        val kept = known.firstOrNull { it.id == id }
+        if (kept != null && kept.fingerprint != fingerprint) {
+            ssl.close()
+            withContext(Dispatchers.Main) {
+                problem = "« ${kept.name} » ne montre plus le même certificat : refusé. Si c'est bien lui (KDE Connect réinstallé), oublie-le puis jumelle-le de nouveau."
+            }
+            return
+        }
+        // Protocol 8 (or not known yet): who we are, again, inside TLS.
+        if (peer == null || peer.version >= 8) ssl.outputStream.apply { write(Kde.identity(keys.deviceId, myName, port).toByteArray()); flush() }
+        ssl.soTimeout = 0
+        val link = Link(ssl, host, fingerprint, id, peer?.name ?: kept?.name ?: host)
+        withContext(Dispatchers.Main) {
+            links.filter { it.id == id }.forEach { it.close() }
+            links = links.filter { it.id != id } + link
+            if (kept != null) {
+                link.paired = true
+                if (kept.host != host) saveKnown(known.map { if (it.id == id) it.copy(host = host) else it })
+                hello(link)
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { for (line in link.out) ssl.outputStream.apply { write(line.toByteArray()); flush() } }
+            link.close()
+        }
+        runCatching {
+            val reader = ssl.inputStream.bufferedReader(Charsets.UTF_8)
+            while (true) {
+                val line = reader.readLine() ?: break
+                val p = Kde.parse(line) ?: continue
+                withContext(Dispatchers.Main) { handle(link, p) }
+            }
+        }
+        link.close()
+        withContext(Dispatchers.Main) { links = links - link }
+    }
+
+    private fun handle(link: Link, p: Kde.Packet) {
+        when (p.type) {
+            Kde.IDENTITY -> Kde.peer(p)?.takeIf { it.id == link.id }?.let { link.name = it.name }
+            Kde.PAIR -> {
+                val yes = (p.body["pair"] as? JsonPrimitive)?.booleanOrNull == true
+                when {
+                    yes && link.paired -> link.send(Kde.pair(true)) // the PC forgot us, we did not: it is the same certificate
+                    yes && link.asked -> paired(link)
+                    yes -> link.asking = true
+                    else -> {
+                        if (link.asked) note = "Le PC a dit non"
+                        link.asked = false
+                        link.asking = false
+                        if (link.paired) { link.paired = false; saveKnown(known.filter { it.id != link.id }); note = "${link.name} n'est plus jumelé" }
+                    }
+                }
+            }
+            else -> if (link.paired) when (p.type) {
+                Kde.MPRIS -> {
+                    Kde.players(p.body)?.let { list ->
+                        link.players = list
+                        if (link.player !in list) { link.player = list.firstOrNull(); link.playing = null; askPlaying(link) }
+                    }
+                    Kde.playing(p.body, link.playing)?.takeIf { it.player == link.player }?.let { link.playing = it }
+                }
+                Kde.RUN -> Kde.commands(p.body)?.let { link.commands = it }
+                Kde.PING -> note = "${link.name} te fait coucou"
+            }
+        }
+    }
+
+    private fun paired(link: Link) {
+        link.paired = true
+        link.asked = false
+        link.asking = false
+        note = "Jumelé avec ${link.name}"
+        saveKnown(known.filter { it.id != link.id } + Known(link.id, link.name, link.fingerprint, link.host))
+        hello(link)
+    }
+
+    /** Once paired: what plays on the PC, and its commands. */
+    private fun hello(link: Link) {
+        link.send(Kde.packet(Kde.MPRIS_REQUEST, "requestPlayerList" to true))
+        refreshCommands(link)
+    }
+
+    private fun askPlaying(link: Link) {
+        val p = link.player ?: return
+        link.send(Kde.packet(Kde.MPRIS_REQUEST, "player" to p, "requestNowPlaying" to true, "requestVolume" to true))
+    }
+
+    private fun loadKnown(): List<Known> = runCatching {
+        Json.decodeFromString(ListSerializer(Known.serializer()), prefs.getString("known", null) ?: "[]")
+    }.getOrDefault(emptyList())
+
+    private fun saveKnown(list: List<Known>) {
+        known = list
+        prefs.edit().putString("known", Json.encodeToString(ListSerializer(Known.serializer()), list)).apply()
+    }
+
+    companion object {
+        /** One line, read byte by byte: nothing after it is taken (TLS starts right after). */
+        private fun readLine(input: InputStream): String {
+            val bytes = java.io.ByteArrayOutputStream()
+            while (bytes.size() < 64_000) {
+                val b = input.read()
+                if (b < 0 || b == '\n'.code) break
+                bytes.write(b)
+            }
+            return bytes.toString(Charsets.UTF_8.name())
+        }
+
+        /** Where « here I am » goes: everyone, and each network's own broadcast address. */
+        private fun broadcasts(): List<InetAddress> {
+            val own = runCatching {
+                NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+                    .flatMap { it.interfaceAddresses }.mapNotNull { it.broadcast }
+            }.getOrDefault(emptyList())
+            return (listOf(InetAddress.getByName("255.255.255.255")) + own).distinct()
+        }
+    }
+}

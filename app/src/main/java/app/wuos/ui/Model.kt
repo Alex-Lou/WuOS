@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import app.wuos.remote.Remote
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -61,8 +62,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     /** WuOS's Téléphone and Messages (read only while one of them is on screen). */
     val phone = PhoneStore(app, viewModelScope)
 
+    /** Télécommande: the PC through KDE Connect (linked only while its screen is on). */
+    val remote = Remote(app, viewModelScope)
+
     /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
-    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA }
+    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA, REMOTE }
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
@@ -162,7 +166,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             // Memo Dash and Contacts: WuOS's own screens shown as apps (opened inside WuOS, not packages).
-            val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts") + AppInfo(Family.AGENDA, "Agenda")
+            val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts") + AppInfo(Family.AGENDA, "Agenda") + AppInfo(Family.REMOTE, "Télécommande")
             apps = withDash
             update(placeNew(layout, withDash, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             // Once: the camera in the dock (it was a shortcut on the home).
@@ -351,6 +355,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         }
         if (pkg == Family.AGENDA) {
             want = Want.AGENDA
+            update(recordLaunch(layout, pkg))
+            return true
+        }
+        if (pkg == Family.REMOTE) {
+            want = Want.REMOTE
             update(recordLaunch(layout, pkg))
             return true
         }
