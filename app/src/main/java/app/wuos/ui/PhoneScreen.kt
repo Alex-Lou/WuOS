@@ -1,5 +1,11 @@
 package app.wuos.ui
 
+import android.app.Activity
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,15 +39,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,10 +68,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.phone.CallGroup
+import app.wuos.phone.ContactWrite
 import app.wuos.phone.Person
 import app.wuos.phone.PhoneData
 import app.wuos.phone.PhoneStore
 import app.wuos.phone.PhoneText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Green, the colour of « call » in every theme. */
 private val CallGreen = Color(0xFF34C759)
@@ -375,9 +389,10 @@ private fun ContactSheet(who: Who, calls: List<CallGroup>, onDismiss: () -> Unit
     val context = LocalContext.current
     val p = who.person
     val name = p?.name ?: who.number
+    var photo by remember(p) { mutableStateOf(p?.photo) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Wu.elev1, contentColor = Wu.text) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(name, p?.photo, 88.dp)
+            Avatar(name, photo, 88.dp)
             Text(name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp, bottom = 14.dp))
             val numbers = p?.numbers?.takeIf { it.isNotEmpty() } ?: listOf(app.wuos.phone.Number(who.number))
             numbers.forEach { n ->
@@ -408,10 +423,117 @@ private fun ContactSheet(who: Who, calls: List<CallGroup>, onDismiss: () -> Unit
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (p != null) WideButton("Modifier dans Contacts", quiet = true) { PhoneData.showContact(context, p.id) }
-            else if (who.number.isNotBlank()) WideButton("Ajouter aux contacts", quiet = true) { PhoneData.addContact(context, who.number) }
+            ContactActions(who, numbers.first().number, onPhoto = { photo = it }, onDeleted = onDismiss)
         }
     }
+}
+
+/**
+ * What can be done with a contact from its sheet: change it (Android's
+ * editor), its photo, its ringtone, block it, delete it. Writing in the
+ * contacts asks Android's permission the first time.
+ */
+@Composable
+private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, onDeleted: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val p = who.person
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+
+    // Write in the contacts: the permission first, if not given yet.
+    var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val then = afterPermission
+        afterPermission = null
+        if (ok) then?.invoke() else say("Sans l'autorisation, WuOS ne peut pas modifier les contacts")
+    }
+    fun withWrite(action: () -> Unit) {
+        if (PhoneData.has(context, ContactWrite.PERMISSION)) action()
+        else { afterPermission = action; permission.launch(ContactWrite.PERMISSION) }
+    }
+
+    var ringtone by remember(p) { mutableStateOf<String?>(null) }
+    var current by remember(p) { mutableStateOf<Uri?>(null) }
+    LaunchedEffect(p) {
+        if (p != null) {
+            val uri = withContext(Dispatchers.IO) { ContactWrite.ringtone(context, p.id) }
+            current = uri
+            ringtone = withContext(Dispatchers.IO) { ContactWrite.ringtoneName(context, uri) }
+        }
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { image ->
+        if (image != null && p != null) scope.launch {
+            if (withContext(Dispatchers.IO) { ContactWrite.setPhoto(context, p.id, image) }) {
+                forgetPictures()
+                onPhoto(ContactWrite.photoUri(p.id))
+            } else say("Android n'a pas accepté cette photo")
+        }
+    }
+    val pickRingtone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val (answered, uri) = ContactWrite.picked(result.data)
+        if (result.resultCode == Activity.RESULT_OK && answered && p != null) scope.launch {
+            if (withContext(Dispatchers.IO) { ContactWrite.setRingtone(context, p.id, uri) }) {
+                current = uri
+                ringtone = withContext(Dispatchers.IO) { ContactWrite.ringtoneName(context, uri) }
+            } else say("Android n'a pas accepté cette sonnerie")
+        }
+    }
+    var deleting by remember { mutableStateOf(false) }
+
+    fun block() {
+        if (ContactWrite.block(context, number)) say("Numéro copié : collez-le dans « Numéros bloqués »")
+        else say("Ce téléphone n'a pas de liste de numéros bloqués")
+    }
+
+    if (p != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WideButton("Modifier", Modifier.weight(1f), quiet = true) { PhoneData.showContact(context, p.id) }
+            WideButton("Photo", Modifier.weight(1f), quiet = true) {
+                withWrite { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        WideButton("Sonnerie · " + (ringtone ?: "…"), quiet = true) {
+            withWrite {
+                val opened = runCatching { pickRingtone.launch(ContactWrite.ringtonePicker(current, "Sonnerie de ${p.name}")) }.isSuccess
+                if (!opened) say("Ce téléphone n'a pas de liste de sonneries")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WideButton("Bloquer", Modifier.weight(1f), quiet = true) { block() }
+            WideButton("Supprimer", Modifier.weight(1f), quiet = true) { deleting = true }
+        }
+    } else if (who.number.isNotBlank()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WideButton("Ajouter aux contacts", Modifier.weight(1f), quiet = true) { PhoneData.addContact(context, who.number) }
+            WideButton("Bloquer", Modifier.weight(1f), quiet = true) { block() }
+        }
+    }
+
+    if (deleting && p != null) AlertDialog(
+        onDismissRequest = { deleting = false },
+        containerColor = Wu.elev1,
+        title = { Text("Supprimer ${p.name} ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Text("Le contact est effacé du téléphone, et aussi du compte où il est enregistré (Google…). Ses appels et messages restent.",
+                color = Wu.text2, fontFamily = Fonts.body)
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                deleting = false
+                withWrite {
+                    scope.launch {
+                        if (withContext(Dispatchers.IO) { ContactWrite.delete(context, p.id) }) onDeleted()
+                        else say("Android n'a pas supprimé ce contact")
+                    }
+                }
+            }) { Text("Supprimer", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = { deleting = false }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) }
+        },
+    )
 }
 
 @Composable

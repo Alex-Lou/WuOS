@@ -20,6 +20,8 @@
          the call log and the SMS/MMS, call (Android's own call screen) and send SMS, choose
          the SIM. Android's SMS app still receives and stores the messages. Nothing leaves the phone. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Asked only the first time a contact is deleted, or given a photo or a ringtone, from WuOS. -->
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />

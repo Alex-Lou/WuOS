@@ -229,9 +229,9 @@ object PhoneData {
     fun newContact(context: Context) =
         start(context, Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
 
-    /** Android's page of a contact (to change it). */
+    /** Android's « edit » page of a contact (name, numbers…), back to WuOS once saved. */
     fun showContact(context: Context, id: Long) =
-        start(context, Intent(Intent.ACTION_VIEW, android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id)))
+        start(context, Intent(Intent.ACTION_EDIT, android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id)).putExtra("finishActivityOnSaveCompleted", true))
 
     private fun start(context: Context, intent: Intent) = app.wuos.apps.Installed.start(context, intent)
 }

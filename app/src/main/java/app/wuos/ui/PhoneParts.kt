@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -67,6 +68,9 @@ fun WatchPhone(store: PhoneStore) {
 private object Pictures {
     val cache = LruCache<String, Bitmap>(80)
 
+    /** Counts the photos changed from WuOS: each change reads the pictures again. */
+    var changed by mutableIntStateOf(0)
+
     fun load(context: Context, uri: String, maxPx: Int): Bitmap? {
         val key = "$uri@$maxPx"
         cache.get(key)?.let { return it }
@@ -84,10 +88,16 @@ private object Pictures {
 @Composable
 fun rememberPicture(uri: String?, maxPx: Int): ImageBitmap? {
     val context = LocalContext.current
-    val picture by produceState<ImageBitmap?>(null, uri, maxPx) {
+    val picture by produceState<ImageBitmap?>(null, uri, maxPx, Pictures.changed) {
         value = uri?.let { withContext(Dispatchers.IO) { Pictures.load(context, it, maxPx)?.asImageBitmap() } }
     }
     return picture
+}
+
+/** A contact's photo was changed: the pictures kept are read again. */
+fun forgetPictures() {
+    Pictures.cache.evictAll()
+    Pictures.changed++
 }
 
 /** The avatar of a conversation with several people. */
