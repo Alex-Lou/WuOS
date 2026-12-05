@@ -62,6 +62,7 @@ import app.wuos.ui.drop
 import app.wuos.ui.carryHost
 import app.wuos.ui.AppSheet
 import app.wuos.ui.DrawerSheet
+import app.wuos.ui.StoreSheet
 import app.wuos.ui.DrawersScreen
 import app.wuos.ui.HomeScreen
 import app.wuos.ui.LocalTileSizes
@@ -82,6 +83,8 @@ private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyri
 private sealed interface Sheet {
     data class App(val pkg: String) : Sheet
     data class Drawer(val id: String?) : Sheet
+    /** « Ranger »: which drawer an app carried off the home goes to. */
+    data class Store(val pkg: String) : Sheet
 }
 
 class MainActivity : ComponentActivity() {
@@ -260,7 +263,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                       Box(
                           Modifier.fillMaxSize().carryHost(carry) { pkg, at ->
-                              if (!drop(model, carry, pkg, at)) {
+                              if (!drop(model, carry, pkg, at, onStore = { sheet = Sheet.Store(it) })) {
                                   Toast.makeText(context, "Favoris pleins ($FAVORITES_MAX apps) : retires-en une d'abord", Toast.LENGTH_SHORT).show()
                               }
                           },
@@ -333,6 +336,7 @@ class MainActivity : ComponentActivity() {
                         when (val s = sheet) {
                             is Sheet.App -> AppSheet(model, s.pkg, onInfo = { appsStart = s.pkg; screen = Screen.Apps }) { sheet = null }
                             is Sheet.Drawer -> DrawerSheet(model, s.id) { sheet = null }
+                            is Sheet.Store -> StoreSheet(model, s.pkg) { sheet = null }
                             null -> {}
                         }
 

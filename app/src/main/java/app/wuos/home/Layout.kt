@@ -232,6 +232,12 @@ fun reorderFavorites(layout: Layout, shown: List<String>): Layout =
     layout.copy(favorites = shown + (layout.favorites - shown.toSet()))
 
 /** The dock's new order, as dragged on screen. */
+/** Off the home: out of the favourites and the dock (it stays in its drawer). */
+fun offHome(layout: Layout, pkg: String): Layout = layout.copy(favorites = layout.favorites - pkg, dock = layout.dock - pkg)
+
+/** Not suggested in « Souvent utilisées » any more: its count starts again from zero. */
+fun forgetUse(layout: Layout, pkg: String): Layout = layout.copy(uses = layout.uses - pkg)
+
 fun reorderDock(layout: Layout, shown: List<String>): Layout = layout.copy(dock = shown + (layout.dock - shown.toSet()))
 
 /** The "Nouvelle app" card was answered (or the app is gone). */

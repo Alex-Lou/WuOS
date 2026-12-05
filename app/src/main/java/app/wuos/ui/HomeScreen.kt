@@ -206,9 +206,10 @@ fun HomeScreen(
             Favorites(model, onAppMenu)
             if (model.prefs.showFrequent) Frequent(model, onAppMenu)
         }
-        val carrying = LocalCarry.current.active
+        val carry = LocalCarry.current
+        val carrying = carry.active
         Text(
-            "Lâche-la : elle va dans les Favoris (ou sur la barre du bas)",
+            "Lâche-la où tu veux la mettre",
             color = Wu.teal,
             fontFamily = Fonts.body,
             fontWeight = FontWeight.SemiBold,
@@ -216,6 +217,7 @@ fun HomeScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).alpha(if (carrying) 1f else 0f),
         )
+        if (carrying) Pockets(carry.from)
         Dock(model, onAppMenu)
     }
 }
@@ -540,10 +542,38 @@ private fun Favorites(model: WuModel, onAppMenu: (String) -> Unit) {
     }
 }
 
-/** "Souvent utilisées": the apps you open most from WuOS (those not already in the favourites or the dock). */
+/**
+ * While an app is carried: « Ranger » (back to a drawer, off the home) and,
+ * for one of the home, « Retirer » (off the home) or « Ne plus proposer »
+ * (one of « Souvent utilisées »).
+ */
+@Composable
+private fun Pockets(from: Zone?) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pocket(Zone.STORE, WuIcons.box, "Ranger", Modifier.weight(1f))
+        if (from != null) Pocket(Zone.REMOVE, WuIcons.hidden, if (from == Zone.FREQUENT) "Ne plus proposer" else "Retirer de l'accueil", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Pocket(zone: Zone, icon: WuIcon, word: String, modifier: Modifier) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.height(60.dp).clip(shape).background(Wu.elev1.copy(alpha = 0.92f)).border(1.dp, Wu.line, shape).dropZone(zone, shape).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        WuIconImage(icon, 22.dp, Wu.text2, Wu.teal.copy(alpha = 0.35f))
+        Text(word, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** "Souvent utilisées": the apps you open most from WuOS (those not already in the favourites or the dock). Long-press and slide to carry one. */
 @Composable
 private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
+    val carry = LocalCarry.current
+    val hand = carryFrom(Zone.FREQUENT)
     val apps = remember(model.layout, model.apps) { frequent(model.layout, model.apps, 8) }
     MonoLabel("Souvent utilisées", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
     if (apps.isEmpty()) {
@@ -553,9 +583,15 @@ private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
         )
         return
     }
-    TileGrid(apps) { app ->
-        Tile(app.label, onClick = { model.open(context, app.pkg) }, onLongClick = { onAppMenu(app.pkg) }) { AppIcon(app.pkg) }
-    }
+    ReorderTiles(
+        apps, key = { it.pkg }, label = { it.label },
+        onOpen = { model.open(context, it.pkg) },
+        onMenu = { onAppMenu(it.pkg) },
+        onReorder = null, // Their order is how often they are opened.
+        onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
+        register = carry.cells.getOrPut(Zone.FREQUENT) { mutableMapOf() },
+        arrange = { list, cell -> TileGrid(list) { cell(it) } },
+    ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
 }
 
 /** The apps always at hand (4 or 5). Long-press and slide to reorder, long-press alone for the menu. */

@@ -20,11 +20,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.wuos.home.dropOnDock
 import app.wuos.home.dropOnFavorites
+import app.wuos.home.forgetUse
+import app.wuos.home.offHome
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The two places of the home an app can be dropped on. */
-enum class Zone { FAVORITES, DOCK }
+/**
+ * The places of the home an app can be dropped on: the favourites, the
+ * dock, and the two pockets shown while carrying (« Ranger », back to a
+ * drawer; « Retirer », off the home). [FREQUENT] is only where an app can
+ * be taken from (« Souvent utilisées »).
+ */
+enum class Zone { FAVORITES, DOCK, STORE, REMOVE, FREQUENT }
 
 /**
  * An app carried from one place to another: out of a drawer, the
@@ -117,11 +124,13 @@ fun Modifier.carryHost(carry: Carry, onDrop: (pkg: String, at: Offset) -> Unit):
 /**
  * The carried app [pkg] is let go at [at]: on the favourites, before the
  * tile it is dropped before; on the dock, in its place (a full dock
- * swaps). Anywhere else on the home: at the end of the favourites (one
- * taken out of the favourites and let go elsewhere stays where it was).
- * False when the favourites are full and refused it.
+ * swaps). On « Ranger »: off the home, then [onStore] asks which drawer.
+ * On « Retirer »: off the home, or for one of « Souvent utilisées », not
+ * suggested there any more. Anywhere else on the home: at the end of the
+ * favourites (one taken from the home and let go elsewhere stays where it
+ * was). False when the favourites are full and refused it.
  */
-fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset): Boolean {
+fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset, onStore: (String) -> Unit = {}): Boolean {
     val layout = model.layout
     when (carry.zoneAt(at)) {
         Zone.FAVORITES -> {
@@ -139,8 +148,14 @@ fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset): Boolean {
             }
             model.update(dropOnDock(layout, pkg, index, size))
         }
+        Zone.STORE -> {
+            model.update(forgetUse(offHome(layout, pkg), pkg))
+            onStore(pkg)
+        }
+        Zone.REMOVE -> model.update(if (carry.from == Zone.FREQUENT) forgetUse(layout, pkg) else offHome(layout, pkg))
+        Zone.FREQUENT -> {} // Never a place to drop on.
         null -> {
-            if (carry.from == Zone.FAVORITES) return true
+            if (carry.from == Zone.FAVORITES || carry.from == Zone.FREQUENT) return true
             val next = dropOnFavorites(layout, pkg, layout.favorites.size)
             if (next === layout && pkg !in layout.favorites) return false
             model.update(next)

@@ -230,4 +230,17 @@ class LayoutTest {
         assertEquals(full5 to 5, dockCamera(full5, "cam", 5))
         assertEquals(l1 to 5, dockCamera(l1, "cam", 5))
     }
+
+    @Test fun offTheHomeAnAppLeavesFavouritesAndDockOnly() {
+        val l = Layout(favorites = listOf("a", "b"), dock = listOf("b", "c"), uses = mapOf("b" to 5))
+        val off = offHome(l, "b")
+        assertEquals(listOf("a"), off.favorites)
+        assertEquals(listOf("c"), off.dock)
+        assertEquals(mapOf("b" to 5), off.uses)
+    }
+
+    @Test fun anAppNotSuggestedAnyMoreStartsFromZero() {
+        val l = Layout(uses = mapOf("a" to 9, "b" to 2))
+        assertEquals(mapOf("b" to 2), forgetUse(l, "a").uses)
+    }
 }

@@ -93,6 +93,34 @@ private fun Action(text: String, enabled: Boolean = true, selected: Boolean = fa
     }
 }
 
+/** « Ranger »: an app carried off the home, and which drawer of the Commode it goes back to (its own, chosen already). */
+@Composable
+fun StoreSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
+    val app = model.apps.firstOrNull { it.pkg == pkg }
+    if (app == null) {
+        LaunchedEffect(pkg) { onDismiss() }
+        return
+    }
+    val layout = model.layout
+    WuSheet(onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+            AppIcon(pkg)
+            Text("Ranger ${app.label} dans…", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 19.sp, modifier = Modifier.padding(start = 14.dp))
+        }
+        if (pkg in model.ourPackages) {
+            Text("Elle a quitté l'accueil et retrouve nos apps, à leur place.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+            Action("OK", color = Wu.teal) { onDismiss() }
+        } else {
+            Text("Elle a quitté l'accueil. Touche son tiroir, ou choisis-en un autre.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+            val current = drawerOf(layout, pkg)?.id
+            layout.drawers.forEach { d ->
+                Action(d.name, selected = d.id == current, color = Wu.drawerColor(d.color)) { model.update(moveApp(layout, pkg, d.id)); onDismiss() }
+            }
+            Action("Tout le reste", selected = current == null, color = Wu.text2) { model.update(moveApp(layout, pkg, null)); onDismiss() }
+        }
+    }
+}
+
 /** Long-press on an app: put it in a drawer, in the dock, or see its page (« Applications »). */
 @Composable
 fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> Unit) {
