@@ -467,6 +467,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             // The ↵ is drawn, not written: the font's own arrow is tiny.
             if (label == "↵") {
                 enterArrow(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 22.dp.toPx(), color, 2.4.dp.toPx())
+            } else if (key.kind == Kind.EMOJI) {
+                catFace(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 24.dp.toPx(), color, 1.9.dp.toPx())
             } else {
                 drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2))
             }
@@ -682,6 +684,40 @@ private fun SmallKey(label: String, modifier: Modifier, onClick: () -> Unit) {
 }
 
 /** The ↵ arrow, [w] wide around [center]: down from the top right, then left to the arrowhead. */
+/**
+ * The emoji key: our own little cat's face, drawn (not a font's emoji): the
+ * head with its two ears in one line, happy eyes « ^ ^ » and a « ω » mouth.
+ */
+private fun DrawScope.catFace(center: Offset, w: Float, color: Color, stroke: Float) {
+    val u = w / 2
+    fun p(x: Float, y: Float) = Offset(center.x + x * u, center.y + y * u)
+    val c = p(0f, 0.12f)
+    val r = 0.72f * u
+    val box = androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)
+    val head = Path().apply {
+        // From the right ear's outer foot, round the chin to the left ear's.
+        arcTo(box, -31f, 242f, forceMoveTo = true)
+        p(-0.7f, -0.92f).let { lineTo(it.x, it.y) }
+        p(-0.2f, -0.55f).let { lineTo(it.x, it.y) }
+        arcTo(box, 253.4f, 33.2f, forceMoveTo = false)
+        p(0.7f, -0.92f).let { lineTo(it.x, it.y) }
+        close()
+    }
+    val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(head, color, style = line)
+    val face = Path().apply {
+        for (x in listOf(-0.3f, 0.3f)) {
+            p(x - 0.13f, 0.12f).let { moveTo(it.x, it.y) }
+            p(x, 0f).let { lineTo(it.x, it.y) }
+            p(x + 0.13f, 0.12f).let { lineTo(it.x, it.y) }
+        }
+        p(-0.2f, 0.34f).let { moveTo(it.x, it.y) }
+        p(-0.1f, 0.5f).let { a -> p(0f, 0.34f).let { b -> quadraticTo(a.x, a.y, b.x, b.y) } }
+        p(0.1f, 0.5f).let { a -> p(0.2f, 0.34f).let { b -> quadraticTo(a.x, a.y, b.x, b.y) } }
+    }
+    drawPath(face, color, style = Stroke(stroke * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
 private fun DrawScope.enterArrow(center: Offset, w: Float, color: Color, stroke: Float) {
     val h = w * 0.7f
     val right = center.x + w / 2
