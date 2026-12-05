@@ -289,7 +289,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                     val at = System.currentTimeMillis()
                                     val (t0, x0, y0) = lastDown
                                     val keyW = placed.firstOrNull { it.key.kind == Kind.CHAR }?.width ?: 0f
-                                    val twin = at - t0 < 80 && Math.hypot((pos.x - x0).toDouble(), (pos.y - y0).toDouble()) < keyW * 1.6 &&
+                                    // Only almost on the same spot, almost at once: two thumbs on keys side by side are two letters.
+                                    val twin = at - t0 < 40 && Math.hypot((pos.x - x0).toDouble(), (pos.y - y0).toDouble()) < keyW * 0.5 &&
                                         touches.values.any { !it.done && it.placed?.key?.kind == Kind.CHAR }
                                     if (twin) { touches[c.id] = Touch(null, pos.x, pos.y).also { it.done = true }; c.consume(); continue }
                                     lastDown = Triple(at, pos.x, pos.y)

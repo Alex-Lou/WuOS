@@ -193,9 +193,10 @@ class Speller private constructor(private val words: Array<String>, private val 
             out += (w.removeRange(i, i + 1) to 2.5) // a letter too many
             if (i + 1 < w.length) out += (w.substring(0, i) + w[i + 1] + w[i] + w.substring(i + 2) to 2.0) // two swapped
             val base = fold(w[i].toString()).firstOrNull() ?: w[i]
-            for (c in LETTERS) {
+            val around = neighbours(base)
+            for ((k, c) in LETTERS.withIndex()) {
                 if (c == w[i]) continue
-                val near = (fold(c.toString()).firstOrNull() ?: c) in neighbours(base)
+                val near = FOLDED[k] in around
                 if (!all && !near) continue
                 out += (w.substring(0, i) + c + w.substring(i + 1) to if (near) 2.0 else 4.0)
             }
@@ -223,6 +224,9 @@ class Speller private constructor(private val words: Array<String>, private val 
 
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûüœ'"
 
+        /** Each of [LETTERS] without its accent, worked out once (not at every word searched). */
+        private val FOLDED: CharArray by lazy { CharArray(LETTERS.length) { k -> fold(LETTERS[k].toString()).firstOrNull() ?: LETTERS[k] } }
+
         /** The letters of AZERTY's bottom row that are just above the space bar. */
         private const val NEAR_SPACE = "xcvbn"
 
@@ -233,7 +237,7 @@ class Speller private constructor(private val words: Array<String>, private val 
         }
 
         /** The keys around [c] on AZERTY (a finger landing a little beside it). */
-        private val neighbourCache = HashMap<Char, Set<Char>>()
+        private val neighbourCache = java.util.concurrent.ConcurrentHashMap<Char, Set<Char>>()
         private fun neighbours(c: Char): Set<Char> = neighbourCache.getOrPut(c) {
             val (x, r) = place[c] ?: return@getOrPut emptySet()
             place.filter { (k, p) -> k != c && Math.abs(p.second - r) <= 1 && Math.abs(p.first - x) <= 1.0 }.keys
