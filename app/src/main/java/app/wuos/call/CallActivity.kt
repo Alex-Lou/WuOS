@@ -88,8 +88,22 @@ class CallActivity : ComponentActivity() {
             WuTheme {
                 WuBackground {
                     val call = Calls.main
-                    LaunchedEffect(call == null) { if (call == null) { delay(800); if (Calls.main == null) finish() } }
-                    if (call != null) CallScreen(call) { ear(it) }
+                    // The last number heard and not in the contacts: offered to save or block once the call is over.
+                    var unknown by remember { mutableStateOf<String?>(null) }
+                    var after by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(call == null) {
+                        if (call != null) { after = null; return@LaunchedEffect }
+                        delay(800)
+                        if (Calls.main != null) return@LaunchedEffect
+                        // Not over the lock screen: whoever holds a locked phone must not change its contacts.
+                        val locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked ?: true
+                        val n = unknown
+                        if (n == null || locked) finish() else after = n
+                    }
+                    when {
+                        call != null -> CallScreen(call, onUnknown = { unknown = it }) { ear(it) }
+                        after != null -> AfterCall(after!!) { finish() }
+                    }
                 }
             }
         }
@@ -124,13 +138,14 @@ class CallActivity : ComponentActivity() {
 }
 
 @Composable
-private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
+private fun CallScreen(call: Call, onUnknown: (String?) -> Unit, onEar: (Boolean) -> Unit) {
     val context = LocalContext.current
     Calls.changes // follow every change of the call
     val state = Calls.stateOf(call)
     val number = Calls.number(call)
     val caller by produceState(CallerCache.get(number), number) { value = withContext(Dispatchers.IO) { CallerCache.lookup(context, number) } }
     val name = caller?.name ?: Numbers.format(number).ifEmpty { "Numéro masqué" }
+    LaunchedEffect(number, caller) { onUnknown(if (number.isNotBlank() && caller?.name == null) number else null) }
     // What the number says by itself (country, line, telemarketing), and the SIM it rings on (with two SIMs).
     val info = remember(number) { Numbers.read(number) }
     val sim by produceState<String?>(null, call) {
@@ -224,4 +239,49 @@ private fun Keypad(onKey: (Char) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Once a call with an unknown number is over: save it as a contact, block it,
+ * or close. Closes by itself after a while if nothing is touched.
+ */
+@Composable
+private fun AfterCall(number: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var creating by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(creating) { if (!creating) { delay(12_000); onClose() } }
+    if (creating) {
+        app.wuos.ui.ContactEditor(null, number) { onClose() }
+        return
+    }
+    val info = remember(number) { Numbers.read(number) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(72.dp))
+        Text("Appel terminé", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+        Text(Numbers.format(number), color = Wu.text, fontFamily = Fonts.digits, fontSize = 30.sp, modifier = Modifier.padding(top = 8.dp))
+        info.country?.let { c ->
+            Text(c.flag + "  " + c.name + (info.kind?.let { " · $it" } ?: ""), color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+        said?.let { Text(it, color = Wu.teal, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp)) }
+        Box(Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AfterButton("+  Créer le contact", Wu.teal) { creating = true }
+            AfterButton("Bloquer ce numéro", Wu.danger) {
+                said = if (!app.wuos.phone.ContactWrite.block(context, number)) "Impossible de bloquer ce numéro"
+                else if (app.wuos.phone.ContactWrite.blockedHere) "Numéro bloqué" else "Numéro copié : collez-le dans « Numéros bloqués »"
+            }
+            AfterButton("Fermer", Wu.text2, onClose)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun AfterButton(label: String, color: Color, onClick: () -> Unit) {
+    Text(
+        label, color = color, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 14.dp),
+    )
 }
