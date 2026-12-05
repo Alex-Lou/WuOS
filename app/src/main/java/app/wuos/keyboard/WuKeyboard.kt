@@ -334,12 +334,23 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // Typing fast inside a word: wait for a short pause (each letter would start it all again).
             if (end == null) delay(50)
             val started = System.nanoTime()
+            var sure: String? = null
             val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val agreed = if (g != null && before != null) g.fix(before, word) else null
+                // The word ended with a plain slip (« jje » → je): written at once, as on an iPhone.
+                if (end != null && agreed == null && !s.isWord(word)) sure = s.sure(word, prev, learned) { isActive }
                 // Stopped as soon as the next letter comes (it no longer runs for nothing behind).
-                (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
+                if (sure != null) emptyList() else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
             }
             slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
+            sure?.let { fixed ->
+                state.proposal = Proposal(word, listOf(fixed), end)
+                typist.accept(fixed)
+                // ⌫ just after: the word as it was typed comes back (and stays).
+                val written = fixed + if (end!!.last().isWhitespace()) end else "$end "
+                undo = Undo(word, written, end)
+                return@launch
+            }
             if (found.isEmpty()) return@launch
             state.proposal = Proposal(word, found, end)
         }

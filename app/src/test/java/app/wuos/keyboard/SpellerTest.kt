@@ -85,4 +85,13 @@ class SpellerTest {
         assertTrue("mange" in fr.otherAccents("mangé"))
         assertTrue("où" in fr.otherAccents("ou"))
     }
+
+    @Test fun aPlainSlipIsWrittenAtOnce() {
+        assertEquals("Je", fr.sure("Jje"))
+        assertEquals("bonjour", fr.sure("bonjiur"))
+        assertEquals(null, fr.sure("bichon")) // a word
+    }
+    @Test fun whatMayBeMeantAsItIsIsOnlyProposed() {
+        for (w in listOf("tst", "jsuis", "oki", "pk", "mdr", "slt", "github")) assertNull(w, fr.sure(w))
+    }
 }

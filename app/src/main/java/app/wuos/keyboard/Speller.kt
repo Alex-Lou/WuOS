@@ -55,8 +55,31 @@ class Speller private constructor(private val words: Array<String>, private val 
         proposals(typed, prev, learned, 1, alive).firstOrNull()
 
     /** The [most] likeliest words meant by [typed] (not a word), best first ([propose] gives the first). */
-    fun proposals(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): List<String> {
-        if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return emptyList()
+    fun proposals(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): List<String> =
+        scored(typed, prev, learned, alive).entries.filter { it.value >= MIN_SCORE }.sortedByDescending { it.value }.take(most).map { shaped(it.key, typed) }
+
+    /**
+     * The one word [typed] surely meant, to write it at once (a plain slip:
+     * « jje » → je): far likelier than anything else, else null (then only proposed).
+     */
+    fun sure(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? {
+        val ranked = scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }
+        val first = ranked.firstOrNull() ?: return null
+        val second = ranked.getOrNull(1)?.value ?: Double.NEGATIVE_INFINITY
+        if (' ' in first.key || first.value < SURE || first.value - second < SURE_GAP) return null
+        // Only one small slip, never the first letter: a key beside, two letters swapped, one too many.
+        // (« tst », « jsuis », « oki » may be meant as they are: only proposed.)
+        val w = norm(typed)
+        val c = first.key
+        if (fold(c).firstOrNull() != fold(w).firstOrNull()) return null
+        if (w.length < 4 && c.length == w.length) return null // « oki », « pk »: too short to be sure of a key beside
+        if (edits(w, all = false).none { it.first == c && it.second <= 2.5 }) return null
+        return shaped(c, typed)
+    }
+
+    /** Each word [typed] may have meant, with how likely (its frequency, less the cost of the slips). */
+    private fun scored(typed: String, prev: String?, learned: Learned?, alive: () -> Boolean): Map<String, Double> {
+        if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return emptyMap()
         val w = norm(typed)
         val best = HashMap<String, Double>()
         fun offer(candidate: String, cost: Double) {
@@ -79,7 +102,7 @@ class Speller private constructor(private val words: Array<String>, private val 
             if (w[i] in NEAR_SPACE && b.isNotEmpty()) pair(w.substring(0, i), b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
             pair(w.substring(0, i), w.substring(i))?.let { (s, f) -> if (f >= 12) best.merge(s, f - 3.0, ::maxOf) }
         }
-        if (!alive()) return emptyList()
+        if (!alive()) return emptyMap()
         // The costlier searches only when nothing good is found yet (they are many times dearer):
         // glued words with their own slips (« jaindepuso » → j'ai depuis), one slip each, then two.
         fun glued(deep: Boolean) {
@@ -89,26 +112,26 @@ class Speller private constructor(private val words: Array<String>, private val 
             }
         }
         if ((best.values.maxOrNull() ?: 0.0) < GOOD) glued(deep = false)
-        if (!alive()) return emptyList()
+        if (!alive()) return emptyMap()
         // Nothing one letter away: two letters (common words only), and glued words with two slips.
         // Glued words with two slips on one side first: far cheaper than two in a long word.
         if (best.isEmpty() && w.length >= 5) glued(deep = true)
         if (best.isEmpty() && w.length >= 5) {
             for ((c, cost) in near) {
-                if (!alive()) return emptyList()
+                if (!alive()) return emptyMap()
                 for ((c2, cost2) in edits(c, all = false)) {
                     val f = frequency(c2)
                     if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
                 }
             }
         }
-        if (!alive()) return emptyList()
+        if (!alive()) return emptyMap()
         // The word before: « comme cz » → ça rather than ce.
         if (prev != null && learned != null) best.replaceAll { c, score ->
             val n = learned.follows(prev, c.substringBefore(' '))
             if (n > 0) score + minOf(2 + n, 6) else score
         }
-        return best.entries.filter { it.value >= MIN_SCORE }.sortedByDescending { it.value }.take(most).map { shaped(it.key, typed) }
+        return best
     }
 
     /**
@@ -218,6 +241,10 @@ class Speller private constructor(private val words: Array<String>, private val 
 
         /** A proposal at least this good: the costlier searches are not needed. */
         private const val GOOD = 12.0
+
+        /** Written at once, without asking: this likely at least, and this far ahead of the next one. */
+        private const val SURE = 13.0
+        private const val SURE_GAP = 4.0
 
         /** A word the person uses counts as a common one. */
         private const val LEARNED_FREQ = 14.0
