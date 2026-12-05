@@ -8,11 +8,15 @@ import android.text.Html
 import android.text.InputType
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.text.style.CharacterStyle
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import android.util.TypedValue
+import android.view.ActionMode
 import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.widget.EditText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,6 +28,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
 import app.wuos.R
+import java.util.Locale
 
 /**
  * The message of a mail, with its look: bold, italic, underlined, struck,
@@ -80,6 +85,24 @@ class RichEditor {
         notice = null
     }
 
+    /** The text selected changed by [change] (MAJUSCULES…), its look kept. */
+    private fun recase(change: (String) -> String) {
+        val v = view ?: return
+        val t = v.text
+        val s = minOf(v.selectionStart, v.selectionEnd)
+        val e = maxOf(v.selectionStart, v.selectionEnd)
+        if (s < 0 || s == e) return
+        val looks = t.getSpans(s, e, CharacterStyle::class.java).map { Triple(it, t.getSpanStart(it), t.getSpanEnd(it)) to t.getSpanFlags(it) }
+        val new = change(t.substring(s, e))
+        t.replace(s, e, new)
+        val moved = new.length - (e - s)
+        looks.forEach { (span, flags) ->
+            val (look, a, b) = span
+            t.setSpan(look, a, (if (b >= e) b + moved else b).coerceIn(a, t.length), flags)
+        }
+        v.setSelection(s, s + new.length)
+    }
+
     private fun style(kind: Int) = toggle(StyleSpan::class.java, { it.style == kind }, { StyleSpan(it.style) }) { StyleSpan(kind) }
 
     private fun selection(): Triple<Editable, Int, Int>? {
@@ -131,6 +154,27 @@ class RichEditor {
                     setPadding(pad, pad, pad, pad)
                     setHint("Écris ton message…")
                     setOnFocusChangeListener { _, has -> focused = has }
+                    // WuOS's words added to the menu of the text selected.
+                    customSelectionActionModeCallback = object : ActionMode.Callback {
+                        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                            menu.add(Menu.NONE, UPPER, 100, "MAJUSCULES")
+                            menu.add(Menu.NONE, LOWER, 101, "minuscules")
+                            menu.add(Menu.NONE, CAPITAL, 102, "Aa")
+                            return true
+                        }
+                        override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+                        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                            when (item.itemId) {
+                                UPPER -> recase { it.uppercase(Locale.FRENCH) }
+                                LOWER -> recase { it.lowercase(Locale.FRENCH) }
+                                CAPITAL -> recase(::capitalStart)
+                                else -> return false
+                            }
+                            mode.finish()
+                            return true
+                        }
+                        override fun onDestroyActionMode(mode: ActionMode) {}
+                    }
                     view = this
                 }
             },
@@ -151,6 +195,10 @@ class RichEditor {
     }
 
     companion object {
+        private const val UPPER = 0x5701
+        private const val LOWER = 0x5702
+        private const val CAPITAL = 0x5703
+
         /** The three highlighters: soft enough to read the text through, on a dark page and a light one. */
         val MARKERS = listOf(0x66F6C343L to "jaune", 0x6650D6A8L to "vert", 0x66FF7D96L to "rose")
     }

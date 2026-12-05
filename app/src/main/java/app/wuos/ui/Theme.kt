@@ -344,8 +344,7 @@ fun WuTheme(content: @Composable () -> Unit) {
             bodyMedium = TextStyle(fontFamily = Fonts.body, fontSize = 14.sp),
             labelLarge = TextStyle(fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
         ),
-        content = content,
-    )
+    ) { WuTextMenu(content) }
 }
 
 /** The theme's background and its soft halos of light (no lines). */
