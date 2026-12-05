@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -28,6 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,14 +57,21 @@ import app.wuos.ui.applyLook
 class SignInActivity : ComponentActivity() {
     private var web: WebView? = null
     private var ended = false
+    /** Google's sign-in window (window.open): shown over the page, which waits for its answer. */
+    private var popup by mutableStateOf<WebView?>(null)
+    private var loading by mutableIntStateOf(0)
+    private var host by mutableStateOf("")
+    private var failed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         runCatching { applyLook(JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()) }
-        val page = runCatching { makeWeb(intent?.data ?: Uri.parse(ClaudeBubble.HOME)) }.getOrNull()
+        val page = runCatching { makeWeb(ClaudeBubble.signInStart(intent?.data)) }.getOrNull()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                val p = popup
+                if (p != null) { if (p.canGoBack()) p.goBack() else closePopup(p); return }
                 val v = web
                 if (v != null && v.canGoBack()) v.goBack() else end(false)
             }
@@ -74,25 +86,49 @@ class SignInActivity : ComponentActivity() {
                 Text("Google te demande de valider ou t'envoie un code ? Va le voir, puis reviens ici : rien n'est perdu.",
                     color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, lineHeight = 18.sp,
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
-                if (page == null) {
-                    Text("La page de connexion ne peut pas s'afficher pour l'instant (WebView d'Android absente ou en cours de mise à jour).",
-                        color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(16.dp))
-                } else AndroidView({ page.also { (it.parent as? ViewGroup)?.removeView(it) } }, Modifier.fillMaxSize())
+                // Where it is and how far it loaded: a white page is never silent.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (loading in 1..99) "$host · chargement $loading %" else host, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("Recharger", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { failed = false; (popup ?: web)?.reload() }.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp).background(Wu.line)) {
+                    if (loading in 1..99) Box(Modifier.fillMaxWidth(loading / 100f).height(2.dp).background(Wu.teal))
+                }
+                Box(Modifier.fillMaxSize()) {
+                    if (page == null) {
+                        Text("La page de connexion ne peut pas s'afficher pour l'instant (WebView d'Android absente ou en cours de mise à jour).",
+                            color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(16.dp))
+                    } else AndroidView({ page.also { (it.parent as? ViewGroup)?.removeView(it) } }, Modifier.fillMaxSize())
+                    popup?.let { p ->
+                        Column(Modifier.fillMaxSize().background(Wu.bg)) {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Fenêtre de connexion", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Text("Fermer", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { closePopup(p) }.padding(horizontal = 10.dp, vertical = 8.dp))
+                            }
+                            AndroidView({ p.also { (it.parent as? ViewGroup)?.removeView(it) } }, Modifier.fillMaxSize())
+                        }
+                    }
+                    if (failed) Text("La page ne répond pas. Vérifie la connexion internet, puis « Recharger ».",
+                        color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Wu.elev2).padding(16.dp))
+                }
             }
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun makeWeb(start: Uri): WebView = WebView(this).also { v ->
-        web = v
+    private fun setUp(v: WebView) {
         v.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setSupportMultipleWindows(false)
+            // Google's sign-in opens a window of its own, then answers the page that opened it.
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             userAgentString = userAgentString.replace("; wv", "")
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(v, true)
@@ -107,19 +143,54 @@ class SignInActivity : ComponentActivity() {
                 return true
             }
 
-            override fun onPageFinished(view: WebView, url: String?) = check(url)
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                failed = false
+                host = url?.let(Uri::parse)?.host.orEmpty()
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) { if (view === web) check(url) }
 
             // claude.ai moves inside its own page too (no new load).
-            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = check(url)
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { if (view === web) check(url) }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame) failed = true
+            }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                if (popup === view) popup = null
                 if (web === view) web = null
                 runCatching { (view.parent as? ViewGroup)?.removeView(view); view.destroy() }
-                end(false)
+                if (web == null) end(false)
                 return true
             }
         }
+        v.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) { loading = newProgress }
+
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+                popup?.let { closePopup(it) }
+                val p = runCatching { WebView(this@SignInActivity).also { setUp(it) } }.getOrNull() ?: return false
+                popup = p
+                (resultMsg.obj as? WebView.WebViewTransport)?.webView = p
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            // The sign-in window closes itself once it has answered.
+            override fun onCloseWindow(window: WebView) { if (window === popup) closePopup(window) }
+        }
+    }
+
+    private fun makeWeb(start: Uri): WebView = WebView(this).also { v ->
+        web = v
+        setUp(v)
         v.loadUrl(start.toString())
+    }
+
+    private fun closePopup(p: WebView) {
+        if (popup === p) popup = null
+        runCatching { (p.parent as? ViewGroup)?.removeView(p); p.destroy() }
     }
 
     private fun check(url: String?) {
@@ -140,6 +211,7 @@ class SignInActivity : ComponentActivity() {
     override fun onDestroy() {
         // Left another way (swiped from the recent apps): the bubble is told all the same.
         if (!ended && isFinishing) end(false)
+        popup?.let { closePopup(it) }
         runCatching { web?.destroy() }
         web = null
         super.onDestroy()

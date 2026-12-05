@@ -52,6 +52,16 @@ object ClaudeBubble {
         return isClaude(host) && (p.startsWith("/login") || p.startsWith("/magic-link"))
     }
 
+    /**
+     * Where the sign-in screen starts: Google's or Apple's page, opened alone,
+     * would have no claude.ai page to answer (a white page at the end); the
+     * sign-in starts again from claude.ai's, which opens them itself.
+     */
+    fun signInStart(from: android.net.Uri?): android.net.Uri =
+        if (from != null && isClaude(from.host.orEmpty()) && from.scheme == "https") from else android.net.Uri.parse(LOGIN)
+
+    const val LOGIN = "https://claude.ai/login"
+
     /** Signed in: back on a claude.ai page that is no sign-in step. */
     fun signedIn(scheme: String?, host: String?, path: String?): Boolean =
         scheme == "https" && host != null && isClaude(host) && !signIn(scheme, host, path) && !path.orEmpty().startsWith("/api/")
