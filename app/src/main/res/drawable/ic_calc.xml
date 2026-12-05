@@ -1,0 +1,25 @@
+<!-- Calculatrice: a calculator on a dark WuOS tile (WuOS's own calculator, shown as an app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M32,18 L76,18 A8,8 0 0 1 84,26 L84,82 A8,8 0 0 1 76,90 L32,90 A8,8 0 0 1 24,82 L24,26 A8,8 0 0 1 32,18 Z" />
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M33,26 L75,26 A3,3 0 0 1 78,29 L78,38 A3,3 0 0 1 75,41 L33,41 A3,3 0 0 1 30,38 L30,29 A3,3 0 0 1 33,26 Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M58,33 L72,33 L72,36 L58,36 Z" />
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M36,48 A5,5 0 1 1 36,58 A5,5 0 1 1 36,48 Z M54,48 A5,5 0 1 1 54,58 A5,5 0 1 1 54,48 Z M36,64 A5,5 0 1 1 36,74 A5,5 0 1 1 36,64 Z M54,64 A5,5 0 1 1 54,74 A5,5 0 1 1 54,64 Z" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M72,48 A5,5 0 0 1 77,53 L77,77 A5,5 0 0 1 72,82 A5,5 0 0 1 67,77 L67,53 A5,5 0 0 1 72,48 Z" />
+</vector>

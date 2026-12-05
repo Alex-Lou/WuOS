@@ -160,6 +160,12 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
         }
         return
     }
+    if (pkg == Family.CALC) {
+        Box(Modifier.size(size).clip(iconShape)) {
+            Image(painterResource(R.drawable.ic_calc), contentDescription = null, modifier = Modifier.size(size))
+        }
+        return
+    }
     if (pkg == Family.REMOTE) {
         Box(Modifier.size(size).clip(iconShape)) {
             Image(painterResource(R.drawable.ic_remote), contentDescription = null, modifier = Modifier.size(size))
