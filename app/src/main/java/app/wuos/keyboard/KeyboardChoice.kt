@@ -2,7 +2,6 @@ package app.wuos.keyboard
 
 import android.content.Context
 import app.wuos.home.JsonStore
-import app.wuos.home.Prefs
 import kotlinx.serialization.Serializable
 
 /** The keyboard's style, always drawn in a theme's colours. */
@@ -32,16 +31,32 @@ data class CustomKeys(
     val key: Long = 0xFF2A2440, val special: Long = 0xFF3A3058, val action: Long = 0xFF2BC4B4,
 )
 
+/** The keyboard's background, when it is not in the theme's colours: the style's own, one colour, or two in a gradient. */
+enum class Backdrop(val label: String) { STYLE("Du style"), SOLID("Uni"), GRADIENT("Dégradé") }
+
 /**
- * The keyboard's own look: its style, and its colours ([theme] null: the
- * same as WuOS). In a small file of its own, written by Personnaliser and by
- * the keyboard (☺ held down), read each time the keyboard opens: the
- * keyboard runs apart from WuOS, so it never writes WuOS's settings.
+ * « Mes couleurs », over a style when « Aux couleurs du thème » is off: its
+ * background ([backdrop], from [bg1], to [bg2] the [way] it goes), its keys,
+ * its particles (ARGB; null: the style's own).
+ */
+@Serializable
+data class OwnColours(
+    val backdrop: Backdrop = Backdrop.STYLE, val bg1: Long = 0xFF1B1530, val bg2: Long = 0xFF0B2A33, val way: GradientWay = GradientWay.DOWN,
+    val keys: Long? = null, val particles: Long? = null,
+)
+
+/**
+ * The keyboard's own look: its style, how much its effects show, and its
+ * colours: shifted to the theme's ([themed], the default), else the style's
+ * own with [own] over them. In a small file of its own, written by
+ * Personnaliser and by the keyboard (☺ held down), read each time the
+ * keyboard opens: the keyboard runs apart from WuOS, so it never writes
+ * WuOS's settings.
  */
 @Serializable
 data class KeyboardChoice(
-    val style: KeyboardStyle = KeyboardStyle.MATCHED, val theme: Prefs.Theme? = null, val custom: CustomKeys = CustomKeys(),
-    val particles: Particles = Particles.SOFT,
+    val style: KeyboardStyle = KeyboardStyle.MATCHED, val custom: CustomKeys = CustomKeys(),
+    val particles: Particles = Particles.SOFT, val themed: Boolean = true, val own: OwnColours = OwnColours(),
 ) {
     companion object {
         private fun store(context: Context) = JsonStore(context, "keyboard.json", serializer())

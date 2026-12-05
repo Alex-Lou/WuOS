@@ -556,12 +556,14 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         super.onStartInputView(info, restarting)
         // WuOS's look, as chosen in Personnaliser (a small file, read each time the keyboard opens).
         val prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
-        // Its own colours if chosen (it runs in a process of its own: WuOS keeps its look).
+        // Its style and colours (in the theme's hues, or its own: see keyLook).
         val choice = KeyboardChoice.load(this)
-        applyLook(choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null) } ?: prefs)
+        applyLook(prefs)
         state.style = choice.style
         state.custom = choice.custom
         state.particles = choice.particles
+        state.themed = choice.themed
+        state.own = choice.own
         takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard

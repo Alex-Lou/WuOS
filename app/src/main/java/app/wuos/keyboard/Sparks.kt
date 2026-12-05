@@ -41,7 +41,7 @@ internal class Sparks {
     private enum class S { DOT, SQ, RING, IRIS, BLOB, SHARD, SPARK, STAR, CHAR, SLICE, BOLT, BOX, PETAL, BUBBLE, COMET, ORBIT }
 
     private class P(
-        val s: S, var x: Float, var y: Float, val life: Float, val col: Color,
+        val s: S, var x: Float, var y: Float, val life: Float, var col: Color,
         var vx: Float = 0f, var vy: Float = 0f, val g: Float = 0f, val drag: Float = 1f,
         var rot: Float = 0f, val vr: Float = 0f, var r: Float = 3f, val gr: Float = 0f, val a: Float = 1f,
         val sway: Float = 0f, val ph: Float = 0f, val lw: Float = 2f, val drift: Boolean = false,
@@ -61,6 +61,16 @@ internal class Sparks {
 
     val alive: Boolean get() = all.isNotEmpty()
 
+    /** The style's colours turned round the wheel by this many degrees (« Aux couleurs du thème »). */
+    var shift = 0f
+    /** One colour for every particle (« Mes couleurs »), else null. */
+    var only: Color? = null
+
+    /** A colour of the style's own, in the theme's hues. */
+    private fun h(c: Color) = if (shift == 0f) c else hueShift(c, shift)
+    /** The same, or the one colour chosen for every particle. */
+    private fun tone(c: Color) = only ?: h(c)
+
     private val rnd = Random.Default
     private fun R(a: Float, b: Float) = a + rnd.nextFloat() * (b - a)
     private fun <T> pick(vararg c: T) = c[rnd.nextInt(c.size)]
@@ -71,26 +81,26 @@ internal class Sparks {
         driftUntil = now + DRIFT_MS
         val alpha = 0.55f + 0.45f * strength
         // The many small bits are thinned out; the single marks (ring, ink, frame, arc, comet) always come.
-        fun add(p: P, many: Boolean = true) { if (all.size < MAX && (!many || rnd.nextFloat() <= strength)) all += p }
+        fun add(p: P, many: Boolean = true) { if (all.size < MAX && (!many || rnd.nextFloat() <= strength)) all += p.also { q -> only?.let { q.col = it } } }
         fun ang() = R(0f, TAU)
         when (fx) {
             Fx.FROST -> {
-                add(P(S.BLOB, kx, ky, 26f, Color(0xFFC8D7FF), r = 6 * u, gr = 2.2f * u, a = alpha), false)
+                add(P(S.BLOB, kx, ky, 26f, h(Color(0xFFC8D7FF)), r = 6 * u, gr = 2.2f * u, a = alpha), false)
                 repeat(12) { val an = ang(); val sp = R(2.5f, 5.5f) * u
-                    add(P(S.SHARD, kx, ky, R(26f, 40f), pick(Color(0xFFE6EEFF), Color(0xFFA9C2FF), Color(0xFFCFE0FF)), vx = cos(an) * sp, vy = sin(an) * sp, drag = .92f, rot = an, r = R(5f, 9f) * u, a = alpha)) }
+                    add(P(S.SHARD, kx, ky, R(26f, 40f), h(pick(Color(0xFFE6EEFF), Color(0xFFA9C2FF), Color(0xFFCFE0FF))), vx = cos(an) * sp, vy = sin(an) * sp, drag = .92f, rot = an, r = R(5f, 9f) * u, a = alpha)) }
             }
             Fx.GLITCH -> {
-                repeat(3) { add(P(S.SLICE, 0f, ky + R(-kh, kh), R(6f, 12f), pick(CYAN, MAGENTA, YELLOW), w = width, h = R(2f, 6f) * u, a = alpha * .55f)) }
-                repeat(9) { add(P(S.CHAR, kx + R(-kw / 2, kw / 2), ky, R(30f, 50f), pick(CYAN, MAGENTA, YELLOW), vx = R(-.6f, .6f) * u, vy = R(-3.5f, -1.5f) * u, r = R(11f, 16f), ch = pick("0", "1", "<", ">", "/", "#", "{", "}", "$", "&"), a = alpha)) }
+                repeat(3) { add(P(S.SLICE, 0f, ky + R(-kh, kh), R(6f, 12f), h(pick(CYAN, MAGENTA, YELLOW)), w = width, h = R(2f, 6f) * u, a = alpha * .55f)) }
+                repeat(9) { add(P(S.CHAR, kx + R(-kw / 2, kw / 2), ky, R(30f, 50f), h(pick(CYAN, MAGENTA, YELLOW)), vx = R(-.6f, .6f) * u, vy = R(-3.5f, -1.5f) * u, r = R(11f, 16f), ch = pick("0", "1", "<", ">", "/", "#", "{", "}", "$", "&"), a = alpha)) }
             }
             Fx.BOLT -> {
-                near.shuffled().take(2).forEachIndexed { i, n -> add(P(S.BOLT, kx, ky, 12f, if (i == 0) NEON_PINK else NEON_CYAN, x2 = n.x, y2 = n.y, a = alpha), false) }
-                add(P(S.RING, kx, ky, 18f, NEON_PINK, r = 8 * u, gr = 3.2f * u, lw = 2 * u, a = alpha), false)
+                near.shuffled().take(2).forEachIndexed { i, n -> add(P(S.BOLT, kx, ky, 12f, h(if (i == 0) NEON_PINK else NEON_CYAN), x2 = n.x, y2 = n.y, a = alpha), false) }
+                add(P(S.RING, kx, ky, 18f, h(NEON_PINK), r = 8 * u, gr = 3.2f * u, lw = 2 * u, a = alpha), false)
             }
             Fx.PRISM -> repeat(14) { val an = ang(); val sp = R(1f, 3.2f) * u
-                add(P(S.STAR, kx, ky, R(30f, 50f), Color.hsl(R(0f, 360f), .9f, .75f), vx = cos(an) * sp, vy = sin(an) * sp - .6f * u, drag = .95f, r = R(2.5f, 5f) * u, a = .8f * alpha)) }
+                add(P(S.STAR, kx, ky, R(30f, 50f), h(Color.hsl(R(0f, 360f), .9f, .75f)), vx = cos(an) * sp, vy = sin(an) * sp - .6f * u, drag = .95f, r = R(2.5f, 5f) * u, a = .8f * alpha)) }
             Fx.GRIND -> repeat(22) { val an = R((-PI * .95).toFloat(), (-PI * .05).toFloat()); val sp = R(4f, 9f) * u
-                add(P(S.SPARK, kx, ky + kh * .3f, R(18f, 34f), pick(Color(0xFFFFB347), Color(0xFFFF6A13), Color(0xFFFFE08A)), vx = cos(an) * sp, vy = sin(an) * sp, g = .35f * u, lw = R(1.2f, 2.2f) * u, a = alpha)) }
+                add(P(S.SPARK, kx, ky + kh * .3f, R(18f, 34f), h(pick(Color(0xFFFFB347), Color(0xFFFF6A13), Color(0xFFFFE08A))), vx = cos(an) * sp, vy = sin(an) * sp, g = .35f * u, lw = R(1.2f, 2.2f) * u, a = alpha)) }
             Fx.RIPPLE -> {
                 add(P(S.RING, kx, ky, 22f, tint, r = 6 * u, gr = 3 * u, lw = 3 * u, a = alpha), false)
                 add(P(S.RING, kx, ky, 26f, tint, r = 2 * u, gr = 2.2f * u, lw = 2 * u, a = alpha, delay = 5f), false)
@@ -103,11 +113,11 @@ internal class Sparks {
                 repeat(6) { val an = ang(); val sp = R(2f, 4.5f) * u; add(P(S.DOT, kx, ky, R(28f, 40f), light, vx = cos(an) * sp, vy = sin(an) * sp, drag = .88f, r = R(2f, 4.5f) * u, a = alpha)) }
             }
             Fx.COMET -> {
-                add(P(S.COMET, kx, ky, 34f, Color(0xFFFFD56B), vx = R(-1.2f, 1.2f) * u, vy = -7.5f * u, drag = .97f, r = 5 * u, a = alpha), false)
-                repeat(8) { add(P(S.STAR, kx + R(-14f, 14f) * u, ky, R(26f, 40f), pick(Color(0xFFFFB36B), Color(0xFFFF6A88), Color(0xFFFFD56B), Color(0xFFC58BFF)), vx = R(-1.5f, 1.5f) * u, vy = R(-2f, 0f) * u, g = .08f * u, r = R(2f, 3.5f) * u, a = alpha)) }
+                add(P(S.COMET, kx, ky, 34f, h(Color(0xFFFFD56B)), vx = R(-1.2f, 1.2f) * u, vy = -7.5f * u, drag = .97f, r = 5 * u, a = alpha), false)
+                repeat(8) { add(P(S.STAR, kx + R(-14f, 14f) * u, ky, R(26f, 40f), h(pick(Color(0xFFFFB36B), Color(0xFFFF6A88), Color(0xFFFFD56B), Color(0xFFC58BFF))), vx = R(-1.5f, 1.5f) * u, vy = R(-2f, 0f) * u, g = .08f * u, r = R(2f, 3.5f) * u, a = alpha)) }
             }
             Fx.CONFETTI -> repeat(18) {
-                add(P(if (rnd.nextInt(3) == 0) S.SQ else S.DOT, kx, ky, R(36f, 55f), pick(Color(0xFFFF9EC0), Color(0xFF8FE0C4), Color(0xFFFFE07A), Color(0xFFC4B1FF), Color(0xFF8FD1FF)),
+                add(P(if (rnd.nextInt(3) == 0) S.SQ else S.DOT, kx, ky, R(36f, 55f), h(pick(Color(0xFFFF9EC0), Color(0xFF8FE0C4), Color(0xFFFFE07A), Color(0xFFC4B1FF), Color(0xFF8FD1FF))),
                     vx = R(-3.5f, 3.5f) * u, vy = R(-7.5f, -3f) * u, g = .28f * u, drag = .985f, rot = ang(), vr = R(-.3f, .3f), r = R(3f, 5.5f) * u, a = alpha))
             }
             Fx.STAMP -> {
@@ -115,7 +125,7 @@ internal class Sparks {
                 for ((dx, dy) in listOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f)) add(P(S.SQ, kx, ky, 18f, tint, vx = dx * 4.5f * u, vy = dy * 3.5f * u, drag = .9f, r = 5 * u, a = alpha))
             }
             Fx.PETALS -> repeat(11) {
-                add(P(S.PETAL, kx + R(-8f, 8f) * u, ky, R(70f, 110f), pick(Color(0xFFFFC1D0), Color(0xFFF7A6BB), Color(0xFFFFD9E2), Color(0xFFF08AA6)),
+                add(P(S.PETAL, kx + R(-8f, 8f) * u, ky, R(70f, 110f), h(pick(Color(0xFFFFC1D0), Color(0xFFF7A6BB), Color(0xFFFFD9E2), Color(0xFFF08AA6))),
                     vx = R(-3f, 3f) * u, vy = R(-6.5f, -2.5f) * u, g = .07f * u, drag = .97f, rot = ang(), vr = R(-.12f, .12f), sway = R(.4f, 1.1f) * u, ph = ang(), r = R(5f, 8f) * u, a = alpha))
             }
             Fx.PEARLS -> {
@@ -124,11 +134,11 @@ internal class Sparks {
             }
             Fx.GOLD -> {
                 repeat(22) {
-                    val p = P(S.ORBIT, kx, ky, R(40f, 60f), pick(Color(0xFFF3D39D), Color(0xFFFFE9C2), Color(0xFFD9AB63)), r = R(1.2f, 2.4f) * u, a = alpha)
+                    val p = P(S.ORBIT, kx, ky, R(40f, 60f), h(pick(Color(0xFFF3D39D), Color(0xFFFFE9C2), Color(0xFFD9AB63))), r = R(1.2f, 2.4f) * u, a = alpha)
                     p.an = ang(); p.spin = R(.12f, .22f); p.rr = R(2f, 8f) * u; p.up = R(1.1f, 2.1f) * u; p.grow = R(.6f, 1.2f) * u
                     add(p)
                 }
-                repeat(3) { add(P(S.STAR, kx + R(-16f, 16f) * u, ky - R(6f, 18f) * u, 40f, Color(0xFFFFE9C2), vy = -.6f * u, r = R(4f, 6f) * u, a = alpha)) }
+                repeat(3) { add(P(S.STAR, kx + R(-16f, 16f) * u, ky - R(6f, 18f) * u, 40f, h(Color(0xFFFFE9C2)), vy = -.6f * u, r = R(4f, 6f) * u, a = alpha)) }
             }
             Fx.NONE -> {}
         }
@@ -165,11 +175,11 @@ internal class Sparks {
     private fun spawnDrift(d: Drift, w: Float, h: Float, u: Float) {
         if (all.size >= MAX) return
         all += when (d) {
-            Drift.SNOW -> P(S.DOT, R(0f, w), -4 * u, h / (.7f * u), Color(0xFFDFE8FF), vx = R(-.3f, .3f) * u, vy = R(.5f, 1.1f) * u, r = R(1f, 2.2f) * u, a = .6f, drift = true)
-            Drift.PETALS -> P(S.PETAL, R(-20 * u, w), -10 * u, h / (.8f * u), pick(Color(0xFFFFC1D0), Color(0xFFFFD9E2)), vx = R(.3f, 1f) * u, vy = R(.6f, 1.2f) * u, rot = R(0f, TAU), vr = R(-.04f, .04f), sway = R(.3f, .8f) * u, ph = R(0f, TAU), r = R(4f, 6f) * u, a = .7f, drift = true)
+            Drift.SNOW -> P(S.DOT, R(0f, w), -4 * u, h / (.7f * u), h(Color(0xFFDFE8FF)), vx = R(-.3f, .3f) * u, vy = R(.5f, 1.1f) * u, r = R(1f, 2.2f) * u, a = .6f, drift = true)
+            Drift.PETALS -> P(S.PETAL, R(-20 * u, w), -10 * u, h / (.8f * u), h(pick(Color(0xFFFFC1D0), Color(0xFFFFD9E2))), vx = R(.3f, 1f) * u, vy = R(.6f, 1.2f) * u, rot = R(0f, TAU), vr = R(-.04f, .04f), sway = R(.3f, .8f) * u, ph = R(0f, TAU), r = R(4f, 6f) * u, a = .7f, drift = true)
             Drift.BUBBLES -> P(S.BUBBLE, R(0f, w), h + 6 * u, h / (.45f * u), Color.White, vy = R(-.7f, -.4f) * u, sway = R(.4f, .9f) * u, ph = R(0f, TAU), r = R(2.5f, 5f) * u, a = .55f, drift = true)
-            Drift.RAIN -> P(S.CHAR, R(0f, w), -10 * u, h / (1.6f * u), CYAN, vy = R(1.5f, 2.5f) * u, r = 11f, ch = pick("0", "1"), a = .25f, drift = true)
-        }
+            Drift.RAIN -> P(S.CHAR, R(0f, w), -10 * u, h / (1.6f * u), h(CYAN), vy = R(1.5f, 2.5f) * u, r = 11f, ch = pick("0", "1"), a = .25f, drift = true)
+        }.also { q -> only?.let { q.col = it } }
     }
 
     fun draw(scope: DrawScope, measurer: TextMeasurer, u: Float) = with(scope) {
@@ -184,7 +194,7 @@ internal class Sparks {
                 S.DOT, S.ORBIT -> drawCircle(c, p.r, at)
                 S.SQ -> rotate(p.rot * DEG, at) { drawRect(c, Offset(p.x - p.r, p.y - p.r * .7f), Size(p.r * 2, p.r * 1.4f)) }
                 S.RING -> drawCircle(c, p.r, at, style = Stroke(p.lw))
-                S.IRIS -> drawCircle(Color.hsl((280f + p.t * 6) % 360f, .8f, .75f).copy(alpha = a), p.r, at, style = Stroke(p.lw))
+                S.IRIS -> drawCircle((only ?: Color.hsl((280f + p.t * 6) % 360f, .8f, .75f)).copy(alpha = a), p.r, at, style = Stroke(p.lw))
                 S.BLOB -> drawCircle(Brush.radialGradient(listOf(p.col.copy(alpha = .55f * a), p.col.copy(alpha = 0f)), at, p.r), p.r, at)
                 S.SHARD -> rotate(p.rot * DEG, at) {
                     drawPath(Path().apply { moveTo(p.x + p.r, p.y); lineTo(p.x - p.r * .5f, p.y + p.r * .32f); lineTo(p.x - p.r * .5f, p.y - p.r * .32f); close() }, c)
@@ -233,15 +243,15 @@ internal class Sparks {
                 }
                 S.BUBBLE -> {
                     drawCircle(Color.White.copy(alpha = .35f * a), p.r, at)
-                    drawCircle(Color.hsl((p.t * 4 + p.ph * 60) % 360f, .7f, .72f).copy(alpha = a), p.r, at, style = Stroke(1.4f * u))
+                    drawCircle((only ?: Color.hsl((p.t * 4 + p.ph * 60) % 360f, .7f, .72f)).copy(alpha = a), p.r, at, style = Stroke(1.4f * u))
                     drawCircle(Color.White.copy(alpha = .9f * a), p.r * .25f, Offset(p.x - p.r * .35f, p.y - p.r * .35f))
                 }
                 S.COMET -> {
                     if (p.trail.size > 1) {
                         val path = Path().apply { moveTo(p.trail[0].x, p.trail[0].y); for (o in p.trail) lineTo(o.x, o.y); lineTo(p.x, p.y) }
-                        drawPath(path, Brush.linearGradient(listOf(Color(0x00C58BFF), Color(0xCCFF6A88).copy(alpha = .8f * a), Color(0xFFFFD56B).copy(alpha = a)), p.trail[0], at), style = Stroke(p.r, cap = StrokeCap.Round))
+                        drawPath(path, Brush.linearGradient(listOf(tone(Color(0xFFC58BFF)).copy(alpha = 0f), tone(Color(0xFFFF6A88)).copy(alpha = .8f * a), tone(Color(0xFFFFD56B)).copy(alpha = a)), p.trail[0], at), style = Stroke(p.r, cap = StrokeCap.Round))
                     }
-                    drawCircle(Color(0xFFFFF3D6).copy(alpha = a), p.r * .8f, at)
+                    drawCircle(tone(Color(0xFFFFF3D6)).copy(alpha = a), p.r * .8f, at)
                 }
             }
         }
@@ -265,4 +275,35 @@ internal class Sparks {
         fun neighbours(centres: List<Offset>, x: Float, y: Float, keyWidth: Float): List<Offset> =
             centres.filter { val d = hypot(it.x - x, it.y - y); d > 1f && d < keyWidth * 2.6f }
     }
+}
+
+/**
+ * [c] turned [degrees] round the colour wheel, keeping how light and how
+ * vivid it is (a grey stays grey): the style's colours, in the theme's hue.
+ */
+internal fun hueShift(c: Color, degrees: Float): Color {
+    val max = maxOf(c.red, c.green, c.blue)
+    val min = minOf(c.red, c.green, c.blue)
+    val d = max - min
+    if (d < 1e-4f) return c
+    val hue = when (max) {
+        c.red -> 60f * (((c.green - c.blue) / d) % 6f)
+        c.green -> 60f * ((c.blue - c.red) / d + 2f)
+        else -> 60f * ((c.red - c.green) / d + 4f)
+    }
+    return Color.hsv(((hue + degrees) % 360f + 360f) % 360f, d / max, max, c.alpha)
+}
+
+/** [c]'s place on the colour wheel (degrees), or null when it is (nearly) grey. */
+internal fun hueOf(c: Color): Float? {
+    val max = maxOf(c.red, c.green, c.blue)
+    val min = minOf(c.red, c.green, c.blue)
+    val d = max - min
+    if (max <= 0f || d / max < 0.15f) return null
+    val hue = when (max) {
+        c.red -> 60f * (((c.green - c.blue) / d) % 6f)
+        c.green -> 60f * ((c.blue - c.red) / d + 2f)
+        else -> 60f * ((c.red - c.green) / d + 4f)
+    }
+    return (hue + 360f) % 360f
 }

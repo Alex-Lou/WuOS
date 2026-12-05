@@ -148,6 +148,9 @@ class KeyboardState {
     var custom by mutableStateOf(CustomKeys())
     /** How much a touch's effect shows (Personnaliser). */
     var particles by mutableStateOf(Particles.SOFT)
+    /** « Aux couleurs du thème », else the style's own colours with « Mes couleurs » over them. */
+    var themed by mutableStateOf(true)
+    var own by mutableStateOf(OwnColours())
     /** The last copies (3 at most, newest first), offered to paste until pasted or ✕. */
     var clips by mutableStateOf<List<ClipItem>>(emptyList())
     /** A word shown a moment on the space bar (the new style's name). */
@@ -196,7 +199,7 @@ private class Drop(val x: Float, val y: Float, val start: Long, val key: Keys.Pl
 
 @Composable
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
-    val look = keyLook(state.style, custom = state.custom)
+    val look = keyLook(state.style, custom = state.custom, themed = state.themed, own = state.own)
     Column(Modifier.fillMaxWidth().drawBehind { keyboardBackground(look) }.navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
         val proposal = state.proposal
         val clips = state.clips
@@ -229,7 +232,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
     val drops = remember { mutableStateListOf<Drop>() }
     // The style's particles (petals, arcs, sparks…), over the keys; [lookState] read by the touches and each frame.
     val sparks = remember { Sparks() }
-    val lookState = rememberUpdatedState(keyLook(state.style, custom = state.custom))
+    val lookState = rememberUpdatedState(keyLook(state.style, custom = state.custom, themed = state.themed, own = state.own))
     val context = LocalContext.current
     // Android's « animations off »: no particles at all.
     val motion = remember { if (android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) 0f else 1f }
@@ -247,6 +250,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 last = t
                 now = t
                 drops.removeAll { t - it.start > DROP_MS }
+                sparks.shift = lookState.value.shift; sparks.only = lookState.value.particle
                 sparks.step(frames, lookState.value.drift, size.width.toFloat(), size.height.toFloat(), state.particles.strength * motion, u, t)
             }
         }
@@ -343,6 +347,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                         val lk = lookState.value
                                         val inset = (GAP_X - lk.grow.dp).toPx()
                                         val near = if (lk.fx == Fx.BOLT) Sparks.neighbours(placed.filter { it.key.kind == Kind.CHAR }.map { Offset(it.centerX, it.centerY) }, hit.centerX, hit.centerY, hit.width) else emptyList()
+                                        sparks.shift = lk.shift; sparks.only = lk.particle
                                         sparks.burst(lk.fx, lk.spark ?: lk.ring ?: Wu.teal, hit.centerX, hit.centerY, hit.width - 2 * inset, hit.height - 2 * inset,
                                             size.width.toFloat(), near, state.particles.strength * motion, u, System.nanoTime() / 1_000_000)
                                     }
@@ -945,7 +950,7 @@ private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, s
             drawPath(shape, tint.copy(alpha = 0.22f * fade))
             if (d.key?.key?.kind == Kind.CHAR) {
                 val shift = 2.dp.toPx() * if ((p * 9).toInt() % 2 == 0) 1f else -1f
-                for ((dx, col) in listOf(shift to Color(0xFFFF2BD6), -shift to CYBER_CYAN)) {
+                for ((dx, col) in listOf(shift to look.hued(Color(0xFFFF2BD6)), -shift to look.hued(CYBER_CYAN))) {
                     val t = measurer.measure(label, TextStyle(color = col.copy(alpha = 0.8f * fade), fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 23.sp))
                     drawText(t, topLeft = Offset(c.x - t.size.width / 2 + dx, c.y - t.size.height / 2))
                 }
@@ -1017,12 +1022,13 @@ internal fun DrawScope.pawPrint(tl: Offset, sz: Size, color: Color) {
 }
 
 /** One keyboard style's colours, made from the theme's (see [keyLook]). */
-internal class KeyLook(
+internal data class KeyLook(
     val bg: Color, val key: Color, val special: Color, val action: Color, val actionGradient: Boolean,
     val text: Color, val specialText: Color, val actionText: Color,
     val light: Boolean, val glass: Boolean = true, val glow: Color? = null, val bold: Boolean = false,
-    /** A background of two colours (« Sur mesure »), else [bg] alone. */
-    val bgBrush: Brush? = null,
+    /** A background of two colours (« Sur mesure », Loup, Prune & or…), going [bgWay], else [bg] alone. */
+    val bgStops: List<Color>? = null,
+    val bgWay: GradientWay = GradientWay.DOWN,
     /** « Patounes »: each letter key a paw in its bubble, the letter on the big pad; [pad] the toes' colour. */
     val pad: Color? = null,
     /** The outline of the other keys (⇧ ⌫ 123…), else [glow]; [glowLit] the lit Entrée's. */
@@ -1054,7 +1060,14 @@ internal class KeyLook(
     val fx: Fx = Fx.NONE,
     val spark: Color? = null,
     val drift: Drift? = null,
+    /** How far round the colour wheel the style's own colours were turned (« Aux couleurs du thème »), for the ones drawn here and there. */
+    val shift: Float = 0f,
+    /** One colour for every particle (« Mes couleurs »), else the style's. */
+    val particle: Color? = null,
 )
+
+/** A colour of the style's own (a neon tube, the grid's cyan…), in the theme's hues when the style is. */
+internal fun KeyLook.hued(c: Color) = if (shift == 0f) c else hueShift(c, shift)
 
 private val NEON_PINK = Color(0xFFFF3EA5)
 private val NEON_CYAN = Color(0xFF00E5FF)
@@ -1075,15 +1088,15 @@ internal fun DrawScope.keyboardBackground(look: KeyLook) {
             // Fine lines every 14 dp, both ways: two repeated gradients, no loop of lines.
             val step = 14.dp.toPx()
             val f = 1f / step
-            val line = CYBER_CYAN.copy(alpha = 0.06f)
+            val line = look.hued(CYBER_CYAN).copy(alpha = 0.06f)
             drawRect(Brush.horizontalGradient(0f to line, f to line, f to Color.Transparent, 1f to Color.Transparent, startX = 0f, endX = step, tileMode = TileMode.Repeated))
             drawRect(Brush.verticalGradient(0f to line, f to line, f to Color.Transparent, 1f to Color.Transparent, startY = 0f, endY = step, tileMode = TileMode.Repeated))
         }
         Scene.WALL -> {
             val a = Offset(w * 0.2f, 0f)
             val b = Offset(w, h)
-            drawCircle(Brush.radialGradient(listOf(NEON_PINK.copy(alpha = 0.10f), Color.Transparent), a, w * 0.7f), w * 0.7f, a)
-            drawCircle(Brush.radialGradient(listOf(NEON_CYAN.copy(alpha = 0.08f), Color.Transparent), b, w * 0.7f), w * 0.7f, b)
+            drawCircle(Brush.radialGradient(listOf(look.hued(NEON_PINK).copy(alpha = 0.10f), Color.Transparent), a, w * 0.7f), w * 0.7f, a)
+            drawCircle(Brush.radialGradient(listOf(look.hued(NEON_CYAN).copy(alpha = 0.08f), Color.Transparent), b, w * 0.7f), w * 0.7f, b)
         }
         Scene.GLASS -> look.blobs?.let { colours ->
             val at = listOf(Offset(w * 0.15f, h * 0.3f), Offset(w * 0.85f, h * 0.2f), Offset(w * 0.6f, h * 0.95f))
@@ -1119,7 +1132,13 @@ internal enum class Tap { DROP, MOON, GLITCH, FLARE, SHEEN, LED }
 internal enum class Face { CAT, WOLF, VISOR, SMILE, GEM, BOLT, FLOWER, SHELL, CRESCENT }
 
 /** The keyboard's background: its gradient, or its colour. */
-internal val KeyLook.fill: Brush get() = bgBrush ?: SolidColor(bg)
+internal val KeyLook.fill: Brush get() = bgStops?.let { stops ->
+    when (bgWay) {
+        GradientWay.DOWN -> Brush.verticalGradient(stops)
+        GradientWay.ACROSS -> Brush.horizontalGradient(stops)
+        GradientWay.DIAGONAL -> Brush.linearGradient(stops, start = Offset.Zero, end = Offset.Infinite)
+    }
+} ?: SolidColor(bg)
 
 /** Black or white letters, whichever reads better on [c]. */
 private fun inkOn(c: Color) = if (c.luminance() > 0.45f) Color(0xFF111111) else Color.White
@@ -1128,20 +1147,72 @@ private fun inkOn(c: Color) = if (c.luminance() > 0.45f) Color(0xFF111111) else 
 internal fun customLook(c: CustomKeys): KeyLook {
     val top = Color(c.top.toInt()); val bottom = Color(c.bottom.toInt())
     val key = Color(c.key.toInt()); val special = Color(c.special.toInt()); val action = Color(c.action.toInt())
-    val brush = when (c.way) {
-        GradientWay.DOWN -> Brush.verticalGradient(listOf(top, bottom))
-        GradientWay.ACROSS -> Brush.horizontalGradient(listOf(top, bottom))
-        GradientWay.DIAGONAL -> Brush.linearGradient(listOf(top, bottom), start = Offset.Zero, end = Offset.Infinite)
-    }
     return KeyLook(
         bg = lerp(top, bottom, 0.5f), key = key, special = special, action = action, actionGradient = false,
         text = inkOn(key), specialText = inkOn(special), actionText = inkOn(action),
-        light = lerp(top, bottom, 0.5f).luminance() > 0.45f, bgBrush = brush, fx = Fx.RIPPLE, spark = action,
+        light = lerp(top, bottom, 0.5f).luminance() > 0.45f, bgStops = listOf(top, bottom), bgWay = c.way, fx = Fx.RIPPLE, spark = action,
     )
 }
 
-/** The six styles, each in the colours of the theme chosen in WuOS. */
-internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, custom: CustomKeys = CustomKeys()): KeyLook {
+/**
+ * [style] as chosen. « Aux couleurs du thème » ([themed]): the styles made
+ * of the theme's colours take them, the others (Néon, Loup, Pétale…) keep
+ * their light and their effects, their colours turned round to the theme's
+ * hue. Else the style's own colours, with « Mes couleurs » ([own]) over them.
+ * « Sur mesure » is always its own colours.
+ */
+internal fun keyLook(
+    style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, custom: CustomKeys = CustomKeys(),
+    themed: Boolean = true, own: OwnColours = OwnColours(),
+): KeyLook {
+    val base = styleLook(style, p, custom)
+    if (style == KeyboardStyle.CUSTOM) return base
+    if (!themed) return base.withOwn(own)
+    val from = STYLE_HUE[style] ?: return base
+    val to = hueOf(p.accent) ?: return base
+    return base.turned(to - from)
+}
+
+/** The hue (degrees) each style of its own colours is built round: its main colour's. */
+private val STYLE_HUE = mapOf(
+    KeyboardStyle.NEON to 328f, KeyboardStyle.WOLF to 224f, KeyboardStyle.CYBER to 184f, KeyboardStyle.CARBON to 22f,
+    KeyboardStyle.PETAL to 344f, KeyboardStyle.PEARL to 256f, KeyboardStyle.PLUM to 35f,
+)
+
+/** Every colour of the look turned [degrees] round the wheel (greys stay grey). */
+private fun KeyLook.turned(degrees: Float): KeyLook {
+    fun t(c: Color) = hueShift(c, degrees)
+    fun t(c: Color?) = c?.let { hueShift(it, degrees) }
+    return copy(
+        bg = t(bg), key = t(key), special = t(special), action = t(action),
+        text = t(text), specialText = t(specialText), actionText = t(actionText),
+        glow = t(glow), bgStops = bgStops?.map { t(it) }, pad = t(pad), glow2 = t(glow2), glowLit = t(glowLit),
+        ring = t(ring), blobs = blobs?.map { t(it) }, spark = t(spark), shift = degrees,
+    )
+}
+
+/** « Mes couleurs » over the style's own: its background (one colour, or two in a gradient), its keys, its particles. */
+private fun KeyLook.withOwn(own: OwnColours): KeyLook {
+    var look = this
+    val c1 = Color(own.bg1.toInt()); val c2 = Color(own.bg2.toInt())
+    when (own.backdrop) {
+        Backdrop.STYLE -> {}
+        Backdrop.SOLID -> look = look.copy(bg = c1, bgStops = null)
+        Backdrop.GRADIENT -> look = look.copy(bg = lerp(c1, c2, 0.5f), bgStops = listOf(c1, c2), bgWay = own.way)
+    }
+    own.keys?.let { k ->
+        val key = Color(k.toInt())
+        val lightKey = key.luminance() > 0.45f
+        // The other keys (⇧ ⌫ 123…) a shade apart, so they still read as other keys.
+        val special = lerp(key, if (lightKey) Color.Black else Color.White, 0.12f)
+        look = look.copy(key = key, special = special, text = inkOn(key), specialText = inkOn(special), light = lightKey)
+    }
+    own.particles?.let { look = look.copy(particle = Color(it.toInt())) }
+    return look
+}
+
+/** The styles, each in the colours of the theme chosen in WuOS, or in its own. */
+private fun styleLook(style: KeyboardStyle, p: app.wuos.ui.Palette, custom: CustomKeys): KeyLook {
     val light = p.light
     val matchedKey = lerp(p.surface, p.text, if (light) 0f else 0.07f)
     return when (style) {
@@ -1179,7 +1250,7 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
             KeyLook(
                 bg = Color(0xFF0D1422), key = Color(0xFF1A2640), special = Color(0xFF223250), action = moon, actionGradient = false,
                 text = Color(0xFFDFE8FF), specialText = Color(0xFFB6C6EC), actionText = Color(0xFF0D1730), light = false,
-                bgBrush = Brush.verticalGradient(listOf(Color(0xFF111A2C), Color(0xFF080C15))),
+                bgStops = listOf(Color(0xFF111A2C), Color(0xFF080C15)),
                 corner = 13f, ring = moon, enterLit = true, scene = Scene.MOON, tap = Tap.MOON, face = Face.WOLF, howl = true, fx = Fx.FROST, drift = Drift.SNOW,
             )
         }
@@ -1221,7 +1292,7 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
         KeyboardStyle.PLUM -> KeyLook(
             bg = Color(0xFF2E1733), key = Color(0xFF4A2948), special = Color(0xFF3B2039), action = Color(0xFFDDB57E), actionGradient = false,
             text = Color(0xFFF5E7D3), specialText = Color(0xFFDCC6AD), actionText = Color(0xFF3A1F3A), light = false,
-            bgBrush = Brush.verticalGradient(listOf(Color(0xFF3D2040), Color(0xFF22102A))), blobs = listOf(Color(0x33D6AA78)),
+            bgStops = listOf(Color(0xFF3D2040), Color(0xFF22102A)), blobs = listOf(Color(0x33D6AA78)),
             glow = Color(0x73DCB57E), halo = false, corner = 16f, ring = Color(0xFFE6C48C), enterLit = true,
             scene = Scene.BLOOM, face = Face.CRESCENT, fx = Fx.GOLD,
         )

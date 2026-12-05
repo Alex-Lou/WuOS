@@ -984,45 +984,89 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
 
 
 /**
- * The keyboard's look: a style (each in the theme's colours), and its
- * colours, those of WuOS or another theme. Kept apart (see KeyboardChoice).
+ * The keyboard, in three lines: its style, how much its effects show, and
+ * « Aux couleurs du thème » (on: the style's colours turned to the theme's
+ * hue; off: the style's own, and « Mes couleurs » to change its background,
+ * its keys, its particles). Kept apart (see KeyboardChoice).
  */
 @Composable
 private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     var choice by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
     val set = { c: app.wuos.keyboard.KeyboardChoice -> choice = c; app.wuos.keyboard.KeyboardChoice.save(context, c) }
-    val palette = choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null).palette() } ?: Wu.palette
-    val colours = choice.theme?.let { t -> themeNames.first { it.first == t }.second } ?: "couleurs de WuOS"
+    val custom = choice.style == app.wuos.keyboard.KeyboardStyle.CUSTOM
+    fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.custom, choice.themed, choice.own)
+    val colours = when { custom -> "ses couleurs"; choice.themed -> "couleurs du thème"; else -> "mes couleurs" }
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · $colours", open, onToggle) {
         // The keyboard as it will be, redrawn at each change.
-        KeysPreview(app.wuos.keyboard.keyLook(choice.style, palette, choice.custom), Modifier.padding(top = 4.dp, bottom = 6.dp))
+        KeysPreview(look(choice.style), Modifier.padding(top = 4.dp, bottom = 6.dp))
+        // 1. The style.
         MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
         IconDropdown(app.wuos.keyboard.KeyboardStyle.entries.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
-            MiniKeys(app.wuos.keyboard.keyLook(st, palette, choice.custom))
+            MiniKeys(look(st))
         }
-        if (choice.style == app.wuos.keyboard.KeyboardStyle.CUSTOM) {
-            MonoLabel("Couleurs", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+        // 2. How much the effects show (petals, arcs, sparks…).
+        MonoLabel("Intensité des effets", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+        Segments(app.wuos.keyboard.Particles.entries.map { it to "${(it.strength * 100).toInt()} %" }, choice.particles) { set(choice.copy(particles = it)) }
+        // 3. The colours: the theme's, or the style's own with mine over them (« Sur mesure »: its own editor).
+        if (custom) {
+            MonoLabel("Couleurs", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
             CustomKeysEditor(choice.custom) { set(choice.copy(custom = it)) }
-        } else Toggle("Mêmes couleurs que WuOS", choice.theme == null) { same ->
-            set(choice.copy(theme = if (same) null else prefs.theme))
+        } else {
+            Spacer(Modifier.height(10.dp))
+            Toggle("Aux couleurs du thème", choice.themed) { set(choice.copy(themed = it)) }
+            if (!choice.themed) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
         }
-        if (choice.style != app.wuos.keyboard.KeyboardStyle.CUSTOM && choice.theme != null) {
-            IconDropdown(themeNames, choice.theme, { set(choice.copy(theme = it)) }) { t ->
-                MiniKeys(app.wuos.keyboard.keyLook(choice.style, prefs.copy(theme = t, accent = null, accent2 = null).palette()))
-            }
-        }
-        MonoLabel("Effet au toucher", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            app.wuos.keyboard.Particles.entries.forEach { level ->
-                Choice(level == choice.particles, Modifier.weight(1f).height(48.dp), onClick = { set(choice.copy(particles = level)) }) {
-                    Text(level.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
-                }
-            }
-        }
-        Hint("Moins fort, l'œil reste sur le texte. La touche touchée et la grande lettre au-dessus restent toujours.")
-        Hint("Dans le clavier, un appui long sur ☺ passe au style suivant.")
+        Hint("Appui long sur ☺ : style suivant.")
     }
+}
+
+/** A row of choices side by side, the chosen one outlined. */
+@Composable
+private fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) ->
+            Choice(value == selected, Modifier.weight(1f).height(48.dp), onClick = { onSelect(value) }) {
+                Text(label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** The keyboard's backgrounds: nights, then lights, then the bright colours. */
+private val KEYBOARD_BACKGROUNDS = listOf(
+    0xFF0F141C, 0xFF1B1530, 0xFF0B2A33, 0xFF12241A, 0xFF2A1410, 0xFF2E1733,
+    0xFFFFFFFF, 0xFFF2E9DA, 0xFFFFF6F3, 0xFFF1EEF8, 0xFFD6E3E8, 0xFFDBE3D8,
+) + ACCENTS
+
+/**
+ * « Mes couleurs », over the style's own: the background (the style's, one
+ * colour, or two in a gradient and its way), the keys, the particles. Each
+ * starts on « Du style »: nothing changes until a colour is touched.
+ */
+@Composable
+private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.wuos.keyboard.OwnColours) -> Unit) {
+    MonoLabel("Fond", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+    Segments(app.wuos.keyboard.Backdrop.entries.map { it to it.label }, own.backdrop) { onChange(own.copy(backdrop = it)) }
+    when (own.backdrop) {
+        app.wuos.keyboard.Backdrop.STYLE -> {}
+        app.wuos.keyboard.Backdrop.SOLID -> {
+            Spacer(Modifier.height(10.dp))
+            ColorChoices(own.bg1, KEYBOARD_BACKGROUNDS) { onChange(own.copy(bg1 = it)) }
+        }
+        app.wuos.keyboard.Backdrop.GRADIENT -> {
+            Hint("De cette couleur…")
+            ColorChoices(own.bg1, KEYBOARD_BACKGROUNDS) { onChange(own.copy(bg1 = it)) }
+            Hint("… à celle-ci")
+            ColorChoices(own.bg2, KEYBOARD_BACKGROUNDS) { onChange(own.copy(bg2 = it)) }
+            Hint("Dans quel sens")
+            Segments(app.wuos.keyboard.GradientWay.entries.map { it to it.label }, own.way) { onChange(own.copy(way = it)) }
+        }
+    }
+    MonoLabel("Touches", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+    ColorPicker(own.keys, "Du style", BUBBLE_COLORS) { onChange(own.copy(keys = it)) }
+    MonoLabel("Particules", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+    ColorPicker(own.particles, "Du style", ACCENTS + 0xFFFFFFFF) { onChange(own.copy(particles = it)) }
 }
 
 /** A style in small: three keys and the action key, on the keyboard's background. */
