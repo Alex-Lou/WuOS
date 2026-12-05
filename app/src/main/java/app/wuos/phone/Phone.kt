@@ -53,6 +53,8 @@ data class Message(
     val images: List<String> = emptyList(),
     val failed: Boolean = false,
     val pending: Boolean = false,
+    /** The SIM it came in on or went out from (Android's subscription id), null when unknown. */
+    val subId: Int? = null,
 )
 
 /** What does not need Android: comparing numbers, grouping calls, words for the dates. Tested. */

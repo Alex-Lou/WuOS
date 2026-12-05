@@ -143,18 +143,18 @@ object PhoneData {
     fun messages(context: Context, threadId: Long, limit: Int = 300): List<Message> {
         if (!has(context, Manifest.permission.READ_SMS)) return emptyList()
         val sms = runCatching {
-            context.contentResolver.query(S.CONTENT_URI, arrayOf(S._ID, S.DATE, S.TYPE, S.BODY, S.ADDRESS), "${S.THREAD_ID} = ?", arrayOf(threadId.toString()), "${S.DATE} DESC")?.use { c ->
+            context.contentResolver.query(S.CONTENT_URI, arrayOf(S._ID, S.DATE, S.TYPE, S.BODY, S.ADDRESS, S.SUBSCRIPTION_ID), "${S.THREAD_ID} = ?", arrayOf(threadId.toString()), "${S.DATE} DESC")?.use { c ->
                 buildList {
                     while (c.moveToNext() && size < limit) {
                         val type = c.getInt(2)
                         add(Message("s" + c.getLong(0), c.getLong(1), mine = type != S.MESSAGE_TYPE_INBOX, text = c.getString(3).orEmpty(), address = c.getString(4),
-                            failed = type == S.MESSAGE_TYPE_FAILED, pending = type == S.MESSAGE_TYPE_OUTBOX || type == S.MESSAGE_TYPE_QUEUED))
+                            failed = type == S.MESSAGE_TYPE_FAILED, pending = type == S.MESSAGE_TYPE_OUTBOX || type == S.MESSAGE_TYPE_QUEUED, subId = c.getInt(5).takeIf { it >= 0 }))
                     }
                 }
             }
         }.getOrNull().orEmpty()
         val mms = runCatching {
-            context.contentResolver.query(M.CONTENT_URI, arrayOf(M._ID, M.DATE, M.MESSAGE_BOX), "${M.THREAD_ID} = ?", arrayOf(threadId.toString()), "${M.DATE} DESC")?.use { c ->
+            context.contentResolver.query(M.CONTENT_URI, arrayOf(M._ID, M.DATE, M.MESSAGE_BOX, M.SUBSCRIPTION_ID), "${M.THREAD_ID} = ?", arrayOf(threadId.toString()), "${M.DATE} DESC")?.use { c ->
                 buildList {
                     while (c.moveToNext() && size < limit / 3) {
                         val id = c.getLong(0)
@@ -162,7 +162,7 @@ object PhoneData {
                         val (text, images) = mmsParts(context, id)
                         val mine = box != M.MESSAGE_BOX_INBOX
                         add(Message("m$id", c.getLong(1) * 1000, mine, text, if (mine) null else mmsFrom(context, id), images,
-                            failed = box == M.MESSAGE_BOX_FAILED, pending = box == M.MESSAGE_BOX_OUTBOX))
+                            failed = box == M.MESSAGE_BOX_FAILED, pending = box == M.MESSAGE_BOX_OUTBOX, subId = c.getInt(3).takeIf { it >= 0 }))
                     }
                 }
             }

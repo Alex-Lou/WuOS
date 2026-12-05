@@ -243,7 +243,11 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
         val list = store.messages
         for (i in list.indices.reversed()) {
             val m = list[i]
-            item(key = m.id) { Bubble(m, if (group && !m.mine) m.address?.let { PhoneText.title(listOf(it), store.directory) } else null) { zoom = it } }
+            item(key = m.id) {
+                // With two SIMs, which one each message used.
+                val sim = if (store.sims.size < 2) null else store.sims.firstOrNull { it.subId == m.subId }?.label?.substringBefore(" ·")
+                Bubble(m, if (group && !m.mine) m.address?.let { PhoneText.title(listOf(it), store.directory) } else null, sim) { zoom = it }
+            }
             val day = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate()
             val before = list.getOrNull(i - 1)?.let { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
             if (before != day) item(key = "day-${m.id}") {
@@ -424,7 +428,7 @@ private fun PictureFull(uri: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(m: Message, from: String?, onPicture: (String) -> Unit) {
+private fun Bubble(m: Message, from: String?, sim: String?, onPicture: (String) -> Unit) {
     val time = remember(m.at) { Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) } }
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         if (from != null) Text(from, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
@@ -445,7 +449,9 @@ private fun Bubble(m: Message, from: String?, onPicture: (String) -> Unit) {
             )
         }
         val status = when { m.failed -> "Non envoyé"; m.pending -> "Envoi…"; else -> null }
-        Text(listOfNotNull(time, status).joinToString(" · "), color = if (m.failed) Wu.danger else Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(listOfNotNull(time, status).joinToString(" · "), color = if (m.failed) Wu.danger else Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp)
+            sim?.let { Spacer(Modifier.width(6.dp)); SimChip(it) }
+        }
     }
 }
