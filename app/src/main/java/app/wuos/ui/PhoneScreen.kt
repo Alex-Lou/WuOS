@@ -61,7 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -77,6 +80,8 @@ import app.wuos.phone.Person
 import app.wuos.phone.PhoneData
 import app.wuos.phone.PhoneStore
 import app.wuos.phone.PhoneText
+import app.wuos.phone.Numbers
+import app.wuos.phone.Sim
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,6 +106,9 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
     var tab by rememberSaveable { mutableStateOf(Tab.RECENT) }
     var shown by remember { mutableStateOf<Who?>(null) }
     val ask = remember { SimAsk() }
+    // « + Créer le contact » from the keypad: WuOS's editor, with the number.
+    var creating by remember { mutableStateOf<String?>(null) }
+    creating?.let { n -> ContactEditor(null, n) { creating = null } }
     LaunchedEffect(store.dialing) { if (store.dialing != null) tab = Tab.PAD }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -123,7 +131,12 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
                     shown = Who(store.directory[PhoneText.key(g.first.number)], g.first.number)
                 }
                 Tab.CONTACTS -> Contacts(store) { p -> shown = Who(p, p.numbers.firstOrNull()?.number.orEmpty()) }
-                Tab.PAD -> Pad(store) { store.callWith(ask, it) }
+                Tab.PAD -> Pad(
+                    store,
+                    onCall = { n, sim -> if (sim != null) store.call(n, sim) else store.callWith(ask, n) },
+                    onCreate = { creating = it },
+                    onMessage = onMessage,
+                )
             }
         }
     }
@@ -277,8 +290,11 @@ private fun Recents(store: PhoneStore, onCall: (String) -> Unit, onInfo: (CallGr
                         color = if (kind == PhoneText.Kind.MISSED) Wu.danger else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    val bits = listOfNotNull(arrowOf(kind), simShort(store.sims, c.account), PhoneText.duration(c.duration).ifBlank { null })
-                    Text(bits.joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val bits = listOfNotNull(arrowOf(kind), PhoneText.duration(c.duration).ifBlank { null })
+                        Text(bits.joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
+                        simShort(store.sims, c.account)?.let { Spacer(Modifier.width(6.dp)); SimChip(it) }
+                    }
                 }
                 Text(PhoneText.day(c.at), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Détails de $name") { onInfo(g) }, contentAlignment = Alignment.Center) {
@@ -329,25 +345,62 @@ private fun Contacts(store: PhoneStore, onOpen: (Person) -> Unit) {
 
 private val keys = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ", "*" to "", "0" to "+", "#" to "")
 
+/** The call button's green, and its icon. */
+private val callBrush = Brush.verticalGradient(listOf(Color(0xFF9FE6D0), Color(0xFF4FB497)))
+private val CallIcon = Color(0xFF0E2A22)
+
+/**
+ * The keypad: the number in pairs (⌫ beside it), its country and kind of line
+ * (a warning for the telemarketing ranges), the contacts it matches, « + Créer
+ * le contact » and « Message ». With two SIMs, one call button per SIM.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pad(store: PhoneStore, onCall: (String) -> Unit) {
+private fun Pad(store: PhoneStore, onCall: (String, Sim?) -> Unit, onCreate: (String) -> Unit, onMessage: (String) -> Unit) {
     var number by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(store.dialing) { store.dialing?.let { number = it; store.dialing = null } }
-    val matches = remember(store.people, number) {
-        if (number.length < 3) emptyList() else store.people.filter { p -> p.numbers.any { it.number.filter(Char::isDigit).contains(number.filter(Char::isDigit)) } }.take(3)
+    val digits = number.filter(Char::isDigit)
+    val matches = remember(store.people, digits) {
+        if (digits.length < 3) emptyList() else store.people.filter { p -> p.numbers.any { it.number.filter(Char::isDigit).contains(digits) } }.take(3)
     }
+    val info = remember(number) { Numbers.read(number) }
+    val sims = store.sims
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            number.ifEmpty { " " }, color = Wu.text, fontFamily = Fonts.digits, fontSize = if (number.length > 12) 28.sp else 36.sp,
-            maxLines = 1, modifier = Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp),
-        )
-        Column(Modifier.height(96.dp).padding(horizontal = 24.dp)) {
+        // The number, ⌫ right beside it (long press: all of it).
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(48.dp))
+            val shown = Numbers.format(number)
+            Text(
+                shown.ifEmpty { " " }, color = Wu.text, fontFamily = Fonts.digits, fontSize = if (shown.length > 14) 26.sp else 34.sp,
+                maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+            )
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .combinedClickable(enabled = number.isNotEmpty(), onClick = { number = number.dropLast(1) }, onLongClick = { number = "" }, onClickLabel = "Effacer"),
+                contentAlignment = Alignment.Center,
+            ) { if (number.isNotEmpty()) Text("⌫", color = Wu.text2, fontSize = 24.sp) }
+        }
+        // What the number says: country, kind of line; the telemarketing ranges in red. Always the same height (nothing jumps).
+        Row(Modifier.height(28.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val country = info.country
+            if (country != null) {
+                Text(
+                    country.flag + "  " + country.name + (info.kind?.let { " · $it" } ?: ""),
+                    color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (info.telemarketing) Text(
+                    "Démarchage", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(Wu.danger.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+        // The contacts it matches (a tap takes their number).
+        Column(Modifier.height(90.dp).padding(horizontal = 24.dp)) {
             matches.forEach { p ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable { number = p.numbers.first { it.number.filter(Char::isDigit).contains(number.filter(Char::isDigit)) }.number.filter { it.isDigit() || it == '+' } }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .clickable { number = p.numbers.first { it.number.filter(Char::isDigit).contains(digits) }.number.filter { it.isDigit() || it == '+' } }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(p.name, p.photo, 22.dp)
@@ -355,11 +408,20 @@ private fun Pad(store: PhoneStore, onCall: (String) -> Unit) {
                 }
             }
         }
+        // A number typed and nobody has it: save it, or write to it.
+        Row(Modifier.height(44.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (digits.length >= 3) {
+                if (matches.isEmpty()) PadAction("+  Créer le contact") { onCreate(number) }
+                PadAction("Message") { onMessage(number) }
+            }
+        }
         keys.chunked(3).forEach { row ->
-            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            Row(Modifier.padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 row.forEach { (digit, letters) ->
                     Column(
-                        Modifier.size(78.dp).clip(CircleShape).background(Wu.surface)
+                        Modifier.size(74.dp).clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(lerp(Wu.surface, Wu.text, 0.05f), Wu.surface)))
+                            .border(1.dp, Wu.line, CircleShape)
                             .combinedClickable(
                                 onClick = { if (number.length < 25) number += digit },
                                 onLongClick = { if (digit == "0") number += "+" else if (number.length < 25) number += digit },
@@ -367,26 +429,60 @@ private fun Pad(store: PhoneStore, onCall: (String) -> Unit) {
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(digit, color = Wu.text, fontFamily = Fonts.digits, fontSize = 30.sp)
-                        if (letters.isNotEmpty()) Text(letters, color = Wu.text2, fontFamily = Fonts.body, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text(digit, color = Wu.text, fontFamily = Fonts.digits, fontSize = 29.sp)
+                        if (letters.isNotEmpty()) Text(letters, color = Wu.text2, fontFamily = Fonts.body, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
                     }
                 }
             }
         }
-        Row(Modifier.padding(top = 10.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(78.dp + 22.dp))
+        val ready = number.isNotBlank()
+        if (sims.size >= 2) {
+            // Two SIMs: one button each, SIM 1 on the left, SIM 2 on the right.
+            Row(Modifier.padding(top = 12.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                sims.take(2).forEach { sim ->
+                    val label = sim.label.substringBefore(" ·")
+                    Row(
+                        Modifier.height(64.dp).width(140.dp).clip(RoundedCornerShape(32.dp)).background(callBrush).alpha(if (ready) 1f else 0.4f)
+                            .clickable(enabled = ready, role = Role.Button, onClickLabel = "Appeler avec ${sim.label}") { onCall(number, sim) },
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Call, contentDescription = null, tint = CallIcon, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(8.dp))
+                        SimChip(label, onGreen = true)
+                    }
+                }
+            }
+        } else {
             Box(
-                Modifier.size(78.dp).clip(CircleShape).background(if (number.isBlank()) CallGreen.copy(alpha = 0.4f) else CallGreen)
-                    .clickable(enabled = number.isNotBlank(), role = Role.Button, onClickLabel = "Appeler") { onCall(number) },
+                Modifier.padding(top = 12.dp, bottom = 20.dp).size(74.dp).clip(CircleShape).background(callBrush).alpha(if (ready) 1f else 0.4f)
+                    .clickable(enabled = ready, role = Role.Button, onClickLabel = "Appeler") { onCall(number, null) },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp)) }
-            Box(
-                Modifier.padding(start = 22.dp).size(78.dp).clip(CircleShape)
-                    .combinedClickable(enabled = number.isNotEmpty(), onClick = { number = number.dropLast(1) }, onLongClick = { number = "" }, onClickLabel = "Effacer"),
-                contentAlignment = Alignment.Center,
-            ) { if (number.isNotEmpty()) Text("⌫", color = Wu.text2, fontSize = 26.sp) }
+            ) { Icon(Icons.Filled.Call, contentDescription = null, tint = CallIcon, modifier = Modifier.size(32.dp)) }
         }
     }
+}
+
+@Composable
+private fun PadAction(text: String, onClick: () -> Unit) {
+    Text(
+        text, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Wu.teal.copy(alpha = 0.12f)).border(1.dp, Wu.teal.copy(alpha = 0.25f), RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+/** SIM 1 blue, SIM 2 amber: the same colour in the lists and on the call buttons. */
+internal fun simColor(label: String): Color = if (label.startsWith("SIM 2")) Color(0xFFF6B566) else Color(0xFF9FB4FF)
+
+/** A small pill « SIM 1 » / « SIM 2 », in the SIM's colour ([onGreen]: on the call button, dark). */
+@Composable
+internal fun SimChip(label: String, onGreen: Boolean = false) {
+    val c = if (onGreen) CallIcon else simColor(label)
+    Text(
+        label, color = c, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (onGreen) simColor(label) else c.copy(alpha = 0.14f))
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+    )
 }
 
 // ------------------------------------------------------------------ a contact, or a number
