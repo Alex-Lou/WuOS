@@ -106,8 +106,16 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // Only if the text is still as it was (the cursor not moved meanwhile).
             if (ic.getTextBeforeCursor(typed.length, 0)?.toString() != typed) return
             if (p.after.isNotEmpty() && ic.getTextAfterCursor(p.after.length, 0)?.toString() != p.after) return
-            // While typed: a space after it, as on an iPhone; a word touched: just the word.
-            val after = if (p.touched) "" else p.end ?: " "
+            // A space after the word chosen, always (as on an iPhone): after a mark typed with it (« , »)
+            // too, and after a word touched in the text. Not when a space or a mark already follows it.
+            val next = ic.getTextAfterCursor(p.after.length + 1, 0)?.getOrNull(p.after.length)
+            val wanted = when {
+                p.touched -> " "
+                p.end == null -> " "
+                p.end.last().isWhitespace() -> p.end
+                else -> p.end + " "
+            }
+            val after = if (wanted.endsWith(" ") && next != null && (next.isWhitespace() || next in ".,;:!?)…")) wanted.dropLast(1) else wanted
             own = true
             justBefore = null
             ic.beginBatchEdit()
