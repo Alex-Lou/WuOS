@@ -515,7 +515,7 @@ class BubbleService : Service() {
 
     companion object {
         const val SHOW = "app.wuos.bubble.SHOW"
-        private const val CHANNEL = "claude_bubble_wuos"
+        const val CHANNEL = "claude_bubble_wuos"
         private const val NOTE = 47
         private const val BUBBLE_DP = 60
         private const val BIN_DP = 88

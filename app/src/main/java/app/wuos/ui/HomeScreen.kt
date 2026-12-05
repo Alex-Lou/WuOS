@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
@@ -668,25 +669,44 @@ fun SearchResults(model: WuModel, query: String, onAppMenu: (String) -> Unit, mo
  * The tip of an arrow pointing down, at the top of the home, in the theme's
  * colour and see-through: touched (or pulled down), the WuOS panel comes,
  * not Android's (which a pull from the very top of the screen brings).
+ * Something waiting there (a message, a mail: not a player): it pulses
+ * gently, brighter (still, without animations or on battery saving).
  */
 @Composable
 private fun PanelHint(onOpen: () -> Unit) {
-    val tint = Wu.teal.copy(alpha = 0.55f)
+    val waiting = app.wuos.panel.NotificationStore.items.any { it.clearable }
+    val lively = rememberLively()
+    // Read while drawing only: the pulse redraws the arrow, nothing else.
+    val beat: () -> Float = if (waiting && lively) {
+        val v = androidx.compose.animation.core.rememberInfiniteTransition(label = "hint").animateFloat(
+            0f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "beat",
+        );
+        { v.value }
+    } else {
+        val still = if (waiting) 1f else 0f;
+        { still }
+    }
+    val teal = Wu.teal
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .size(width = 72.dp, height = 24.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = "Ouvrir le panneau WuOS", role = Role.Button, onClick = onOpen),
+                .clickable(onClickLabel = if (waiting) "Ouvrir le panneau WuOS (notifications)" else "Ouvrir le panneau WuOS", role = Role.Button, onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(width = 22.dp, height = 8.dp)) {
+            Canvas(Modifier.size(width = 22.dp, height = 8.dp).graphicsLayer { val k = 1f + 0.15f * beat(); scaleX = k; scaleY = k; translationY = 2.dp.toPx() * beat() }) {
                 val path = androidx.compose.ui.graphics.Path().apply {
                     moveTo(0f, 0f)
                     lineTo(size.width / 2, size.height)
                     lineTo(size.width, 0f)
                 }
-                drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                drawPath(path, teal.copy(alpha = 0.55f + 0.45f * beat()), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             }
         }
     }

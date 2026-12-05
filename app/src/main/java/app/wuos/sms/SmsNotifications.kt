@@ -17,8 +17,8 @@ import app.wuos.phone.PhoneData
 
 /** The notification of a received SMS (WuOS is the SMS app): who, what, Répondre, Lu. */
 object SmsNotifications {
-    private const val CHANNEL = "messages"
-    private const val MMS = "messages_mms"
+    const val CHANNEL = "messages"
+    const val MMS = "messages_mms"
     private const val KEY_REPLY = "reply"
 
     private fun allowed(context: Context) =
@@ -34,7 +34,7 @@ object SmsNotifications {
     private fun id(threadId: Long?) = 5000 + ((threadId ?: 0L) % 100_000).toInt()
 
     fun show(context: Context, address: String, body: String, threadId: Long?) {
-        if (!allowed(context)) return
+        if (!allowed(context) || app.wuos.panel.NotifMute.isOff(context, app.wuos.panel.NotifMute.MESSAGES)) return
         val m = manager(context) ?: return
         val who = CallerCache.lookup(context, address).name ?: address
         // Straight to WuOS's conversation (Android 12+ forbids passing through a receiver).
@@ -65,7 +65,7 @@ object SmsNotifications {
 
     /** An MMS that could not be downloaded (no mobile data?): « Réessayer » asks again. */
     fun mmsFailed(context: Context, notice: Pdu.Notice, subId: Int) {
-        if (!allowed(context)) return
+        if (!allowed(context) || app.wuos.panel.NotifMute.isOff(context, app.wuos.panel.NotifMute.MESSAGES)) return
         val m = manager(context) ?: return
         val retry = PendingIntent.getBroadcast(context, 4999, Mms.retryIntent(context, notice, subId), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(context, MMS)

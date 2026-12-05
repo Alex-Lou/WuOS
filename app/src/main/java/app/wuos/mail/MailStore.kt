@@ -118,6 +118,7 @@ class MailStore(context: Context) {
         else c.call(Jmap.open(s.accountId, line.id))
         opened = Jmap.readMail(answers.getValue("o"))
         if (line.unread) {
+            MailWatch.cancel(app, line.id)
             lines = lines.map { if (it.id == line.id) it.copy(unread = false) else it }
             mailboxes = mailboxes.map { if (it.id in line.mailboxIds) it.copy(unread = maxOf(0, it.unread - 1)) else it }
         }
@@ -139,6 +140,7 @@ class MailStore(context: Context) {
         val unread = mails.filter { it.unread && it.id != mail.id }.map { it.id }
         if (unread.isNotEmpty()) {
             c.call(Jmap.update(s.accountId, unread.associateWith { Jmap.seen(true) }))
+            unread.forEach { MailWatch.cancel(app, it) }
             lines = lines.map { if (it.id in unread) it.copy(unread = false) else it }
             loadFolders()
         }

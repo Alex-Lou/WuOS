@@ -59,6 +59,9 @@ import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.home.Prefs
 import app.wuos.keyboard.Learned
+import app.wuos.panel.NotifMute
+import app.wuos.panel.notificationAccessGranted
+import app.wuos.panel.openNotificationAccess
 import app.wuos.home.forgetUses
 import app.wuos.home.resort
 import app.wuos.home.toggleHidden
@@ -93,8 +96,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             var open by rememberSaveable { mutableStateOf<String?>(null) }
             fun at(key: String) = Fold(open == key) { open = if (open == key) null else key }
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Every app of the phone, each with its page in WuOS.
-                Line("Applications : place, utilisation, autorisations", onClick = onApps)
+                AppsSettings(model, onApps, at("apps"))
                 WuosFirst(model, onBecomeHome, at("home"))
                 KeyboardSettings(model, at("keyboard"))
                 ClaudeBubbleSettings(model, at("claude"))
@@ -209,6 +211,45 @@ private fun CustomizeLink(onClick: () -> Unit) {
             Text("Personnaliser", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Thème, police, couleurs, formes des apps", color = Wu.onTeal.copy(alpha = 0.8f), fontFamily = Fonts.body, fontSize = 13.sp)
         }
+    }
+}
+
+/**
+ * Applications: every app of the phone, each with its page in WuOS; and
+ * which of ours may notify ([NotifMute]): WuOS's own, then our installed apps.
+ */
+@Composable
+private fun AppsSettings(model: WuModel, onApps: () -> Unit, fold: Fold) {
+    val context = LocalContext.current
+    var off by remember { mutableStateOf(NotifMute.muted(context)) }
+    var access by remember { mutableStateOf(notificationAccessGranted(context)) }
+    LifecycleResumeEffect(Unit) {
+        access = notificationAccessGranted(context)
+        onPauseOrDispose { }
+    }
+    val ours = NotifMute.own + Family.apps.filter { f -> model.apps.any { it.pkg == f.pkg } }.map { NotifMute.Source(it.pkg, it.name, it.pkg) }
+    val summary = when (val n = ours.count { it.key in off }) {
+        0 -> "Notifications : toutes"
+        1 -> "Notifications : 1 coupée"
+        else -> "Notifications : $n coupées"
+    }
+    Category(WuIcons.box, "Applications", summary, fold.open, fold.toggle) {
+        Line("Toutes les apps : place, utilisation, autorisations", onClick = onApps)
+        Text("Notifications", color = Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp))
+        if (!access) Line("Donner à WuOS l'accès aux notifications", color = Wu.teal) { openNotificationAccess(context) }
+        ours.forEach { src ->
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(src.icon, 32.dp, badge = false)
+                Box(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Toggle(src.name, src.key !in off) { on ->
+                        NotifMute.set(context, src.key, on)
+                        off = NotifMute.muted(context)
+                    }
+                }
+            }
+        }
+        Note("Coupée : WuOS ne la montre plus (ni point, ni flèche) et l'efface aussitôt d'Android ; les SMS et mails de WuOS ne sont même plus annoncés. Android peut encore sonner un instant pour les autres apps, et garde les notifications permanentes (lecture, enregistrement).")
     }
 }
 

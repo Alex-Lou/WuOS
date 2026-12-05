@@ -88,6 +88,7 @@ object MailWatch {
     private fun id(mail: String) = 6000 + Math.floorMod(mail.hashCode(), 50_000)
 
     private fun show(context: Context, line: MailLine) {
+        if (app.wuos.panel.NotifMute.isOff(context, app.wuos.panel.NotifMute.MAIL)) return
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val m = context.getSystemService(NotificationManager::class.java) ?: return
         if (m.getNotificationChannel(CHANNEL) == null) m.createNotificationChannel(NotificationChannel(CHANNEL, "Mails", NotificationManager.IMPORTANCE_DEFAULT))

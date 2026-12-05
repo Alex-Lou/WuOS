@@ -245,7 +245,7 @@ class RecordService : Service() {
             .build()
     }
 
-    private companion object {
+    internal companion object {
         const val NOTE = 7401
         const val CHANNEL = "voice_wuos"
     }

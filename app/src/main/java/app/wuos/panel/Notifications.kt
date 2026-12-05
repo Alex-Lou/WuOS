@@ -31,8 +31,6 @@ data class WuNotif(
     val clearable: Boolean,
     /** What the app opens when its notification is touched (null: we open the app itself). */
     val intent: PendingIntent? = null,
-    /** The app asked for its notification to go once touched. */
-    val autoCancel: Boolean = false,
     /** A conversation's last messages (who, what), oldest first; empty for other notifications. */
     val messages: List<Pair<String, String>> = emptyList(),
     /** Its buttons (« Marquer comme lu »…), not the answer. */
@@ -76,7 +74,8 @@ object NotificationStore {
     fun refreshFrom(s: WuNotificationService) {
         val active = runCatching { s.activeNotifications?.toList() }.getOrNull() ?: return
         hidden.retainAll(active.map { it.key }.toSet())
-        val mapped = active.filter { it.key !in hidden }.mapNotNull { toWuNotif(s, it) }.sortedByDescending { it.whenMs }
+        val shown = active.filter { it.key !in hidden && !muted(s, it) }
+        val mapped = shown.mapNotNull { toWuNotif(s, it) }.sortedByDescending { it.whenMs }
         items.clear()
         items.addAll(mapped)
     }
@@ -84,6 +83,7 @@ object NotificationStore {
     /** One notification posted or changed: only it is read again (media and downloads change many times a second). */
     fun posted(s: WuNotificationService, sbn: StatusBarNotification) {
         if (sbn.key in hidden) return
+        if (muted(s, sbn)) { items.removeAll { it.key == sbn.key }; return }
         val n = runCatching { toWuNotif(s, sbn) }.getOrNull()
         val at = items.indexOfFirst { it.key == sbn.key }
         when {
@@ -96,6 +96,19 @@ object NotificationStore {
             }
         }
     }
+
+    /**
+     * Switched off in Réglages ([NotifMute]): hidden here, and cleared from
+     * Android too when Android allows it (not a permanent one).
+     */
+    private fun muted(s: WuNotificationService, sbn: StatusBarNotification): Boolean {
+        val off = runCatching { NotifMute.isOff(s, sbn.packageName, sbn.notification?.channelId.orEmpty()) }.getOrDefault(false)
+        if (off && sbn.isClearable) runCatching { s.cancelNotification(sbn.key) }
+        return off
+    }
+
+    /** What is switched off changed: everything read again. */
+    fun reread() { service?.let(::refreshFrom) }
 
     /** One notification gone. */
     fun removed(key: String) {
@@ -124,15 +137,19 @@ object NotificationStore {
             n.intent.send(context, 0, null, null, null, null, options)
         }.isSuccess
         val opened = sent || Installed.launch(context, n.pkg)
-        if (opened && n.autoCancel && n.clearable) dismiss(n.key)
+        // Seen: it goes (a permanent one stays, its app keeps it).
+        if (opened) done(n)
         return opened
     }
 
-    /** One of its buttons, as if touched in Android's shade. */
+    /** One of its buttons, as if touched in Android's shade: dealt with, it goes. */
     fun act(context: Context, n: WuNotif, action: Notification.Action): Boolean {
         val pi = action.actionIntent ?: return false
-        return runCatching { pi.send(context, 0, null, null, null, null, lend()) }.isSuccess
+        return runCatching { pi.send(context, 0, null, null, null, null, lend()) }.isSuccess.also { if (it) done(n) }
     }
+
+    /** Seen, answered or dealt with from WuOS: gone from the panel and from Android, unless permanent. */
+    private fun done(n: WuNotif) { if (n.clearable) dismiss(n.key) }
 
     /** Answers [text] through the app's own « Répondre » (what Android's shade does). */
     fun reply(context: Context, n: WuNotif, text: String): Boolean {
@@ -141,7 +158,7 @@ object NotificationStore {
         val pi = action.actionIntent ?: return false
         val intent = Intent()
         RemoteInput.addResultsToIntent(inputs, intent, Bundle().apply { inputs.forEach { putCharSequence(it.resultKey, text) } })
-        return runCatching { pi.send(context, 0, intent, null, null, null, lend()) }.isSuccess
+        return runCatching { pi.send(context, 0, intent, null, null, null, lend()) }.isSuccess.also { if (it) done(n) }
     }
 
     /** WuOS is in front: it lends its right to start an activity (Android 14+). */
@@ -173,7 +190,6 @@ object NotificationStore {
             whenMs = sbn.notification.`when`.takeIf { it > 0 } ?: sbn.postTime,
             clearable = sbn.isClearable,
             intent = sbn.notification.contentIntent,
-            autoCancel = sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
             messages = messagesOf(extras),
             actions = all.filter { it !== reply && it.actionIntent != null && !it.title.isNullOrBlank() }.take(3),
             reply = reply,

@@ -148,7 +148,7 @@ fun DrawScope.drawPaw(c: Offset, s: Float, color: Color, angle: Float = 0f) {
 
 /** Animations on in Android, and no battery saving. */
 @Composable
-private fun rememberLively(): Boolean {
+internal fun rememberLively(): Boolean {
     val context = LocalContext.current
     return remember { lively(context) }
 }
