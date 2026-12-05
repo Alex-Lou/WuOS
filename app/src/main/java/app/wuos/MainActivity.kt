@@ -313,8 +313,8 @@ class MainActivity : ComponentActivity() {
                     val drawersShown by remember { derivedStateOf { drawers.progress > 0f } }
                     val homeCovered by remember { derivedStateOf { drawers.progress >= 1f && !drawers.held } }
                     val panelShown by remember { derivedStateOf { panel.progress > 0f } }
-                    // The drawers' silk sheet: pulled off to a point under the thumb, unfolded from it.
-                    val silk = app.wuos.ui.rememberSilk(drawers)
+                    // The drawers' silk sheet (Personnaliser): pulled off to a point under the thumb, unfolded from where the thumb is.
+                    val silk = app.wuos.ui.rememberSilk(drawers, on = model.prefs.silkDrawers)
                     val blurs = app.wuos.ui.veilBlurs(silk.lively)
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal

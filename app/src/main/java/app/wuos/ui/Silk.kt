@@ -44,8 +44,9 @@ import kotlin.math.sqrt
  * The drawers as a silk sheet: a grid of [COLS]×[ROWS] cells over the
  * screen, each point on a spring. Pulled off ([s] going to 1), the sheet
  * goes to one point on the floor under the thumb, the part held first, the
- * rest following, narrowing into a funnel of regular folds. Pulled back
- * ([s] going to 0), it unfolds from that point, the far edge last.
+ * rest following, narrowing into a funnel of regular folds. Opened
+ * ([s] going from 1 to 0), it comes out of the point under the thumb, the
+ * part near it first, the far edge last.
  * Pure arithmetic (px), tested on its own; [SilkSheet] draws it.
  */
 class Cloth {
@@ -110,6 +111,7 @@ class Cloth {
     }
 
     private fun targets(s: Float) {
+        if (!closing) { unfolding(s); return }
         val x0 = gx * w; val y0 = gy * h; val floor = h - 14f * u; val far = hypot(w, h)
         // The funnel's top rises as it is pulled: above, the sheet keeps its width; in it, it narrows to the point.
         // Laid out (s 0), it is below the screen: the sheet is flat, the drawers themselves.
@@ -125,6 +127,24 @@ class Cloth {
             var x = x0 + (ax - x0) * (1f - 0.95f * wy.pow(GATHER))
             val ph = (ax / w) * FOLDS * 2f * PI.toFloat() + (ay / h) * 0.9f
             val fo = min(1f, wy * 3f) * (1f - wy * 0.7f)
+            x += sin(ph) * FOLD_AMP * u * fo
+            tx[k] = x; ty[k] = y; fold[k] = cos(ph) * fo
+        }
+    }
+
+    /** Unfolding: the sheet comes out of the point under the thumb, the part near it first, the far edge last. */
+    private fun unfolding(s: Float) {
+        val x0 = gx * w; val y0 = gy * h; val far = hypot(w, h)
+        for (k in 0 until n) {
+            val ax = rx[k]; val ay = ry[k]
+            val lag = 0.5f * hypot((ax - x0) * 0.8f, ay - y0) / far
+            val t = min(1f, s / (1f - lag * 0.25f))
+            val e = t * t * (3f - 2f * t) * 0.55f + t * 0.45f
+            var x = x0 + (ax - x0) * (1f - e)
+            val y = y0 + (ay - y0) * (1f - e)
+            val ph = (ax / w) * FOLDS * 2f * PI.toFloat() + (ay / h) * 0.9f
+            // Folded while it comes out; none left once all in the hand (a point) or laid out.
+            val fo = min(1f, e * 3f) * min(1f, (1f - e) * 1.5f)
             x += sin(ph) * FOLD_AMP * u * fo
             tx[k] = x; ty[k] = y; fold[k] = cos(ph) * fo
         }
@@ -182,8 +202,8 @@ class Silk internal constructor(val curtain: Curtain, internal val layer: Graphi
 }
 
 @Composable
-fun rememberSilk(curtain: Curtain): Silk {
-    val lively = rememberLively()
+fun rememberSilk(curtain: Curtain, on: Boolean = true): Silk {
+    val lively = rememberLively() && on
     val layer = rememberGraphicsLayer()
     val silk = remember(curtain) { Silk(curtain, layer) }
     silk.lively = lively
@@ -194,7 +214,7 @@ fun rememberSilk(curtain: Curtain): Silk {
         fun takeHold() {
             cloth.closing = curtain.progress > 0.5f
             cloth.gx = curtain.thumbX
-            cloth.gy = if (cloth.closing) curtain.thumbY else 1f
+            cloth.gy = curtain.thumbY
         }
         while (true) {
             // Asleep until the curtain moves.

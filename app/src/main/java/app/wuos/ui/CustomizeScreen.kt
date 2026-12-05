@@ -119,6 +119,8 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                     SceneGlyph(s, Modifier.size(width = 72.dp, height = 46.dp))
                 }
                 if (prefs.liveScene != Prefs.LiveScene.NONE) Hint("Il bouge derrière l'accueil, aux couleurs du thème. Pour la batterie : 30 images par seconde, en pause dès que l'accueil est caché, et remplacé par le fond du thème en économie d'énergie ou sous 20 %.")
+                Title("Tiroirs")
+                Toggle("Drap de soie (sinon, simple glissé)", prefs.silkDrawers) { set(prefs.copy(silkDrawers = it)) }
             }
 
             Category(WuIcons.text, "Texte", nameOf(prefs.font) + " · " + sizeNames.first { it.first == prefs.textSize }.second, open == "text", { toggle("text") }) {

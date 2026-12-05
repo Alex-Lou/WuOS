@@ -63,6 +63,18 @@ class ClothTest {
     }
 
     @Test
+    fun openingItComesOutOfThePointUnderTheThumb() {
+        val c = cloth(gx = 0.3f, gy = 0.4f, closing = false)
+        c.place(1f)
+        for (k in 0 until c.n) {
+            assertEquals(0.3f * sw, c.px[k], 1f)
+            assertEquals(0.4f * sh, c.py[k], 1f)
+        }
+        c.place(0f)
+        for (k in 0 until c.n) assertEquals(c.ry[k], c.py[k], 0.5f)
+    }
+
+    @Test
     fun itComesToRest() {
         val c = cloth()
         c.place(0.4f)

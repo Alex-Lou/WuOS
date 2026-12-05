@@ -54,6 +54,8 @@ data class Prefs(
     val tilt: Boolean = true,
     /** An animated background behind the home (Nyx's scenes), or none. */
     val liveScene: LiveScene = LiveScene.NONE,
+    /** The drawers come and go as a silk sheet; off, they simply slide. */
+    val silkDrawers: Boolean = true,
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,

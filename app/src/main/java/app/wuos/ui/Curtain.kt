@@ -203,9 +203,10 @@ class HomeCurtains(private val drawers: Curtain, private val panel: Curtain) {
     private val holding get() = (drawers.held && drawers.progress > 0f) || (panel.held && panel.progress > 0f)
 
     val nested: NestedScrollConnection = object : NestedScrollConnection {
-        // A curtain already moving takes the thumb before the home scrolls.
+        // A curtain already moving takes the thumb before the home scrolls; and the thumb
+        // going up raises the drawers from anywhere (the home does not scroll that way).
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-            if (source == NestedScrollSource.UserInput && holding) Offset(0f, move(available.y)) else Offset.Zero
+            if (source == NestedScrollSource.UserInput && (holding || available.y < 0f)) Offset(0f, move(available.y)) else Offset.Zero
 
         // The home at its top (thumb down) or its bottom (thumb up): a curtain starts.
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
