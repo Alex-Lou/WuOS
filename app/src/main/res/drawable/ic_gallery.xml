@@ -1,0 +1,22 @@
+<!-- Galerie: a photo (sun over two hills) on a dark WuOS tile (WuOS's own gallery). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M28,22 L80,22 A8,8 0 0 1 88,30 L88,78 A8,8 0 0 1 80,86 L28,86 A8,8 0 0 1 20,78 L20,30 A8,8 0 0 1 28,22 Z" />
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M30,30 L78,30 A2,2 0 0 1 80,32 L80,76 A2,2 0 0 1 78,78 L30,78 A2,2 0 0 1 28,76 L28,32 A2,2 0 0 1 30,30 Z" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M64,36 A6,6 0 1 1 64,48 A6,6 0 1 1 64,36 Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M28,70 L44,50 L58,66 L64,60 L80,74 L80,76 A2,2 0 0 1 78,78 L30,78 A2,2 0 0 1 28,76 Z" />
+</vector>

@@ -1,0 +1,19 @@
+<!-- Dictaphone: a red record dot and a wave of voice, on a dark WuOS tile (WuOS's own Dictaphone). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M22,48 A3,3 0 0 1 28,48 L28,60 A3,3 0 0 1 22,60 Z M32,38 A3,3 0 0 1 38,38 L38,70 A3,3 0 0 1 32,70 Z M42,28 A3,3 0 0 1 48,28 L48,80 A3,3 0 0 1 42,80 Z M52,40 A3,3 0 0 1 58,40 L58,68 A3,3 0 0 1 52,68 Z M62,32 A3,3 0 0 1 68,32 L68,76 A3,3 0 0 1 62,76 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M72,46 A3,3 0 0 1 78,46 L78,62 A3,3 0 0 1 72,62 Z" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M84,18 A6,6 0 1 1 84,30 A6,6 0 1 1 84,18 Z" />
+</vector>

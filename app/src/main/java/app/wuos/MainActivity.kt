@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
 import app.wuos.ui.CalcScreen
+import app.wuos.ui.GalleryScreen
+import app.wuos.ui.VoiceScreen
 import app.wuos.ui.MailScreen
 import app.wuos.ui.QuickPanel
 import app.wuos.ui.SecurityLabyrinthScreen
@@ -74,7 +76,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail, Voice, Gallery }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -116,6 +118,8 @@ class MainActivity : ComponentActivity() {
         // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.
         // A mail notification: WuMail, which opens that mail.
         if (app.wuos.mail.MailOpen.pending != null) model.want = WuModel.Want.MAIL
+        // The Dictaphone's notification: back to the Dictaphone.
+        if (openVoice) { openVoice = false; model.want = WuModel.Want.VOICE }
         app.wuos.sms.OpenThread.take()?.let { number ->
             if (number.isBlank()) { model.phone.close() } else model.phone.openWith(number)
             app.wuos.sms.OpenThread.draft?.let { model.phone.draft = it; app.wuos.sms.OpenThread.draft = null }
@@ -123,11 +127,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var openVoice = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startedAsHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
         intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         intent?.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
+        if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
         if (savedInstanceState == null) sayIfUpdated()
@@ -204,6 +211,8 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.REMOTE -> screen = Screen.Remote
                             WuModel.Want.CALC -> screen = Screen.Calc
                             WuModel.Want.MAIL -> screen = Screen.Mail
+                            WuModel.Want.VOICE -> screen = Screen.Voice
+                            WuModel.Want.GALLERY -> screen = Screen.Gallery
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
@@ -308,6 +317,8 @@ class MainActivity : ComponentActivity() {
                                 Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
                                 Screen.Calc -> CalcScreen(onBack = { screen = Screen.Home })
                                 Screen.Mail -> MailScreen(onBack = { screen = Screen.Home })
+                                Screen.Voice -> VoiceScreen(onBack = { screen = Screen.Home })
+                                Screen.Gallery -> GalleryScreen(onBack = { screen = Screen.Home })
                                 Screen.Contacts -> ContactsScreen(
                                     model.phone,
                                     onBack = { screen = Screen.Home },
@@ -342,6 +353,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         intent.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
+        if (intent.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false)) openVoice = true
     }
 
     /**

@@ -37,6 +37,16 @@
     <!-- WuOS as the phone app (only if chosen in Réglages, Android asks): its own call screen,
          over the lock screen, dark near the ear, and its notification (Répondre / Raccrocher). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Galerie: the phone's photos and videos; « Gestion des médias » (asked once, Android 12+)
+         lets the bin and moves go without Android's « Autoriser ? » window. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_MEDIA" tools:ignore="ProtectedPermissions" />
+    <!-- Dictaphone: the microphone, on with the screen off (its notification shows it). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- WuOS as the SMS app (only if chosen in Réglages, Android asks): receives the SMS and keeps
@@ -268,6 +278,11 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".mail.MailReadReceiver" android:exported="false" />
+        <!-- Dictaphone: recording on with the screen off or WuOS left. -->
+        <service
+            android:name=".voice.RecordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- MMS: Android's answers (downloaded, sent), « Réessayer », and our files handed to its MMS service. -->
         <receiver android:name=".sms.MmsDownloadedReceiver" android:exported="false" />
         <receiver android:name=".sms.MmsSentReceiver" android:exported="false" />
