@@ -14,7 +14,7 @@ class LookTest {
         assertEquals(1, byName["version"])
         assertEquals("PAPER", byName["theme"])
         assertEquals(1, byName["light"])
-        assertEquals(0xFFEDD8CF.toInt(), byName["bg"])
+        assertEquals(0xFFE2CDC3.toInt(), byName["bg"])
         assertEquals("ROUND", byName["font"])
         assertEquals(150, byName["weightBoost"])
     }
