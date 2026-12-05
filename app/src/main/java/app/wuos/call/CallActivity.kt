@@ -49,12 +49,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import app.wuos.phone.Numbers
 import app.wuos.phone.PhoneData
 import app.wuos.ui.SimChip
@@ -187,8 +182,8 @@ private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
 
         if (state == Call.STATE_RINGING) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Round("Refuser", HangUp, hangUp = true) { Calls.decline(call) }
-                Round("Répondre", Answer) { Calls.answer(call) }
+                Paw("Refuser", pawHangUp, hangUp = true, pulse = false) { Calls.decline(call) }
+                Paw("Répondre", pawAnswer, hangUp = false, pulse = true) { Calls.answer(call) }
             }
         } else {
             if (pad) Keypad { Calls.tone(call, it) }
@@ -200,28 +195,9 @@ private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
                     if (state == Call.STATE_HOLDING) call.unhold() else call.hold()
                 }
             }
-            Round("Raccrocher", HangUp, hangUp = true) { Calls.hangUp(call) }
+            Paw("Raccrocher", pawHangUp, hangUp = true, pulse = false) { Calls.hangUp(call) }
         }
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-/** The call buttons' colours: green to answer, red to refuse or hang up (the same as the phone's keypad). */
-private val Answer = Brush.verticalGradient(listOf(Color(0xFF9FE6D0), Color(0xFF4FB497)))
-private val HangUp = Brush.verticalGradient(listOf(Color(0xFFFF8A97), Color(0xFFE2445A)))
-
-@Composable
-private fun Round(label: String, brush: Brush, hangUp: Boolean = false, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(72.dp).clip(CircleShape).background(brush).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            // The handset; turned down to hang up.
-            Icon(Icons.Filled.Call, contentDescription = null, tint = if (hangUp) Color.White else Color(0xFF0E2A22),
-                modifier = Modifier.size(32.dp).rotate(if (hangUp) 135f else 0f))
-        }
-        Text(label, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
