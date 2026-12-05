@@ -11,7 +11,8 @@ class KeyboardChoiceTest {
         val old = KeyboardChoice(style = KeyboardStyle.CUSTOM, particles = Particles.LOW, custom = CustomKeys(top = 1, bottom = 2, way = GradientWay.ACROSS, key = 3, action = 4))
         val now = old.migrated()
         assertEquals(KeyboardStyle.MATCHED, now.style)
-        assertFalse(now.themed)
+        assertEquals(ColourMode.MINE, now.colours)
+        assertNull(now.themed)
         assertEquals(Particles.LOW, now.particles)
         assertEquals(OwnColours(Backdrop.GRADIENT, 1, 2, GradientWay.ACROSS, keys = 3, particles = 4), now.own)
         assertNull(now.custom)
@@ -19,8 +20,15 @@ class KeyboardChoiceTest {
 
     @Test
     fun aChoiceOfToday_staysAsItIs() {
-        val c = KeyboardChoice(style = KeyboardStyle.NEON, themed = false)
+        val c = KeyboardChoice(style = KeyboardStyle.NEON, colours = ColourMode.ORIGINAL)
         assertEquals(c, c.migrated())
+    }
+
+    @Test
+    fun theThemeSwitchOfYesterdayBecomesAColourMode() {
+        assertEquals(ColourMode.MINE, KeyboardChoice(themed = false).migrated().colours)
+        assertEquals(ColourMode.THEME, KeyboardChoice(themed = true).migrated().colours)
+        assertNull(KeyboardChoice(themed = true).migrated().themed)
     }
 
     @Test

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -211,7 +213,7 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 Toggle("Dessins des apps aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
             }
 
-            KeyboardCategory(prefs, open == "keyboard") { toggle("keyboard") }
+            KeyboardCategory(open == "keyboard") { toggle("keyboard") }
 
             Category(WuIcons.widgets, "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
                 Widget(WuIcons.clock, "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
@@ -984,44 +986,78 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
 
 
 /**
- * The keyboard, in three lines: its style, how much its effects show, and
- * « Aux couleurs du thème » (on: the style's colours turned to the theme's
- * hue; off: the style's own, and « Mes couleurs » to change its background,
- * its keys, its particles). Kept apart (see KeyboardChoice).
+ * The keyboard, in three numbered blocks, every choice in sight: 1. its
+ * style (all of them side by side, small), 2. its effects at a touch
+ * (Aucun, Léger, Moyen, Fort), 3. its colours (Du thème, D'origine, Les
+ * miennes: then its background, its keys and its particles). Kept apart
+ * (see KeyboardChoice).
  */
 @Composable
-private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) {
+private fun KeyboardCategory(open: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     var choice by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
     val set = { c: app.wuos.keyboard.KeyboardChoice -> choice = c; app.wuos.keyboard.KeyboardChoice.save(context, c) }
-    fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.themed, choice.own)
-    val colours = if (choice.themed) "couleurs du thème" else "mes couleurs"
-    Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · $colours", open, onToggle) {
+    fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.colours, choice.own)
+    Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · ${choice.colours.label.lowercase()}", open, onToggle) {
         // The keyboard as it will be, redrawn at each change.
-        KeysPreview(look(choice.style), Modifier.padding(top = 4.dp, bottom = 6.dp))
-        // 1. The style.
-        MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
-        IconDropdown(app.wuos.keyboard.KeyboardStyle.shown.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
-            MiniKeys(look(st))
+        KeysPreview(look(choice.style), Modifier.padding(top = 4.dp, bottom = 4.dp))
+        Block(1, "Style", choice.style.label) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.wuos.keyboard.KeyboardStyle.shown.forEach { st ->
+                    val on = st == choice.style
+                    Column(
+                        Modifier.width(80.dp).clip(RoundedCornerShape(14.dp)).border(2.dp, if (on) Wu.teal else Wu.line, RoundedCornerShape(14.dp))
+                            .selectable(selected = on, role = Role.RadioButton) { set(choice.copy(style = st)) }.padding(5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MiniKeys(look(st))
+                        Text(st.label, color = if (on) Wu.teal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                            maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
         }
-        // 2. How much the effects show (petals, arcs, sparks…).
-        MonoLabel("Intensité des effets", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
-        Segments(app.wuos.keyboard.Particles.entries.map { it to "${(it.strength * 100).toInt()} %" }, choice.particles) { set(choice.copy(particles = it)) }
-        // 3. The colours: the theme's, or the style's own with mine over them.
-        Spacer(Modifier.height(10.dp))
-        Toggle("Aux couleurs du thème", choice.themed) { set(choice.copy(themed = it)) }
-        if (!choice.themed) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
-        Hint("Appui long sur ☺ : style suivant.")
+        Block(2, "Effets au toucher", "pétales, éclairs, étincelles…") {
+            Segments(app.wuos.keyboard.Particles.entries.map { it to it.label }, choice.particles, { "${(it.strength * 100).toInt()} %" }) { set(choice.copy(particles = it)) }
+        }
+        Block(3, "Couleurs", null) {
+            Segments(app.wuos.keyboard.ColourMode.entries.map { it to it.label }, choice.colours) { set(choice.copy(colours = it)) }
+            Hint(choice.colours.hint)
+            if (choice.colours == app.wuos.keyboard.ColourMode.MINE) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
+        }
+        Hint("Appui long sur ☺ dans le clavier : style suivant.")
+    }
+}
+
+/** One numbered block of the keyboard's settings: its number, its name, a word on the right, then its choices. */
+@Composable
+private fun Block(n: Int, title: String, aside: String?, content: @Composable () -> Unit) {
+    Column(
+        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Wu.elev1)
+            .border(1.dp, Wu.line, RoundedCornerShape(18.dp)).padding(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(Wu.elev2), contentAlignment = Alignment.Center) {
+                Text("$n", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp).weight(1f))
+            if (aside != null) Text(aside, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1)
+        }
+        content()
     }
 }
 
 /** A row of choices side by side, the chosen one outlined. */
 @Composable
-private fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun <T> Segments(options: List<Pair<T, String>>, selected: T, under: ((T) -> String)? = null, onSelect: (T) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (value, label) ->
-            Choice(value == selected, Modifier.weight(1f).height(48.dp), onClick = { onSelect(value) }) {
-                Text(label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+            val on = value == selected
+            Choice(on, Modifier.weight(1f).heightIn(min = 48.dp), onClick = { onSelect(value) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                    under?.let { Text(it(value), color = if (on) Wu.teal else Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1) }
+                }
             }
         }
     }
@@ -1034,13 +1070,13 @@ private val KEYBOARD_BACKGROUNDS = listOf(
 ) + ACCENTS
 
 /**
- * « Mes couleurs », over the style's own: the background (the style's, one
+ * « Les miennes », over the style's own: the background (the style's, one
  * colour, or two in a gradient and its way), the keys, the particles. Each
- * starts on « Du style »: nothing changes until a colour is touched.
+ * starts on « D'origine »: nothing changes until a colour is touched.
  */
 @Composable
 private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.wuos.keyboard.OwnColours) -> Unit) {
-    MonoLabel("Fond", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+    OwnLine("Fond")
     Segments(app.wuos.keyboard.Backdrop.entries.map { it to it.label }, own.backdrop) { onChange(own.copy(backdrop = it)) }
     when (own.backdrop) {
         app.wuos.keyboard.Backdrop.STYLE -> {}
@@ -1057,11 +1093,16 @@ private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.w
             Segments(app.wuos.keyboard.GradientWay.entries.map { it to it.label }, own.way) { onChange(own.copy(way = it)) }
         }
     }
-    MonoLabel("Touches", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
-    ColorPicker(own.keys, "Du style", BUBBLE_COLORS) { onChange(own.copy(keys = it)) }
-    MonoLabel("Particules", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
-    ColorPicker(own.particles, "Du style", ACCENTS + 0xFFFFFFFF) { onChange(own.copy(particles = it)) }
+    OwnLine("Touches")
+    ColorPicker(own.keys, "D'origine", BUBBLE_COLORS) { onChange(own.copy(keys = it)) }
+    OwnLine("Particules")
+    ColorPicker(own.particles, "D'origine", ACCENTS + 0xFFFFFFFF) { onChange(own.copy(particles = it)) }
 }
+
+/** The name of one line of « Les miennes ». */
+@Composable
+private fun OwnLine(name: String) =
+    Text(name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 2.dp, top = 16.dp, bottom = 8.dp))
 
 /** A style in small: three keys and the action key, on the keyboard's background. */
 @Composable

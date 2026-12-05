@@ -9,7 +9,7 @@ enum class KeyboardStyle(val label: String) {
     MATCHED("Assorti"), TINTED("Teinté"), GRADIENT("Dégradé"), NEON("Néon"), PASTEL("Pastel"), CONTRAST("Contraste fort"), PAWS("Patounes"),
     WOLF("Loup"), CYBER("Cyber"), GLASS("Verre"), CARBON("Carbone"), PETAL("Pétale"), PEARL("Nacre"), PLUM("Prune & or"),
 
-    /** The old « Sur mesure », now « Mes couleurs »: only read from an older keyboard.json, then turned into those (see [KeyboardChoice.load]). */
+    /** The old « Sur mesure », now « Les miennes »: only read from an older keyboard.json, then turned into those (see [KeyboardChoice.load]). */
     CUSTOM("Sur mesure"),
     ;
 
@@ -24,10 +24,10 @@ enum class KeyboardStyle(val label: String) {
  * particles passing over the keyboard): none, a third, a little over half,
  * all. The touched key's ring and the big letter above it always stay.
  */
-enum class Particles(val label: String, val strength: Float) { NONE("Aucune", 0f), LOW("Discrète", 0.3f), SOFT("Douce", 0.6f), STRONG("Forte", 1f) }
+enum class Particles(val label: String, val strength: Float) { NONE("Aucun", 0f), LOW("Léger", 0.3f), SOFT("Moyen", 0.6f), STRONG("Fort", 1f) }
 
 /** Which way a background in two colours goes from the first to the second. */
-enum class GradientWay(val label: String) { DOWN("Vertical"), ACROSS("Horizontal"), DIAGONAL("Diagonal") }
+enum class GradientWay(val label: String) { DOWN("↓ Vertical"), ACROSS("→ Horizontal"), DIAGONAL("↘ Diagonal") }
 
 /** The old « Sur mesure » colours (ARGB), only read from an older keyboard.json (see [KeyboardChoice.load]). */
 @Serializable
@@ -37,10 +37,20 @@ data class CustomKeys(
 )
 
 /** The keyboard's background, when it is not in the theme's colours: the style's own, one colour, or two in a gradient. */
-enum class Backdrop(val label: String) { STYLE("Du style"), SOLID("Uni"), GRADIENT("Dégradé") }
+enum class Backdrop(val label: String) { STYLE("D'origine"), SOLID("Uni"), GRADIENT("Dégradé") }
 
 /**
- * « Mes couleurs », over a style when « Aux couleurs du thème » is off: its
+ * The keyboard's colours: the style's turned to the theme's hue (the
+ * default), the style's own as it was drawn, or « Les miennes » ([OwnColours]).
+ */
+enum class ColourMode(val label: String, val hint: String) {
+    THEME("Du thème", "Le style prend la teinte de ton thème WuOS. Ses effets restent."),
+    ORIGINAL("D'origine", "Les vraies couleurs du style, comme il a été dessiné."),
+    MINE("Les miennes", "Tu choisis toi-même le fond, les touches et les particules."),
+}
+
+/**
+ * « Les miennes », over a style ([ColourMode.MINE]): its
  * background ([backdrop], from [bg1], to [bg2] the [way] it goes), its keys,
  * its particles (ARGB; null: the style's own).
  */
@@ -52,8 +62,9 @@ data class OwnColours(
 
 /**
  * The keyboard's own look: its style, how much its effects show, and its
- * colours: shifted to the theme's ([themed], the default), else the style's
- * own with [own] over them. In a small file of its own, written by
+ * colours ([colours]: the theme's hue, the style's own, or mine, [own]).
+ * [themed] is only read from an older keyboard.json (false: mine).
+ * In a small file of its own, written by
  * Personnaliser and by the keyboard (☺ held down), read each time the
  * keyboard opens: the keyboard runs apart from WuOS, so it never writes
  * WuOS's settings.
@@ -61,17 +72,22 @@ data class OwnColours(
 @Serializable
 data class KeyboardChoice(
     val style: KeyboardStyle = KeyboardStyle.MATCHED, val custom: CustomKeys? = null,
-    val particles: Particles = Particles.SOFT, val themed: Boolean = true, val own: OwnColours = OwnColours(),
+    val particles: Particles = Particles.SOFT, val colours: ColourMode = ColourMode.THEME, val own: OwnColours = OwnColours(),
+    val themed: Boolean? = null,
 ) {
     /**
-     * An older « Sur mesure » turned into « Mes couleurs », as close as they
-     * go: its background, its keys, its Entrée's colour for the particles.
+     * An older choice made today's: « Sur mesure » turned into « Les miennes »,
+     * as close as they go (its background, its keys, its Entrée's colour for
+     * the particles); « Du thème » off turned into « Les miennes ».
      */
     fun migrated(): KeyboardChoice {
-        if (style != KeyboardStyle.CUSTOM) return if (custom == null) this else copy(custom = null)
+        if (style != KeyboardStyle.CUSTOM) {
+            if (custom == null && themed == null) return this
+            return copy(custom = null, themed = null, colours = if (themed == false) ColourMode.MINE else colours)
+        }
         val c = custom ?: CustomKeys()
         return KeyboardChoice(
-            style = KeyboardStyle.MATCHED, particles = particles, themed = false,
+            style = KeyboardStyle.MATCHED, particles = particles, colours = ColourMode.MINE,
             own = OwnColours(Backdrop.GRADIENT, c.top, c.bottom, c.way, keys = c.key, particles = c.action),
         )
     }

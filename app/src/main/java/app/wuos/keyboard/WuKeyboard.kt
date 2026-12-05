@@ -562,7 +562,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         applyLook(prefs)
         state.style = choice.style
         state.particles = choice.particles
-        state.themed = choice.themed
+        state.colours = choice.colours
         state.own = choice.own
         takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)

@@ -61,9 +61,9 @@ internal class Sparks {
 
     val alive: Boolean get() = all.isNotEmpty()
 
-    /** The style's colours turned round the wheel by this many degrees (« Aux couleurs du thème »). */
+    /** The style's colours turned round the wheel by this many degrees (« Du thème »). */
     var shift = 0f
-    /** One colour for every particle (« Mes couleurs »), else null. */
+    /** One colour for every particle (« Les miennes »), else null. */
     var only: Color? = null
 
     /** A colour of the style's own, in the theme's hues. */
