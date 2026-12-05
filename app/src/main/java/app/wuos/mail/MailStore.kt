@@ -39,19 +39,24 @@ class MailStore(context: Context) {
 
     fun role(role: String) = mailboxes.firstOrNull { it.role == role }
 
-    /** Logs in: kept on the phone only if the server said yes. */
-    suspend fun logIn(server: String, email: String, password: String): Boolean = work {
-        val login = MailAccount.Login(server.trim().trimEnd('/'), email.trim(), password)
-        val c = MailClient(login)
-        c.session()
-        client = c
-        account.login = login
-        this.email = login.email
-        loadFolders()
-        current = role("inbox") ?: mailboxes.firstOrNull()
-        loadLines()
-        MailWatch.schedule(app)
-    } != null
+    /**
+     * Logs in: kept on the phone only if the server said yes. Once it has, the
+     * login counts even if the first look at the folders fails: that is said
+     * on the list (and tried again each minute), not as a failed log in.
+     */
+    suspend fun logIn(server: String, email: String, password: String): Boolean {
+        val ok = work {
+            val login = MailAccount.Login(server.trim().trimEnd('/'), email.trim(), password)
+            val c = MailClient(login)
+            c.session()
+            client = c
+            account.login = login
+            this.email = login.email
+            MailWatch.schedule(app)
+        } != null
+        if (ok) refresh()
+        return ok
+    }
 
     fun logOut() {
         MailWatch.stop(app)
@@ -180,6 +185,7 @@ class MailStore(context: Context) {
         } catch (e: IOException) {
             problem = "Pas de réponse du serveur mail"; null
         } catch (e: Exception) {
+            android.util.Log.w("WuMail", "Unexpected answer", e)
             problem = "Réponse inattendue du serveur mail"; null
         } finally {
             busy = false
