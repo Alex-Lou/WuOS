@@ -90,6 +90,16 @@ class JmapTest {
         assertEquals("b", rich["textBody"]!!.jsonArray[0].jsonObject["partId"]!!.jsonPrimitive.content)
     }
 
+    @Test fun aDraftStaysInDraftsAndReplacesTheOldOne() {
+        val me = Identity("i1", "Cybwu", "cybwu@memocat.fr")
+        val call = Jmap.saveDraft("a1", me, emptyList(), emptyList(), "", "Pas fini", "dr", null, "", replaces = "old").second
+        val draft = call["create"]!!.jsonObject["draft"]!!.jsonObject
+        assertEquals(setOf("dr"), draft["mailboxIds"]!!.jsonObject.keys)
+        assertTrue("\$draft" in draft["keywords"]!!.jsonObject.keys)
+        assertEquals(listOf("old"), call["destroy"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertFalse("destroy" in Jmap.saveDraft("a1", me, emptyList(), emptyList(), "", "x", "dr", null, "", replaces = null).second)
+    }
+
     @Test fun aConversationIsEverythingFromOrToThePerson() {
         val q = Jmap.conversation("a1", "anya@memocat.fr")[0].second["filter"]!!.jsonObject
         assertEquals("OR", q["operator"]!!.jsonPrimitive.content)

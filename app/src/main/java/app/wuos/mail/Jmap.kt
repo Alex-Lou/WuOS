@@ -39,6 +39,8 @@ data class Mail(
     val id: String, val subject: String, val from: Address?, val to: List<Address>, val cc: List<Address>, val at: String,
     val text: String, val html: Boolean, val messageId: String?, val references: List<String>, val mailboxIds: Set<String>,
     val unread: Boolean = false, val flagged: Boolean = false,
+    /** Its HTML as written (bold, highlights…), when it has one; empty otherwise. */
+    val htmlText: String = "",
 )
 
 /** Who sends: the account's identity (its address and name). */
@@ -223,6 +225,40 @@ object Jmap {
         account: String, identity: Identity, to: List<Address>, cc: List<Address>, subject: String, text: String,
         drafts: String, sent: String?, replyTo: Mail?, html: String = "",
     ): Array<Triple<String, JsonObject, String>> {
+        val mail = draftMail(identity, to, cc, subject, text, drafts, replyTo, html)
+        return arrayOf(
+            Triple("Email/set", buildJsonObject { put("accountId", account); putJsonObject("create") { put("draft", mail) } }, "c"),
+            Triple("EmailSubmission/set", buildJsonObject {
+                put("accountId", account)
+                putJsonObject("create") { putJsonObject("s") { put("emailId", "#draft"); put("identityId", identity.id) } }
+                putJsonObject("onSuccessUpdateEmail") {
+                    putJsonObject("#s") {
+                        put("mailboxIds/$drafts", JsonNull)
+                        if (sent != null) put("mailboxIds/$sent", true)
+                        put("keywords/\$draft", JsonNull)
+                    }
+                }
+            }, "s"),
+        )
+    }
+
+    /**
+     * A mail kept in Drafts, not sent; [replaces]: the draft it was before
+     * (a mail cannot be changed once written: the old one goes, the new one stays).
+     */
+    fun saveDraft(
+        account: String, identity: Identity, to: List<Address>, cc: List<Address>, subject: String, text: String,
+        drafts: String, replyTo: Mail?, html: String, replaces: String?,
+    ) = Triple("Email/set", buildJsonObject {
+        put("accountId", account)
+        putJsonObject("create") { put("draft", draftMail(identity, to, cc, subject, text, drafts, replyTo, html)) }
+        if (replaces != null) putJsonArray("destroy") { add(JsonPrimitive(replaces)) }
+    }, "c")
+
+    /** The mail as written, in Drafts: what [send] sends and [saveDraft] keeps. */
+    private fun draftMail(
+        identity: Identity, to: List<Address>, cc: List<Address>, subject: String, text: String, drafts: String, replyTo: Mail?, html: String,
+    ): JsonObject {
         fun addresses(list: List<Address>) = buildJsonArray {
             list.forEach { a -> add(buildJsonObject { if (a.name.isNotBlank()) put("name", a.name); put("email", a.email) }) }
         }
@@ -245,20 +281,7 @@ object Jmap {
             // With its look (bold, highlights…): the same mail in HTML too; mail apps show that one.
             if (html.isNotBlank()) putJsonArray("htmlBody") { add(buildJsonObject { put("partId", "h"); put("type", "text/html") }) }
         }
-        return arrayOf(
-            Triple("Email/set", buildJsonObject { put("accountId", account); putJsonObject("create") { put("draft", mail) } }, "c"),
-            Triple("EmailSubmission/set", buildJsonObject {
-                put("accountId", account)
-                putJsonObject("create") { putJsonObject("s") { put("emailId", "#draft"); put("identityId", identity.id) } }
-                putJsonObject("onSuccessUpdateEmail") {
-                    putJsonObject("#s") {
-                        put("mailboxIds/$drafts", JsonNull)
-                        if (sent != null) put("mailboxIds/$sent", true)
-                        put("keywords/\$draft", JsonNull)
-                    }
-                }
-            }, "s"),
-        )
+        return mail
     }
 
     // ------------------------------------------------------------ what comes back
@@ -293,6 +316,7 @@ object Jmap {
         }
         // The plain text when the mail has one, else its HTML.
         val (text, html) = bodyOf("textBody")?.takeIf { it.first.isNotBlank() } ?: bodyOf("htmlBody") ?: ("" to false)
+        val htmlText = bodyOf("htmlBody")?.takeIf { it.second }?.first.orEmpty()
         return Mail(
             m.str("id")!!, m.str("subject").orEmpty(), addresses(m["from"]).firstOrNull(), addresses(m["to"]), addresses(m["cc"]),
             m.str("receivedAt").orEmpty(), text, html,
@@ -300,6 +324,7 @@ object Jmap {
             m["mailboxIds"]?.jsonObjectOrNull()?.keys.orEmpty(),
             unread = m["keywords"]?.jsonObjectOrNull()?.let { "\$seen" !in it.keys } ?: false,
             flagged = m["keywords"]?.jsonObjectOrNull()?.let { "\$flagged" in it.keys } ?: false,
+            htmlText = htmlText,
         )
     }
 

@@ -39,6 +39,24 @@ import java.util.Locale
 class RichEditor {
     private var view: EditText? = null
 
+    /** What the message starts with (a draft taken up), put in when the field is made. */
+    private var start: CharSequence = ""
+
+    /** Starts the message with a draft: its HTML (its look comes back), else its plain [text]. */
+    fun load(text: String, html: String) {
+        start = if (html.isBlank()) text else {
+            val t = android.text.SpannableStringBuilder(Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT))
+            while (t.isNotEmpty() && t.last().isWhitespace()) t.delete(t.length - 1, t.length)
+            // HTML keeps a colour without its softness: highlights made soft again, as the highlighters make them.
+            t.getSpans(0, t.length, BackgroundColorSpan::class.java).forEach { b ->
+                val a = t.getSpanStart(b); val e = t.getSpanEnd(b)
+                t.removeSpan(b)
+                t.setSpan(BackgroundColorSpan((b.backgroundColor and 0xFFFFFF) or 0x66000000), a, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            t
+        }
+    }
+
     /** Whether the message is being written (its frame lights up). */
     var focused by mutableStateOf(false)
         private set
@@ -154,6 +172,7 @@ class RichEditor {
                     setPadding(pad, pad, pad, pad)
                     setHint("Écris ton message…")
                     setOnFocusChangeListener { _, has -> focused = has }
+                    if (start.isNotEmpty()) setText(start)
                     // WuOS's words added to the menu of the text selected.
                     customSelectionActionModeCallback = object : ActionMode.Callback {
                         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {

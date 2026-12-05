@@ -90,6 +90,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -116,7 +117,18 @@ import kotlin.math.roundToInt
 private data class Original(val mail: Mail, val text: String)
 
 /** What « Écrire » starts from: empty, an answer ([replyTo]), or a mail passed on ([original] without [replyTo]). */
-private data class Draft(val to: String = "", val subject: String = "", val replyTo: Mail? = null, val original: Original? = null)
+private data class Draft(
+    val to: String = "", val subject: String = "", val replyTo: Mail? = null, val original: Original? = null,
+    /** A draft taken up: its id in Drafts, what it said, and its look. */
+    val cc: String = "", val text: String = "", val html: String = "", val draftId: String? = null,
+)
+
+/** A mail of Drafts, back in the form to go on writing it. Its thread is kept (the mail it answers). */
+private fun draftOf(m: Mail) = Draft(
+    to = m.to.joinToString(", ", transform = ::written), subject = m.subject, cc = m.cc.joinToString(", ", transform = ::written),
+    text = m.text, html = m.htmlText, draftId = m.id,
+    replyTo = m.references.lastOrNull()?.let { id -> Mail("", "", null, emptyList(), emptyList(), "", "", false, id, m.references.dropLast(1), emptySet()) },
+)
 
 /** A short word at the bottom (« 3 mails à la corbeille »), with « Annuler » when the last move can be undone. */
 private data class Note(val text: String, val undo: Boolean = false, val at: Long = System.nanoTime())
@@ -151,7 +163,7 @@ fun MailScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             when {
                 !loggedIn -> LogIn(store, onBack) { loggedIn = true }
-                draft != null -> Write(store, draft!!) { sent -> draft = null; if (sent) note = Note("Envoyé") }
+                draft != null -> Write(store, draft!!) { said -> draft = null; said?.let { note = Note(it) } }
                 settings -> MailSettings(store, onBack = { settings = false }, onLogOut = { settings = false; store.logOut(); loggedIn = false })
                 store.opened != null -> Reading(store, store.opened!!, onWrite = { draft = it }, onNote = { note = it }, onAsk = { ask = it })
                 else -> Inbox(store, onBack, onWrite = { draft = it }, onSettings = { settings = true }, onNote = { note = it }, onAsk = { ask = it })
@@ -174,6 +186,11 @@ fun MailScreen(onBack: () -> Unit) {
             dismissButton = { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ask = null }.padding(12.dp)) },
         )
+    }
+    // A mail of Drafts opened (from its folder or a search): back in the form, to go on writing it.
+    LaunchedEffect(store.opened) {
+        val m = store.opened ?: return@LaunchedEffect
+        if (store.role("drafts")?.id in m.mailboxIds) { store.opened = null; draft = draftOf(m) }
     }
     // A mail touched in its notification: opened here.
     LaunchedEffect(app.wuos.mail.MailOpen.pending, loggedIn) {
@@ -1006,18 +1023,40 @@ private fun quoteHtml(o: Original) = "<p>" + Html.escapeHtml(quoteHead(o.mail)) 
  * the mail answered or passed on in a last frame. Sent as text and HTML.
  */
 @Composable
-private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: (sent: Boolean) -> Unit) {
+private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: (said: String?) -> Unit) {
     val scope = rememberCoroutineScope()
     var to by rememberSaveable { mutableStateOf(start.to) }
-    var cc by rememberSaveable { mutableStateOf("") }
-    var withCc by rememberSaveable { mutableStateOf(false) }
+    var cc by rememberSaveable { mutableStateOf(start.cc) }
+    var withCc by rememberSaveable { mutableStateOf(start.cc.isNotEmpty()) }
     var subject by rememberSaveable { mutableStateOf(start.subject) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val editor = remember { RichEditor() }
-    BackHandler { onDone(false) }
-    val title = when { start.replyTo != null -> "Répondre"; start.original != null -> "Transférer"; else -> "Nouveau mail" }
+    var leaving by remember { mutableStateOf(false) }
+    val editor = remember { RichEditor().apply { load(start.text, start.html) } }
+    // Leaving with something written (or changed in a draft): asked whether to keep it.
+    fun leave() {
+        val changed = to != start.to || cc != start.cc || subject != start.subject || editor.text() != start.text.trimEnd()
+        if (changed) leaving = true else onDone(null)
+    }
+    BackHandler { leave() }
+    val title = when { start.draftId != null -> "Brouillon"; start.replyTo != null -> "Répondre"; start.original != null -> "Transférer"; else -> "Nouveau mail" }
+    if (leaving) KeepDraft(
+        taken = start.draftId != null, busy = store.busy,
+        onKeep = {
+            scope.launch {
+                val o = start.original
+                val err = store.saveDraft(to, cc, subject.trim(), editor.text() + (o?.let(::quotePlain) ?: ""), editor.html() + (o?.let(::quoteHtml) ?: ""), start.replyTo, start.draftId)
+                leaving = false
+                if (err == null) onDone("Gardé dans Brouillons") else problem = err
+            }
+        },
+        onThrow = {
+            leaving = false
+            if (start.draftId != null) scope.launch { store.destroyMany(listOf(start.draftId)); onDone("Brouillon supprimé") } else onDone(null)
+        },
+        onStay = { leaving = false },
+    )
     Bar {
-        RoundIcon(Icons.Filled.Close, "Fermer") { onDone(false) }
+        RoundIcon(Icons.Filled.Close, "Fermer") { leave() }
         BarTitle(title)
         Row(
             Modifier.padding(end = 4.dp).clip(RoundedCornerShape(8.dp)).background(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)), alpha = if (store.busy) 0.5f else 1f)
@@ -1033,8 +1072,8 @@ private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: (sent: Boo
                         val o = start.original
                         val text = editor.text() + (o?.let(::quotePlain) ?: "")
                         val html = editor.html() + (o?.let(::quoteHtml) ?: "")
-                        problem = store.send(toList!!, ccList!!, subject.trim(), text, html, start.replyTo)
-                        if (problem == null) onDone(true)
+                        problem = store.send(toList!!, ccList!!, subject.trim(), text, html, start.replyTo, start.draftId)
+                        if (problem == null) onDone("Envoyé")
                     }
                 }.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1093,6 +1132,28 @@ private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: (sent: Boo
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+/** Asked on leaving a mail written: keep it in Drafts, throw it away, or go back to it. [taken]: a draft taken up. */
+@Composable
+private fun KeepDraft(taken: Boolean, busy: Boolean, onKeep: () -> Unit, onThrow: () -> Unit, onStay: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onStay, containerColor = Wu.elev1,
+        title = { Text(if (taken) "Garder les changements ?" else "Garder ce mail ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = { Text("Il t'attendra dans Brouillons : touche-le pour reprendre l'écriture.", color = Wu.text2, fontFamily = Fonts.body) },
+        confirmButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (busy) "Je le garde…" else "Garder en brouillon", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)))
+                        .clickable(enabled = !busy, role = Role.Button, onClick = onKeep).padding(12.dp))
+                Text(if (taken) "Supprimer le brouillon" else "Jeter", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, Wu.line, RoundedCornerShape(8.dp))
+                        .clickable(enabled = !busy, role = Role.Button, onClick = onThrow).padding(12.dp))
+                Text("Continuer d'écrire", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onStay).padding(12.dp))
+            }
+        },
+    )
 }
 
 /** A small title over a frame (« MESSAGE »). */

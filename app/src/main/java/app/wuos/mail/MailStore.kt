@@ -189,20 +189,49 @@ class MailStore(context: Context) {
         loadFolders()
     }
 
-    /** Sends; null when it went, else what went wrong. */
-    suspend fun send(to: List<Address>, cc: List<Address>, subject: String, text: String, html: String, replyTo: Mail?): String? {
+    /** Who sends from this account: its identity, found once (made when the account has none). */
+    private fun me(): Identity {
+        val c = client!!
+        val s = c.session()
+        val address = email.orEmpty()
+        val me = identity ?: Jmap.readIdentities(c.call(Jmap.identities(s.accountId)).getValue("id"))
+            .let { list -> list.firstOrNull { it.email.equals(address, true) } ?: list.firstOrNull() }
+            // None yet (a new account): one is made with the address, its name the part before @.
+            ?: Jmap.createdId(c.call(Jmap.newIdentity(s.accountId, address.substringBefore('@'), address))["ni"], "me")
+                ?.let { Identity(it, address.substringBefore('@'), address) }
+            ?: throw MailError("noIdentity", "Ce compte n'a pas d'identité d'envoi")
+        identity = me
+        return me
+    }
+
+    /**
+     * Keeps a mail being written in Drafts, to take up later; [replaces]: the
+     * draft it was opened from. Addresses not finished yet are left out.
+     * Null when kept, else what went wrong.
+     */
+    suspend fun saveDraft(to: String, cc: String, subject: String, text: String, html: String, replyTo: Mail?, replaces: String?): String? {
+        fun loose(list: String) = list.split(',', ';').mapNotNull { Jmap.parseAddresses(it)?.firstOrNull() }
         var error: String? = null
         work {
             val c = client!!
             val s = c.session()
-            val address = email.orEmpty()
-            val me = identity ?: Jmap.readIdentities(c.call(Jmap.identities(s.accountId)).getValue("id"))
-                .let { list -> list.firstOrNull { it.email.equals(address, true) } ?: list.firstOrNull() }
-                // None yet (a new account): one is made with the address, its name the part before @.
-                ?: Jmap.createdId(c.call(Jmap.newIdentity(s.accountId, address.substringBefore('@'), address))["ni"], "me")
-                    ?.let { Identity(it, address.substringBefore('@'), address) }
-                ?: throw MailError("noIdentity", "Ce compte n'a pas d'identité d'envoi")
-            identity = me
+            val drafts = role("drafts") ?: throw MailError("noDrafts", "Pas de dossier Brouillons sur ce compte")
+            val answer = c.call(Jmap.saveDraft(s.accountId, me(), loose(to), loose(cc), subject, text, drafts.id, replyTo, html, replaces))
+            Jmap.setErrors(answer["c"])?.let { throw MailError("draft", it) }
+            loadFolders()
+            if (current?.id == drafts.id) loadLines()
+            true
+        } ?: run { error = problem ?: "Brouillon non gardé" }
+        return error
+    }
+
+    /** Sends; null when it went, else what went wrong. [draft]: the draft it was written from, which goes once sent. */
+    suspend fun send(to: List<Address>, cc: List<Address>, subject: String, text: String, html: String, replyTo: Mail?, draft: String? = null): String? {
+        var error: String? = null
+        work {
+            val c = client!!
+            val s = c.session()
+            val me = me()
             val drafts = role("drafts") ?: throw MailError("noDrafts", "Pas de dossier Brouillons sur ce compte")
             val answers = c.call(*Jmap.send(s.accountId, me, to, cc, subject, text, drafts.id, role("sent")?.id, replyTo, html))
             (Jmap.setErrors(answers["c"]) ?: Jmap.setErrors(answers["s"]))?.let { error ->
@@ -210,6 +239,7 @@ class MailStore(context: Context) {
                 Jmap.createdId(answers["c"], "draft")?.let { runCatching { c.call(Jmap.destroy(s.accountId, listOf(it))) } }
                 throw MailError("send", error)
             }
+            draft?.let { runCatching { c.call(Jmap.destroy(s.accountId, listOf(it))) } }
             true // Sent: work{} must not end on null, or a mail sent is reported as not sent.
         } ?: run { error = problem ?: "Non envoyé" }
         return error
