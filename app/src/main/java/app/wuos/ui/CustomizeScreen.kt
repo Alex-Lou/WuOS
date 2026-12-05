@@ -97,11 +97,11 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             }
             Text("Personnaliser", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
         }
-        Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-
         // One category open at a time; all closed on arrival.
         var open by rememberSaveable { mutableStateOf<String?>(null) }
         fun toggle(id: String) { open = if (open == id) null else id }
+        // The keyboard has its own preview: the home's would only take room from its menus.
+        if (open != "keyboard") Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         val clockSummary = when {
             prefs.clockScene != Prefs.ClockScene.NONE -> sceneNames.first { it.first == prefs.clockScene }.second
             prefs.analogClock -> "Aiguilles · " + dialStyleNames.first { it.first == prefs.dialStyle }.second
