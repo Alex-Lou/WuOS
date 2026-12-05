@@ -36,8 +36,17 @@ class MailStore(context: Context) {
     /** What went wrong last, in words; null when all is well. */
     var problem by mutableStateOf<String?>(null)
     private var identity: Identity? = null
+    /** WuMail's own settings (look, self-emptying folders, swipes). */
+    val look = MailLook(app)
+    /** The bin and junk: when WuMail first saw each mail there (id → ms), to empty them by themselves. */
+    private val binNotes = app.getSharedPreferences("mail_bin", Context.MODE_PRIVATE)
+    private var lastSweep = 0L
+    /** The last move, to undo it: each mail with the folders it was in. */
+    private var undoable: Map<String, Set<String>> = emptyMap()
 
     fun role(role: String) = mailboxes.firstOrNull { it.role == role }
+    /** The folders made by hand (no role), by name. */
+    val ownFolders get() = mailboxes.filter { it.role == null }.sortedBy { it.name.lowercase() }
 
     /**
      * Logs in: kept on the phone only if the server said yes. Once it has, the
@@ -66,9 +75,10 @@ class MailStore(context: Context) {
         mailboxes = emptyList(); lines = emptyList(); current = null; opened = null; identity = null
     }
 
-    /** The folders and the mails of the one shown (the inbox at first). */
+    /** The folders and the mails of the one shown (the inbox at first); the bin and junk emptied of what is due (once an hour). */
     suspend fun refresh() = work {
         loadFolders()
+        if (System.currentTimeMillis() - lastSweep > Bin.DAY / 24) { sweep(); lastSweep = System.currentTimeMillis() }
         if (current == null || mailboxes.none { it.id == current?.id }) current = role("inbox") ?: mailboxes.firstOrNull()
         loadLines()
     }
@@ -160,16 +170,123 @@ class MailStore(context: Context) {
         return error
     }
 
+    // ------------------------------------------------------------ several mails at once
+
+    /** Moves [ids] to [to] (undoable with [undo]); out of the list shown. */
+    suspend fun move(ids: Collection<String>, to: Mailbox) = work {
+        val c = client!!
+        val before = lines.filter { it.id in ids }.associate { it.id to it.mailboxIds }
+        Jmap.setErrors(c.call(Jmap.update(c.session().accountId, ids.associateWith { Jmap.moveTo(to.id) })).values.firstOrNull())?.let { throw MailError("set", it) }
+        undoable = before
+        if (current?.id != to.id) lines = lines.filter { it.id !in ids }
+        if (opened?.id in ids) opened = null
+        loadFolders()
+    } != null
+
+    /** Puts back the mails of the last move. */
+    suspend fun undo() = work {
+        val c = client!!
+        val back = undoable.takeIf { it.isNotEmpty() } ?: return@work
+        c.call(Jmap.update(c.session().accountId, back.mapValues { (_, boxes) -> Jmap.inMailboxes(boxes) }))
+        undoable = emptyMap()
+        loadFolders(); loadLines()
+    }
+
+    suspend fun flagMany(ids: Collection<String>, on: Boolean) = work {
+        val c = client!!
+        c.call(Jmap.update(c.session().accountId, ids.associateWith { Jmap.flagged(on) }))
+        lines = lines.map { if (it.id in ids) it.copy(flagged = on) else it }
+        if (current?.id == FAV && !on) lines = lines.filter { it.id !in ids }
+    }
+
+    suspend fun seenMany(ids: Collection<String>, on: Boolean) = work {
+        val c = client!!
+        c.call(Jmap.update(c.session().accountId, ids.associateWith { Jmap.seen(on) }))
+        lines = lines.map { if (it.id in ids) it.copy(unread = !on) else it }
+        loadFolders()
+    }
+
+    /** Gone for good (from the bin or junk): no undo, the screen asks first. */
+    suspend fun destroyMany(ids: Collection<String>) = work {
+        val c = client!!
+        Jmap.setErrors(c.call(Jmap.destroy(c.session().accountId, ids.toList())).values.firstOrNull())?.let { throw MailError("set", it) }
+        lines = lines.filter { it.id !in ids }
+        if (opened?.id in ids) opened = null
+        loadFolders()
+    } != null
+
+    /** Every mail of [box], gone for good (« Vider »). */
+    suspend fun empty(box: Mailbox) = work {
+        val c = client!!
+        val a = c.session().accountId
+        val ids = Jmap.readIds(c.call(Jmap.ids(a, box.id)).getValue("ids"))
+        if (ids.isNotEmpty()) c.call(Jmap.destroy(a, ids))
+        if (current?.id == box.id) lines = emptyList()
+        loadFolders()
+    } != null
+
+    /** Days left before a mail of the bin or junk goes by itself; null when that folder does not empty itself. */
+    fun daysLeft(line: MailLine): Int? {
+        val inTrash = role("trash")?.id in line.mailboxIds
+        val inJunk = role("junk")?.id in line.mailboxIds
+        if (!(inTrash && look.cleanTrash) && !(inJunk && look.cleanJunk)) return null
+        val at = binNotes.getLong(line.id, -1L).takeIf { it > 0 }
+        return Bin.left(at, System.currentTimeMillis(), look.days)
+    }
+
+    /** Notes what is in the bin and junk, and lets go what has been there [MailLook.days] days. */
+    private fun sweep() {
+        val c = client!!
+        val a = c.session().accountId
+        val boxes = listOfNotNull(role("trash")?.takeIf { look.cleanTrash }, role("junk")?.takeIf { look.cleanJunk })
+        val seen = binNotes.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap()
+        val ids = boxes.flatMap { Jmap.readIds(c.call(Jmap.ids(a, it.id)).getValue("ids")) }
+        val (notes, due) = Bin.sweep(seen, ids, System.currentTimeMillis(), look.days)
+        if (due.isNotEmpty()) c.call(Jmap.destroy(a, due))
+        binNotes.edit().clear().apply { notes.forEach { (k, v) -> putLong(k, v) } }.apply()
+    }
+
+    // ------------------------------------------------------------ folders made by hand
+
+    suspend fun newFolder(name: String) = work {
+        val c = client!!
+        Jmap.setErrors(c.call(Jmap.newMailbox(c.session().accountId, name.trim())).values.firstOrNull())?.let { throw MailError("set", it) }
+        loadFolders()
+    } != null
+
+    suspend fun renameFolder(box: Mailbox, name: String) = work {
+        val c = client!!
+        Jmap.setErrors(c.call(Jmap.renameMailbox(c.session().accountId, box.id, name.trim())).values.firstOrNull())?.let { throw MailError("set", it) }
+        loadFolders()
+    } != null
+
+    /** The folder goes; its mails go back to the inbox first (nothing is lost). */
+    suspend fun deleteFolder(box: Mailbox) = work {
+        val c = client!!
+        val a = c.session().accountId
+        val inbox = role("inbox") ?: throw MailError("noInbox", "Pas de boîte de réception")
+        val ids = Jmap.readIds(c.call(Jmap.ids(a, box.id)).getValue("ids"))
+        if (ids.isNotEmpty()) c.call(Jmap.update(a, ids.associateWith { Jmap.moveTo(inbox.id) }))
+        Jmap.setErrors(c.call(Jmap.destroyMailbox(a, box.id)).values.firstOrNull())?.let { throw MailError("set", it) }
+        if (current?.id == box.id) current = inbox
+        loadFolders(); loadLines()
+    } != null
+
     private fun loadFolders() {
         val c = client!!
-        mailboxes = Jmap.readMailboxes(c.call(Jmap.mailboxes(c.session().accountId)).getValue("mb")).sortedWith(compareBy({ order(it.role) }, { it.name.lowercase() }))
+        val read = Jmap.readMailboxes(c.call(Jmap.mailboxes(c.session().accountId)).getValue("mb"))
+        // Favoris: not a folder on the server, the mails with a star (seen across folders).
+        mailboxes = (read + Mailbox(FAV, "Favoris", "flagged", 0, 0)).sortedWith(compareBy({ order(it.role) }, { it.name.lowercase() }))
         current = current?.let { cur -> mailboxes.firstOrNull { it.id == cur.id } }
     }
 
     private fun loadLines() {
         val c = client!!
-        val box = if (search.isBlank()) current?.id else null
-        lines = Jmap.readLines(c.call(*Jmap.list(c.session().accountId, box, search)).getValue("l"))
+        val fav = current?.id == FAV && search.isBlank()
+        val box = if (search.isBlank() && !fav) current?.id else null
+        val out = setOfNotNull(role("trash")?.id, role("junk")?.id)
+        lines = Jmap.readLines(c.call(*Jmap.list(c.session().accountId, box, search, flagged = fav)).getValue("l"))
+            .let { l -> if (fav) l.filter { it.mailboxIds.none { b -> b in out } } else l }
         // Seen in the list: no notification for them afterwards.
         MailWatch.saw(app, lines.filter { it.unread }.map { it.id })
     }
@@ -193,6 +310,9 @@ class MailStore(context: Context) {
     }
 
     companion object {
+        /** Favoris' id: a view of the mails with a star, not a folder of the server. */
+        const val FAV = "wumail:favoris"
+
         /** The folders' order: the inbox first, the bin last. */
         fun order(role: String?) = listOf("inbox", "flagged", "drafts", "sent", "archive", null, "junk", "trash").indexOf(role).let { if (it < 0) 5 else it }
 

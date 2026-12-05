@@ -2,25 +2,39 @@ package app.wuos.ui
 
 import android.text.Html
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,16 +49,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +75,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -66,13 +89,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.mail.Jmap
 import app.wuos.mail.Mail
 import app.wuos.mail.MailAccount
 import app.wuos.mail.MailLine
+import app.wuos.mail.MailLook
 import app.wuos.mail.MailStore
+import app.wuos.mail.Mailbox
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -80,13 +106,22 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** What « Écrire » starts from: empty, an answer, or a mail passed on. */
 private data class Draft(val to: String = "", val subject: String = "", val text: String = "", val replyTo: Mail? = null)
 
+/** A short word at the bottom (« 3 mails à la corbeille »), with « Annuler » when the last move can be undone. */
+private data class Note(val text: String, val undo: Boolean = false, val at: Long = System.nanoTime())
+
+/** What waits for a « yes » before it happens (gone for good). */
+private data class Ask(val title: String, val text: String, val yes: String, val run: suspend () -> Unit)
+
 /**
- * WuMail, WuOS's own mail (our server, JMAP): the folders, the mails, read,
- * answer, pass on, write. No settings to speak of: an address and a password.
+ * WuMail, WuOS's own mail (our server, JMAP). A side band of folders (the
+ * usual ones, then those made by hand), the mails by day, a long press to
+ * pick several, a swipe to put one away; the bin and junk empty themselves.
+ * Its look: WuOS's theme, or a dark or light one of its own (its settings).
  * Fresh every minute while open.
  */
 @Composable
@@ -96,18 +131,46 @@ fun MailScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var loggedIn by remember { mutableStateOf(store.loggedIn) }
     var draft by remember { mutableStateOf<Draft?>(null) }
+    var settings by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<Note?>(null) }
+    var ask by remember { mutableStateOf<Ask?>(null) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        when {
-            !loggedIn -> LogIn(store, onBack) { loggedIn = true }
-            draft != null -> Write(store, draft!!) { draft = null }
-            store.opened != null -> Reading(store, store.opened!!, onWrite = { draft = it })
-            else -> Inbox(store, onBack, onWrite = { draft = it }, onLogOut = { store.logOut(); loggedIn = false })
+    // Its look: WuOS's theme as it is now, or dark / light with WuOS's colours; WuOS's own back on leaving.
+    val os = remember { Wu.palette }
+    LaunchedEffect(store.look.mode) { Wu.palette = mailPalette(os, store.look.mode) }
+    DisposableEffect(Unit) { onDispose { Wu.palette = os } }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            when {
+                !loggedIn -> LogIn(store, onBack) { loggedIn = true }
+                draft != null -> Write(store, draft!!) { sent -> draft = null; if (sent) note = Note("Envoyé") }
+                settings -> MailSettings(store, onBack = { settings = false }, onLogOut = { settings = false; store.logOut(); loggedIn = false })
+                store.opened != null -> Reading(store, store.opened!!, onWrite = { draft = it }, onNote = { note = it }, onAsk = { ask = it })
+                else -> Inbox(store, onBack, onWrite = { draft = it }, onSettings = { settings = true }, onNote = { note = it }, onAsk = { ask = it })
+            }
         }
+        note?.let { n ->
+            Toast(n, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 96.dp)) {
+                note = null; scope.launch { store.undo() }
+            }
+            LaunchedEffect(n.at) { delay(5_000); if (note == n) note = null }
+        }
+    }
+    ask?.let { a ->
+        AlertDialog(
+            onDismissRequest = { ask = null }, containerColor = Wu.elev1,
+            title = { Text(a.title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+            text = { Text(a.text, color = Wu.text2, fontFamily = Fonts.body) },
+            confirmButton = { Text(a.yes, color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ask = null; scope.launch { a.run() } }.padding(12.dp)) },
+            dismissButton = { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ask = null }.padding(12.dp)) },
+        )
     }
     // A mail touched in its notification: opened here.
     LaunchedEffect(app.wuos.mail.MailOpen.pending, loggedIn) {
-        if (loggedIn) app.wuos.mail.MailOpen.take()?.let { draft = null; store.openById(it) }
+        if (loggedIn) app.wuos.mail.MailOpen.take()?.let { draft = null; settings = false; store.openById(it) }
     }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) return@LaunchedEffect
@@ -116,6 +179,635 @@ fun MailScreen(onBack: () -> Unit) {
             if (draft == null && store.opened == null) scope.launch { store.refresh() }
             delay(60_000)
         }
+    }
+}
+
+/** WuMail's palette: WuOS's, or a neutral dark or light page with WuOS's two colours (made readable on it). */
+private fun mailPalette(os: Palette, mode: MailLook.Mode): Palette {
+    fun argb(c: Color) = c.toArgb().toLong() and 0xFFFFFFFFL
+    return when (mode) {
+        MailLook.Mode.OS -> os
+        MailLook.Mode.DARK -> Palettes.made(0xFF111214, null, argb(os.accent), argb(os.accent2))
+        MailLook.Mode.LIGHT -> Palettes.made(0xFFF3F3F5, null, argb(os.accent), argb(os.accent2))
+    }
+}
+
+
+// ------------------------------------------------------------------ the list
+
+@Composable
+private fun ColumnScope.Inbox(
+    store: MailStore, onBack: () -> Unit, onWrite: (Draft) -> Unit, onSettings: () -> Unit, onNote: (Note) -> Unit, onAsk: (Ask) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var drawer by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var moving by remember { mutableStateOf<Set<String>?>(null) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val box = store.current
+    val bin = box != null && (box.role == "trash" || box.role == "junk")
+    LaunchedEffect(box?.id) { picked = emptySet() }
+    BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
+
+    fun many(n: Int) = if (n > 1) "$n mails" else "1 mail"
+    fun moveTo(ids: Set<String>, to: Mailbox?, said: String) {
+        to ?: return
+        picked = emptySet()
+        scope.launch { if (store.move(ids, to)) onNote(Note("${many(ids.size)} $said", undo = true)) }
+    }
+    fun forGood(ids: Set<String>) = onAsk(Ask("Supprimer pour de bon ?", "${many(ids.size)} ne pourront pas être récupérés.", "Supprimer") {
+        picked = emptySet()
+        if (store.destroyMany(ids)) onNote(Note("${many(ids.size)} supprimés pour de bon"))
+    })
+    fun toBin(ids: Set<String>) = if (bin) forGood(ids) else moveTo(ids, store.role("trash"), "à la corbeille")
+
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        Column(Modifier.fillMaxSize()) {
+            if (picked.isNotEmpty()) {
+                Bar {
+                    RoundIcon(Icons.Filled.Close, "Annuler la sélection") { picked = emptySet() }
+                    BarTitle(if (picked.size > 1) "${picked.size} sélectionnés" else "1 sélectionné")
+                    RoundIcon(MailIcons.all, "Tout sélectionner") { picked = store.lines.map { it.id }.toSet() }
+                }
+            } else {
+                Bar {
+                    RoundIcon(MailIcons.menu, "Dossiers") { drawer = true }
+                    BarTitle(box?.let { MailStore.title(it) } ?: "Mail")
+                    RoundIcon(Icons.Filled.Refresh, "Actualiser", tint = if (store.busy) Wu.teal else Wu.text2) { scope.launch { store.refresh() } }
+                    RoundIcon(MailIcons.tune, "Réglages", onClick = onSettings)
+                }
+                SearchPill(store, searching) { searching = it }
+            }
+            if (bin && store.search.isBlank()) BinBanner(store, box!!, onAsk, onNote)
+            store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+            Box(Modifier.weight(1f)) {
+                if (store.lines.isEmpty() && !store.busy) Empty(if (store.search.isNotBlank()) "Aucun mail trouvé." else "Rien ici. Tout est rangé.")
+                LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+                    var last = ""
+                    store.lines.forEach { line ->
+                        val day = dayOf(line.at)
+                        if (day != last) { last = day; item(key = "day:$day") { DayLabel(day) } }
+                        item(key = line.id) {
+                            Line(
+                                store, line, picked = line.id in picked, picking = picked.isNotEmpty(),
+                                onTap = { if (picked.isNotEmpty()) picked = picked.toggle(line.id) else scope.launch { store.open(line) } },
+                                onPick = { picked = picked.toggle(line.id) },
+                                onRight = {
+                                    when (store.look.right) {
+                                        MailLook.Right.ARCHIVE -> moveTo(setOf(line.id), store.role("archive"), "archivé")
+                                        MailLook.Right.READ -> scope.launch { store.seenMany(listOf(line.id), true) }
+                                    }
+                                },
+                                onLeft = {
+                                    when (store.look.left) {
+                                        MailLook.Left.TRASH -> toBin(setOf(line.id))
+                                        MailLook.Left.JUNK -> moveTo(setOf(line.id), store.role("junk"), "en indésirables")
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            if (picked.isNotEmpty()) {
+                val lines = store.lines.filter { it.id in picked }
+                val anyUnread = lines.any { it.unread }
+                val anyPlain = lines.any { !it.flagged }
+                Row(Modifier.fillMaxWidth().background(Wu.elev1).padding(horizontal = 6.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                    Act(MailIcons.mail, if (anyUnread) "Lu" else "Non lu") { val ids = picked; picked = emptySet(); scope.launch { store.seenMany(ids, anyUnread) } }
+                    Act(Icons.Filled.Star, if (anyPlain) "Favori" else "Retirer") { val ids = picked; picked = emptySet(); scope.launch { store.flagMany(ids, anyPlain) } }
+                    Act(MailIcons.folder, "Déplacer") { moving = picked }
+                    if (box?.role != "archive") Act(MailIcons.archive, "Archiver") { moveTo(picked, store.role("archive"), "archivés") }
+                    Act(MailIcons.trash, if (bin) "Effacer" else "Supprimer", danger = bin) { toBin(picked) }
+                }
+            }
+        }
+        if (picked.isEmpty()) Row(
+            Modifier.align(Alignment.BottomEnd).padding(20.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)))
+                .clickable(role = Role.Button) { onWrite(Draft()) }.padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(MailIcons.draft, contentDescription = null, tint = Wu.onTeal, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Écrire", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+        Drawer(store, drawer, onClose = { drawer = false }, onBack = onBack, onSettings = { drawer = false; onSettings() }, onAsk = onAsk, onNote = onNote)
+        Sheet(moving != null, "Déplacer ${many(moving?.size ?: 0)} vers…", onClose = { moving = null }) {
+            store.mailboxes.filter { it.id != box?.id && it.role !in setOf("flagged", "drafts", "sent") }.forEach { m ->
+                FolderRow(m, store, on = false) { val ids = moving!!; moving = null; moveTo(ids, m, "→ " + MailStore.title(m)) }
+            }
+        }
+    }
+}
+
+private fun Set<String>.toggle(id: String) = if (id in this) this - id else this + id
+
+@Composable
+private fun SearchPill(store: MailStore, open: Boolean, onOpen: (Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var text by rememberSaveable { mutableStateOf(store.search) }
+    LaunchedEffect(text) { delay(400); if (text != store.search) store.find(text) }
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Wu.elev2)
+            .clickable(enabled = !open) { onOpen(true) }.padding(horizontal = 16.dp).heightIn(min = 46.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = Wu.muted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (text.isEmpty()) Text("Chercher dans tous les mails", color = Wu.muted, fontFamily = Fonts.body, fontSize = 15.sp)
+            if (open) BasicTextField(text, { text = it }, singleLine = true, cursorBrush = SolidColor(Wu.teal),
+                textStyle = TextStyle(color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp), modifier = Modifier.fillMaxWidth())
+        }
+        if (open) Icon(Icons.Filled.Close, contentDescription = "Fermer la recherche", tint = Wu.text2,
+            modifier = Modifier.size(36.dp).clip(CircleShape).clickable { text = ""; onOpen(false); scope.launch { store.find("") } }.padding(8.dp))
+    }
+}
+
+@Composable
+private fun BinBanner(store: MailStore, box: Mailbox, onAsk: (Ask) -> Unit, onNote: (Note) -> Unit) {
+    val auto = if (box.role == "trash") store.look.cleanTrash else store.look.cleanJunk
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.elev1)
+            .border(1.dp, Wu.line, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (auto) "Les mails ici partent pour de bon après ${store.look.days} jours." else "Ce dossier ne se vide pas tout seul (Réglages).",
+            color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.weight(1f),
+        )
+        if (store.lines.isNotEmpty()) Text(
+            "Vider", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(Wu.elev2).clickable {
+                onAsk(Ask("Vider « ${MailStore.title(box)} » ?", "Tous ses mails partent pour de bon.", "Vider") {
+                    if (store.empty(box)) onNote(Note("« ${MailStore.title(box)} » vidé"))
+                })
+            }.padding(horizontal = 14.dp, vertical = 9.dp),
+        )
+    }
+}
+
+@Composable
+private fun DayLabel(day: String) =
+    Text(day, color = Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+
+@Composable
+private fun Empty(text: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(MailIcons.inbox, contentDescription = null, tint = Wu.elev3, modifier = Modifier.size(56.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(text, color = Wu.muted, fontFamily = Fonts.body, fontSize = 15.sp)
+    }
+}
+
+/** A mail's line: a tap opens it (or picks it, while picking), a long press picks it, a swipe puts it away. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Line(
+    store: MailStore, line: MailLine, picked: Boolean, picking: Boolean,
+    onTap: () -> Unit, onPick: () -> Unit, onRight: () -> Unit, onLeft: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val dx = remember(line.id) { Animatable(0f) }
+    val far = 260f
+    Box(Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+        // What a swipe does, behind the line.
+        if (dx.value != 0f) {
+            val right = dx.value > 0
+            Row(
+                Modifier.matchParentSize().background(if (right) Wu.cyan else Wu.danger).padding(horizontal = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+            ) {
+                val (icon, word) = if (right) {
+                    if (store.look.right == MailLook.Right.ARCHIVE) MailIcons.archive to "Archiver" else MailIcons.mail to "Lu"
+                } else if (store.look.left == MailLook.Left.TRASH) MailIcons.trash to "Corbeille" else MailIcons.junk to "Indésirable"
+                val ink = if (right) Wu.onTeal else Color.White
+                Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(word, color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        }
+        Row(
+            Modifier.offset { IntOffset(dx.value.roundToInt(), 0) }.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(if (picked) lerpColor(Wu.bg, Wu.teal, 0.18f) else Wu.bg)
+                .draggable(
+                    rememberDraggableState { d -> scope.launch { dx.snapTo(dx.value + d) } }, Orientation.Horizontal, enabled = !picking,
+                    onDragStopped = {
+                        when {
+                            dx.value > far -> { dx.snapTo(0f); onRight() }
+                            dx.value < -far -> { dx.snapTo(0f); onLeft() }
+                            else -> dx.animateTo(0f)
+                        }
+                    },
+                )
+                .combinedClickable(onClick = onTap, onLongClick = onPick)
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (picked) Box(Modifier.size(44.dp).clip(CircleShape).background(Wu.teal), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Check, contentDescription = "Sélectionné", tint = Wu.onTeal)
+            } else Avatar(line.from?.shown ?: "?", null, 44.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(line.from?.shown ?: "(sans expéditeur)", color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp,
+                    fontWeight = if (line.unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line.subject.ifBlank { "(sans objet)" }, color = if (line.unread) Wu.text else Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
+                    fontWeight = if (line.unread) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line.preview, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ownFolderOf(store, line)?.let { f -> FolderTag(f) }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(when_(line.at), color = if (line.unread) Wu.teal else Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp,
+                    fontWeight = if (line.unread) FontWeight.SemiBold else FontWeight.Normal)
+                if (line.unread) Box(Modifier.size(9.dp).clip(CircleShape).background(Wu.teal))
+                if (line.flagged) Icon(Icons.Filled.Star, contentDescription = "Favori", tint = Wu.cyan, modifier = Modifier.size(18.dp))
+                store.daysLeft(line)?.let { Text("encore $it j", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+            }
+        }
+    }
+}
+
+/** In the inbox or Favoris, the folder of one's own a mail is also in (its tag). */
+private fun ownFolderOf(store: MailStore, line: MailLine): Mailbox? {
+    val here = store.current?.role
+    if (here != "inbox" && here != "flagged") return null
+    return store.ownFolders.firstOrNull { it.id in line.mailboxIds }
+}
+
+@Composable
+private fun FolderTag(f: Mailbox) {
+    Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Wu.elev2).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(Wu.drawerColor(f.name.hashCode())))
+        Spacer(Modifier.width(5.dp))
+        Text(f.name, color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+// ------------------------------------------------------------------ the side band
+
+@Composable
+private fun BoxScope.Drawer(store: MailStore, open: Boolean, onClose: () -> Unit, onBack: () -> Unit, onSettings: () -> Unit, onAsk: (Ask) -> Unit, onNote: (Note) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf<Mailbox?>(null) }
+    var renaming by remember { mutableStateOf<Mailbox?>(null) }
+    BackHandler(enabled = open) { onClose() }
+    AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose))
+    }
+    AnimatedVisibility(open, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
+        Column(
+            Modifier.fillMaxHeight().fillMaxWidth(0.84f).clip(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)).background(Wu.elev1)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Quitter Mail", onClick = onBack)
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Wu.teal, Wu.cyan))), contentAlignment = Alignment.Center) {
+                    Text((store.email ?: "?").take(1).uppercase(), color = Wu.onTeal, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(store.email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: "Mail", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(store.email.orEmpty(), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                store.mailboxes.filter { it.role != null }.forEach { m ->
+                    FolderRow(m, store, on = m.id == store.current?.id) { onClose(); scope.launch { store.show(m) } }
+                }
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 6.dp)) {
+                    Text("Mes dossiers", color = Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (store.ownFolders.isNotEmpty()) Text("appui long : modifier", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
+                }
+                store.ownFolders.forEach { m ->
+                    FolderRow(m, store, on = m.id == store.current?.id, onLong = { menu = m }) { onClose(); scope.launch { store.show(m) } }
+                }
+                if (adding) Row(Modifier.padding(start = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MailField(name, "Nom du dossier", Modifier.weight(1f), capitalize = true) { name = it.take(40) }
+                    Text("OK", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(Wu.teal).clickable {
+                            val n = name.trim(); adding = false; name = ""
+                            if (n.isNotEmpty()) scope.launch { if (store.newFolder(n)) onNote(Note("Dossier « $n » créé")) }
+                        }.padding(horizontal = 16.dp, vertical = 12.dp))
+                } else DrawerItem(Icons.Filled.Add, "Nouveau dossier") { adding = true }
+                Spacer(Modifier.height(10.dp))
+                DrawerItem(MailIcons.tune, "Réglages", onClick = onSettings)
+            }
+        }
+    }
+    Sheet(menu != null, menu?.name.orEmpty(), onClose = { menu = null }) {
+        val m = menu ?: return@Sheet
+        DrawerItem(MailIcons.draft, "Renommer") { menu = null; renaming = m }
+        DrawerItem(MailIcons.trash, "Supprimer le dossier", danger = true) {
+            menu = null
+            onAsk(Ask("Supprimer « ${m.name} » ?", "Ses mails retournent dans Réception : rien n'est perdu.", "Supprimer") {
+                if (store.deleteFolder(m)) onNote(Note("Dossier supprimé, ses mails sont en Réception"))
+            })
+        }
+    }
+    renaming?.let { m ->
+        var text by remember(m.id) { mutableStateOf(m.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = null }, containerColor = Wu.elev1,
+            title = { Text("Renommer", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+            text = { MailField(text, "Nom du dossier", capitalize = true) { text = it.take(40) } },
+            confirmButton = { Text("OK", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { renaming = null; if (text.isNotBlank()) scope.launch { store.renameFolder(m, text) } }.padding(12.dp)) },
+            dismissButton = { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { renaming = null }.padding(12.dp)) },
+        )
+    }
+}
+
+/** A folder in the side band (or in « Déplacer vers… »): its icon or colour, its name, its count. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderRow(m: Mailbox, store: MailStore, on: Boolean, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    val count = if (m.role == "trash" || m.role == "junk") m.total else m.unread
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(if (on) Wu.teal.copy(alpha = 0.18f) else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = if (on) Wu.teal else Wu.text
+        if (m.role == null) Box(Modifier.padding(horizontal = 5.dp).size(12.dp).clip(RoundedCornerShape(4.dp)).background(Wu.drawerColor(m.name.hashCode())))
+        else Icon(MailIcons.of(m.role), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(MailStore.title(m), color = ink, fontFamily = Fonts.body, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 14.dp))
+        if (count > 0) Text("$count", color = if (on) Wu.teal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun DrawerItem(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+    val ink = if (danger) Wu.danger else Wu.text
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(label, color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 15.sp, modifier = Modifier.padding(start = 14.dp))
+    }
+}
+
+/** A panel from the bottom (« Déplacer vers… », a folder's menu). */
+@Composable
+private fun BoxScope.Sheet(open: Boolean, title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    BackHandler(enabled = open) { onClose() }
+    AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose))
+    }
+    AnimatedVisibility(open, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(Wu.elev1)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 22.dp),
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).clip(RoundedCornerShape(4.dp)).background(Wu.elev3))
+            Text(title, color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 8.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Toast(note: Note, modifier: Modifier, onUndo: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.elev3).padding(start = 16.dp, end = 6.dp).heightIn(min = 50.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(note.text, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (note.undo) Text("Annuler", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onUndo).padding(horizontal = 12.dp, vertical = 10.dp))
+    }
+}
+
+// ------------------------------------------------------------------ a mail
+
+@Composable
+private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -> Unit, onNote: (Note) -> Unit, onAsk: (Ask) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var more by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    BackHandler { store.opened = null }
+    val flagged = store.lines.firstOrNull { it.id == mail.id }?.flagged == true
+    val inBin = setOfNotNull(store.role("trash")?.id, store.role("junk")?.id).any { it in mail.mailboxIds }
+    // An HTML mail is shown as its text: no pictures fetched (nobody knows it was read), nothing run.
+    val text = remember(mail.id) {
+        if (mail.html) Html.fromHtml(mail.text, Html.FROM_HTML_MODE_COMPACT).toString().replace(Regex("\n{3,}"), "\n\n").trim() else mail.text.trim()
+    }
+    fun moveTo(to: Mailbox?, said: String) {
+        to ?: return
+        scope.launch { if (store.move(listOf(mail.id), to)) onNote(Note("1 mail $said", undo = true)) }
+    }
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        Column(Modifier.fillMaxSize()) {
+            Bar {
+                RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") { store.opened = null }
+                Spacer(Modifier.weight(1f))
+                RoundIcon(Icons.Filled.Star, if (flagged) "Retirer des favoris" else "Favori", tint = if (flagged) Wu.cyan else Wu.text2) {
+                    scope.launch { store.flagMany(listOf(mail.id), !flagged) }
+                }
+                RoundIcon(MailIcons.folder, "Déplacer") { moving = true }
+                if (store.role("archive")?.id !in mail.mailboxIds) RoundIcon(MailIcons.archive, "Archiver") { moveTo(store.role("archive"), "archivé") }
+                RoundIcon(MailIcons.trash, "Supprimer") {
+                    if (inBin) onAsk(Ask("Supprimer pour de bon ?", "Ce mail ne pourra pas être récupéré.", "Supprimer") {
+                        if (store.destroyMany(listOf(mail.id))) onNote(Note("Supprimé pour de bon"))
+                    }) else moveTo(store.role("trash"), "à la corbeille")
+                }
+                Box {
+                    RoundIcon(Icons.Filled.MoreVert, "Plus") { more = true }
+                    DropdownMenu(more, { more = false }, containerColor = Wu.elev2) {
+                        DropdownMenuItem({ Text("Marquer non lu", color = Wu.text) }, onClick = { more = false; scope.launch { store.markUnread(mail.id) } })
+                    }
+                }
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                SelectionContainer {
+                    Text(mail.subject.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp)
+                }
+                store.ownFolders.firstOrNull { it.id in mail.mailboxIds }?.let { FolderTag(it) }
+                Row(Modifier.padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(mail.from?.shown ?: "?", null, 44.dp)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(mail.from?.shown ?: "", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(mail.from?.email.orEmpty(), color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp)
+                        if (mail.to.isNotEmpty()) Text("À " + (mail.to + mail.cc).joinToString(", ") { it.shown }, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(when_(mail.at, long = true), color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
+                }
+                SelectionContainer {
+                    Text(text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Wu.elev1).border(1.dp, Wu.line, RoundedCornerShape(18.dp)).padding(16.dp))
+                }
+                store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Répondre", MailIcons.reply, Modifier.weight(1f), lit = true) {
+                        onWrite(Draft(mail.from?.let { if (it.name.isBlank()) it.email else "${it.name} <${it.email}>" }.orEmpty(), reSubject("Re", mail.subject), quote(mail, text), mail))
+                    }
+                    Pill("Transférer", MailIcons.forward, Modifier.weight(1f)) { onWrite(Draft("", reSubject("Tr", mail.subject), quote(mail, text))) }
+                }
+            }
+        }
+        Sheet(moving, "Déplacer le mail vers…", onClose = { moving = false }) {
+            store.mailboxes.filter { it.id !in mail.mailboxIds && it.role !in setOf("flagged", "drafts", "sent") }.forEach { m ->
+                FolderRow(m, store, on = false) { moving = false; moveTo(m, "→ " + MailStore.title(m)) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ settings
+
+@Composable
+private fun ColumnScope.MailSettings(store: MailStore, onBack: () -> Unit, onLogOut: () -> Unit) {
+    val look = store.look
+    BackHandler { onBack() }
+    Header("Réglages", onBack)
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card("Apparence") {
+            Text("Suivre WuOS reprend le thème choisi dans Personnaliser.", color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Choice(listOf(MailLook.Mode.OS to "Suivre WuOS", MailLook.Mode.DARK to "Sombre", MailLook.Mode.LIGHT to "Clair"), look.mode, Modifier.fillMaxWidth()) { look.mode(it) }
+        }
+        Card("Rangement automatique") {
+            Toggle("Vider la corbeille seule", "Après ${look.days} jours", look.cleanTrash) { look.cleanTrash(it) }
+            Toggle("Vider les indésirables seuls", "Après ${look.days} jours", look.cleanJunk) { look.cleanJunk(it) }
+            Setting("Délai") { Choice(MailLook.DAYS.map { it to "$it j" }, look.days) { look.days(it) } }
+        }
+        Card("Glisser un mail") {
+            Setting("Vers la droite") { Choice(listOf(MailLook.Right.ARCHIVE to "Archiver", MailLook.Right.READ to "Lu"), look.right) { look.right(it) } }
+            Setting("Vers la gauche") { Choice(listOf(MailLook.Left.TRASH to "Corbeille", MailLook.Left.JUNK to "Indésirable"), look.left) { look.left(it) } }
+        }
+        Card("Compte") {
+            Text(store.email.orEmpty(), color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp)
+            Text("Mot de passe chiffré sur le téléphone", color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp)
+            Text("Se déconnecter", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).clickable(onClick = onLogOut).padding(vertical = 10.dp, horizontal = 4.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun Card(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Wu.elev1).border(1.dp, Wu.line, RoundedCornerShape(18.dp)).padding(14.dp)) {
+        Text(title, color = Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+        content()
+    }
+}
+
+@Composable
+private fun Setting(label: String, end: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        end()
+    }
+}
+
+@Composable
+private fun Toggle(label: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!on) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp)
+            Text(hint, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp)
+        }
+        Box(Modifier.size(48.dp, 28.dp).clip(RoundedCornerShape(50)).background(if (on) Wu.teal else Wu.elev3).padding(4.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.size(20.dp).clip(CircleShape).background(if (on) Wu.onTeal else Wu.text2))
+        }
+    }
+}
+
+@Composable
+private fun <T> Choice(options: List<Pair<T, String>>, value: T, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
+    Row(modifier.clip(RoundedCornerShape(50)).background(Wu.elev2).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        options.forEach { (v, label) ->
+            val on = v == value
+            Text(label, color = if (on) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = (if (modifier == Modifier) Modifier else Modifier.weight(1f)).clip(RoundedCornerShape(50)).background(if (on) Wu.teal else Color.Transparent)
+                    .clickable(role = Role.RadioButton) { onPick(v) }.padding(horizontal = 12.dp, vertical = 8.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ small parts
+
+@Composable
+private fun Bar(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.BarTitle(text: String) =
+    Text(text, color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+
+@Composable
+private fun RoundIcon(icon: ImageVector, label: String, tint: Color = Wu.text2, onClick: () -> Unit) =
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+    }
+
+@Composable
+private fun Act(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+    val ink = if (danger) Wu.danger else Wu.text2
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(label, color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Pill(label: String, icon: ImageVector, modifier: Modifier = Modifier, lit: Boolean = false, onClick: () -> Unit) {
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(if (lit) Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)) else SolidColor(Wu.elev2))
+            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        val ink = if (lit) Wu.onTeal else Wu.text
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    }
+}
+
+private fun lerpColor(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.lerp(a, b, t)
+
+/** « Aujourd'hui », « Hier », « 3 décembre », « 3 décembre 2025 »: the lines are grouped by these. */
+private fun dayOf(iso: String): String {
+    val d = runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull() ?: return ""
+    val today = LocalDate.now()
+    return when (d) {
+        today -> "Aujourd'hui"
+        today.minusDays(1) -> "Hier"
+        else -> d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "d MMMM" else "d MMMM yyyy", Locale.FRENCH))
+    }
+}
+
+/** The icons Compose does not bring (Material's shapes, as paths). */
+private object MailIcons {
+    private fun icon(name: String, d: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black)).build()
+
+    val menu = icon("menu", "M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z")
+    val inbox = icon("inbox", "M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-4a3 3 0 0 1-6 0H5V5h14v10z")
+    val star = icon("star", "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z")
+    val send = icon("send", "M2.01 21L23 12 2.01 3 2 10l15 2-15 2z")
+    val draft = icon("draft", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z")
+    val archive = icon("archive", "M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z")
+    val junk = icon("junk", "M15.73 3H8.27L3 8.27v7.46L8.27 21h7.46L21 15.73V8.27L15.73 3zM12 17.3a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zm1-4.3h-2V7h2v6z")
+    val trash = icon("trash", "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z")
+    val folder = icon("folder", "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z")
+    val reply = icon("reply", "M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z")
+    val forward = icon("forward", "M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z")
+    val tune = icon("tune", "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z")
+    val mail = icon("mail", "M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z")
+    val all = icon("all", "M3 5h2V3a2 2 0 0 0-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2a2 2 0 0 0-2-2zM5 21v-2H3a2 2 0 0 0 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8a2 2 0 0 0 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2zM7 17h10V7H7v10zm2-8h6v6H9V9z")
+
+    fun of(role: String?) = when (role) {
+        "inbox" -> inbox; "flagged" -> star; "sent" -> send; "drafts" -> draft
+        "archive" -> archive; "junk" -> junk; "trash" -> trash; else -> folder
     }
 }
 
@@ -147,134 +839,6 @@ private fun ColumnScope.LogIn(store: MailStore, onBack: () -> Unit, onDone: () -
     }
 }
 
-// ------------------------------------------------------------------ the list
-
-@Composable
-private fun ColumnScope.Inbox(store: MailStore, onBack: () -> Unit, onWrite: (Draft) -> Unit, onLogOut: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    Header(store.current?.let { MailStore.title(it) } ?: "Mail", onBack) {
-        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Chercher") { searching = !searching; if (!searching) scope.launch { store.find("") } },
-            contentAlignment = Alignment.Center) { Icon(Icons.Filled.Search, contentDescription = "Chercher", tint = Wu.text2) }
-        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Actualiser") { scope.launch { store.refresh() } },
-            contentAlignment = Alignment.Center) { Icon(Icons.Filled.Refresh, contentDescription = "Actualiser", tint = if (store.busy) Wu.teal else Wu.text2) }
-        Box {
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Plus") { menu = true }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "Plus", tint = Wu.text2)
-            }
-            DropdownMenu(menu, { menu = false }, containerColor = Wu.elev2) {
-                DropdownMenuItem({ Text(store.email.orEmpty(), color = Wu.text2, fontSize = 13.sp) }, onClick = { menu = false }, enabled = false)
-                DropdownMenuItem({ Text("Se déconnecter", color = Wu.danger) }, onClick = { menu = false; onLogOut() })
-            }
-        }
-    }
-    if (searching) {
-        var text by rememberSaveable { mutableStateOf(store.search) }
-        LaunchedEffect(text) { delay(400); if (text != store.search) store.find(text) }
-        MailField(text, "Chercher dans tous les mails", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { text = it }
-    }
-    // The folders, the unread ones counted.
-    if (!searching) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        store.mailboxes.forEach { m ->
-            val on = m.id == store.current?.id
-            Text(
-                MailStore.title(m) + if (m.unread > 0 && m.role != "trash" && m.role != "junk") "  ${m.unread}" else "",
-                color = if (on) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)) else SolidColor(Wu.elev2))
-                    .clickable(role = Role.Tab) { scope.launch { store.show(m) } }.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
-    }
-    store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-    Box(Modifier.weight(1f)) {
-        if (store.lines.isEmpty() && !store.busy) Text(
-            if (store.search.isNotBlank()) "Aucun mail trouvé." else "Aucun mail ici.",
-            color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.padding(24.dp),
-        )
-        LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-            items(store.lines, key = { it.id }) { line -> Line(store, line) }
-        }
-        Row(
-            Modifier.align(Alignment.BottomEnd).padding(20.dp).clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)))
-                .clickable(role = Role.Button) { onWrite(Draft()) }.padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = Wu.onTeal)
-            Spacer(Modifier.width(6.dp))
-            Text("Écrire", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Line(store: MailStore, line: MailLine) {
-    val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = { scope.launch { store.open(line) } }, onLongClick = { menu = true })
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Avatar(line.from?.shown ?: "?", null, 40.dp)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (line.unread) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(Wu.teal))
-                    Text(line.from?.shown ?: "(sans expéditeur)", color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp,
-                        fontWeight = if (line.unread) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (line.flagged) Icon(Icons.Filled.Star, contentDescription = "Suivi", tint = Wu.cyan, modifier = Modifier.padding(start = 4.dp).size(16.dp))
-                    Text(when_(line.at), color = if (line.unread) Wu.teal else Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
-                }
-                Text(line.subject.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp,
-                    fontWeight = if (line.unread) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(line.preview, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        DropdownMenu(menu, { menu = false }, containerColor = Wu.elev2) {
-            DropdownMenuItem({ Text(if (line.flagged) "Ne plus suivre" else "Suivre ★", color = Wu.text) }, onClick = { menu = false; scope.launch { store.flag(line) } })
-            if (store.role("archive") != null) DropdownMenuItem({ Text("Archiver", color = Wu.text) }, onClick = { menu = false; scope.launch { store.archive(line.id) } })
-            DropdownMenuItem({ Text("Supprimer", color = Wu.danger) }, onClick = { menu = false; scope.launch { store.delete(line.id) } })
-        }
-    }
-}
-
-// ------------------------------------------------------------------ a mail
-
-@Composable
-private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -> Unit) {
-    val scope = rememberCoroutineScope()
-    BackHandler { store.opened = null }
-    Header("", { store.opened = null })
-    // An HTML mail is shown as its text: no pictures fetched (nobody knows it was read), nothing run.
-    val text = remember(mail.id) {
-        if (mail.html) Html.fromHtml(mail.text, Html.FROM_HTML_MODE_COMPACT).toString().replace(Regex("\n{3,}"), "\n\n").trim() else mail.text.trim()
-    }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        SelectionContainer { Text(mail.subject.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp) }
-        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(mail.from?.shown ?: "?", null, 40.dp)
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(mail.from?.shown ?: "", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(mail.from?.email.orEmpty(), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
-                if (mail.to.isNotEmpty()) Text("À " + (mail.to + mail.cc).joinToString(", ") { it.shown }, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Text(when_(mail.at, long = true), color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
-        }
-        SelectionContainer { Text(text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(vertical = 20.dp)) }
-    }
-    store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MailAction("Répondre", Modifier.weight(1f)) {
-            onWrite(Draft(mail.from?.let { if (it.name.isBlank()) it.email else "${it.name} <${it.email}>" }.orEmpty(), reSubject("Re", mail.subject), quote(mail, text), mail))
-        }
-        MailAction("Transférer", Modifier.weight(1f)) { onWrite(Draft("", reSubject("Tr", mail.subject), quote(mail, text))) }
-        MailAction("Non lu") { scope.launch { store.markUnread(mail.id) } }
-        MailAction("Suppr.", danger = true) { scope.launch { store.delete(mail.id) } }
-    }
-}
-
 private fun reSubject(prefix: String, subject: String) =
     if (subject.startsWith("$prefix:", ignoreCase = true)) subject else "$prefix: $subject"
 
@@ -284,7 +848,7 @@ private fun quote(mail: Mail, text: String) =
 // ------------------------------------------------------------------ write
 
 @Composable
-private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: () -> Unit) {
+private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: (sent: Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var to by rememberSaveable { mutableStateOf(start.to) }
     var cc by rememberSaveable { mutableStateOf("") }
@@ -292,8 +856,8 @@ private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: () -> Unit
     var subject by rememberSaveable { mutableStateOf(start.subject) }
     var text by rememberSaveable { mutableStateOf(start.text) }
     var problem by remember { mutableStateOf<String?>(null) }
-    BackHandler { onDone() }
-    Header(if (start.replyTo != null) "Réponse" else "Nouveau mail", onDone) {
+    BackHandler { onDone(false) }
+    Header(if (start.replyTo != null) "Réponse" else "Nouveau mail", { onDone(false) }) {
         Text(
             if (store.busy) "Envoi…" else "Envoyer", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
             modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan)))
@@ -307,7 +871,7 @@ private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: () -> Unit
                     }
                     if (problem == null) scope.launch {
                         problem = store.send(toList!!, ccList!!, subject.trim(), text, start.replyTo)
-                        if (problem == null) onDone()
+                        if (problem == null) onDone(true)
                     }
                 }.padding(horizontal = 16.dp, vertical = 9.dp),
         )

@@ -160,9 +160,14 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
         }
         return
     }
-    if (pkg == Family.CALC || pkg == Family.MAIL || pkg == Family.VOICE || pkg == Family.GALLERY) {
+    // WuMail: drawn in the theme's colours.
+    if (pkg == Family.MAIL) {
+        Box(Modifier.size(size).clip(iconShape)) { MailIcon(size) }
+        return
+    }
+    if (pkg == Family.CALC || pkg == Family.VOICE || pkg == Family.GALLERY) {
         Box(Modifier.size(size).clip(iconShape)) {
-            Image(painterResource(when (pkg) { Family.CALC -> R.drawable.ic_calc; Family.MAIL -> R.drawable.ic_mail; Family.VOICE -> R.drawable.ic_voice; else -> R.drawable.ic_gallery }), contentDescription = null, modifier = Modifier.size(size))
+            Image(painterResource(when (pkg) { Family.CALC -> R.drawable.ic_calc; Family.VOICE -> R.drawable.ic_voice; else -> R.drawable.ic_gallery }), contentDescription = null, modifier = Modifier.size(size))
         }
         return
     }

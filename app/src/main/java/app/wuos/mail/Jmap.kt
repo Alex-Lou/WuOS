@@ -103,13 +103,14 @@ object Jmap {
     fun createdId(a: JsonObject?, key: String): String? = a?.get("created")?.jsonObjectOrNull()?.get(key)?.jsonObjectOrNull()?.str("id")
 
     /** The newest mails of [mailbox] (or matching [search] in all of them), then their lines; [unreadOnly]: those not read yet. */
-    fun list(account: String, mailbox: String?, search: String?, limit: Int = 60, unreadOnly: Boolean = false): Array<Triple<String, JsonObject, String>> = arrayOf(
+    fun list(account: String, mailbox: String?, search: String?, limit: Int = 60, unreadOnly: Boolean = false, flagged: Boolean = false): Array<Triple<String, JsonObject, String>> = arrayOf(
         Triple("Email/query", buildJsonObject {
             put("accountId", account)
             putJsonObject("filter") {
                 if (mailbox != null) put("inMailbox", mailbox)
                 if (!search.isNullOrBlank()) put("text", search)
                 if (unreadOnly) put("notKeyword", "\$seen")
+                if (flagged) put("hasKeyword", "\$flagged")
             }
             putJsonArray("sort") { add(buildJsonObject { put("property", "receivedAt"); put("isAscending", false) }) }
             put("limit", limit)
@@ -123,6 +124,32 @@ object Jmap {
             }
         }, "l"),
     )
+
+    /** The ids of every mail of [mailbox] (up to [limit]): to empty it, or to see what is in it. */
+    fun ids(account: String, mailbox: String, limit: Int = 1000) = Triple("Email/query", buildJsonObject {
+        put("accountId", account)
+        putJsonObject("filter") { put("inMailbox", mailbox) }
+        put("limit", limit)
+    }, "ids")
+
+    fun readIds(a: JsonObject): List<String> = (a["ids"] as? JsonArray)?.mapNotNull { it.str() }.orEmpty()
+
+    /** A folder made by hand, renamed, or gone (its mails must be moved out first: the server keeps a folder that holds some). */
+    fun newMailbox(account: String, name: String) = Triple("Mailbox/set", buildJsonObject {
+        put("accountId", account)
+        putJsonObject("create") { putJsonObject("box") { put("name", name); put("parentId", JsonNull) } }
+    }, "mbs")
+
+    fun renameMailbox(account: String, id: String, name: String) = Triple("Mailbox/set", buildJsonObject {
+        put("accountId", account)
+        putJsonObject("update") { putJsonObject(id) { put("name", name) } }
+    }, "mbs")
+
+    fun destroyMailbox(account: String, id: String) = Triple("Mailbox/set", buildJsonObject {
+        put("accountId", account)
+        putJsonArray("destroy") { add(JsonPrimitive(id)) }
+        put("onDestroyRemoveEmails", false)
+    }, "mbs")
 
     fun open(account: String, id: String) = Triple("Email/get", buildJsonObject {
         put("accountId", account)
@@ -149,7 +176,9 @@ object Jmap {
 
     fun seen(on: Boolean) = buildJsonObject { put("keywords/\$seen", if (on) JsonPrimitive(true) else JsonNull) }
     fun flagged(on: Boolean) = buildJsonObject { put("keywords/\$flagged", if (on) JsonPrimitive(true) else JsonNull) }
-    fun moveTo(mailbox: String) = buildJsonObject { putJsonObject("mailboxIds") { put(mailbox, true) } }
+    fun moveTo(mailbox: String) = inMailboxes(setOf(mailbox))
+    /** Back where a mail was (undo): all its folders. */
+    fun inMailboxes(ids: Set<String>) = buildJsonObject { putJsonObject("mailboxIds") { ids.forEach { put(it, true) } } }
 
     /**
      * Sending: the mail written into Drafts, then handed to the server to send;
