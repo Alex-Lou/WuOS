@@ -1,5 +1,12 @@
 package app.wuos.ui
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -108,8 +115,12 @@ private fun Conversations(store: PhoneStore, onBack: () -> Unit) {
         ) { Icon(Icons.Filled.Add, contentDescription = null, tint = Wu.onTeal) }
     }
     var query by rememberSaveable { mutableStateOf("") }
-    val found = remember(store.conversations, store.directory, query) {
-        store.conversations.filter { c -> PhoneText.matches(PhoneText.title(c.addresses, store.directory), c.addresses, query) }
+    // The archived ones apart: « Archivées (n) » opens them, back returns.
+    var archivedView by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = archivedView) { archivedView = false }
+    val archivedCount = remember(store.conversations, store.choices) { store.choices.shown(store.conversations, true).size }
+    val found = remember(store.conversations, store.directory, store.choices, query, archivedView) {
+        store.choices.shown(store.conversations, archivedView).filter { c -> PhoneText.matches(PhoneText.title(c.addresses, store.directory), c.addresses, query) }
     }
     if (store.conversations.isNotEmpty()) SearchField(query, { query = it }, "Chercher un nom ou un numéro", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     if (found.isEmpty()) {
@@ -117,6 +128,14 @@ private fun Conversations(store: PhoneStore, onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(32.dp))
     }
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        if (archivedView || archivedCount > 0) item(key = "archived") {
+            Text(
+                if (archivedView) "←  Toutes les conversations" else "Archivées ($archivedCount)",
+                color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { archivedView = !archivedView }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
         items(found, key = { it.threadId }) { c -> ConversationRow(store, c, now) { store.open(c) } }
     }
     if (writing) NewMessage(store, onDismiss = { writing = false }) { writing = false; store.openWith(it) }
@@ -201,7 +220,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
         val photo = app.wuos.apps.FoldUp.picked(result) ?: return@rememberLauncherForActivityResult
         val text = draft
-        ask.then(store.sims) { sim ->
+        withSim(store, ask) { sim ->
             scope.launch {
                 problem = null
                 if (store.sendPhoto(photo, text, sim)) draft = "" else problem = "La photo n'est pas partie : il faut les données mobiles (même en Wi-Fi)"
@@ -215,6 +234,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
                 .clickable(role = Role.Button, onClickLabel = "Appeler $title") { store.callWith(ask, with[0]) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Call, contentDescription = null, tint = Color(0xFF34C759), modifier = Modifier.size(22.dp)) }
+        ThreadMenu(store, ask, title)
     }
 
     val zone = remember { ZoneId.systemDefault() }
@@ -247,7 +267,15 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
             Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).background(Wu.surface).padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (draft.isEmpty()) Text(if (store.sims.size > 1) "Message (la SIM sera demandée)" else "Message", color = Wu.muted, fontFamily = Fonts.body, fontSize = 15.sp)
+            val chosen = store.threadSim
+            if (draft.isEmpty()) Text(
+                when {
+                    chosen != null && store.sims.size > 1 -> "Message · " + chosen.label.substringBefore(" ·")
+                    store.sims.size > 1 -> "Message (la SIM sera demandée)"
+                    else -> "Message"
+                },
+                color = Wu.muted, fontFamily = Fonts.body, fontSize = 15.sp,
+            )
             BasicTextField(
                 draft, { draft = it }, maxLines = 6,
                 textStyle = TextStyle(color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp),
@@ -261,7 +289,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
             Modifier.size(46.dp).clip(CircleShape).background(if (canSend) Wu.teal else Wu.elev2)
                 .clickable(enabled = canSend, role = Role.Button, onClickLabel = "Envoyer") {
                     val text = draft
-                    ask.then(store.sims) { sim ->
+                    withSim(store, ask) { sim ->
                         scope.launch {
                             problem = null
                             if (store.send(text, sim)) draft = "" else problem = "Le SMS n'est pas parti : réessaie, ou vérifie le réseau"
@@ -271,6 +299,113 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) Wu.onTeal else Wu.muted, modifier = Modifier.size(20.dp)) }
     }
+}
+
+/** The conversation's SIM if one is chosen (⋮ → SIM d'envoi), else asked as usual. */
+private fun withSim(store: PhoneStore, ask: SimAsk, then: (app.wuos.phone.Sim?) -> Unit) {
+    val chosen = store.threadSim
+    if (chosen != null) then(chosen) else ask.then(store.sims, then)
+}
+
+/**
+ * ⋮ of a conversation: call, the contact (or create it), copy the number,
+ * block it, the SIM its messages go out with, archive, delete (asked first).
+ */
+@Composable
+private fun ThreadMenu(store: PhoneStore, ask: SimAsk, title: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var choosingSim by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val with = store.threadWith
+    val number = with.firstOrNull().orEmpty()
+    val single = with.size == 1
+    val person = if (single) store.directory[PhoneText.key(number)] else null
+    fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+    if (editing) ContactEditor(person?.id, if (person == null) number else null) { editing = false }
+
+    Box {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Options") { open = true },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.MoreVert, contentDescription = "Options", tint = Wu.text) }
+        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = Wu.elev1) {
+            @Composable
+            fun item(text: String, color: Color = Wu.text, action: () -> Unit) = DropdownMenuItem(
+                text = { Text(text, color = color, fontFamily = Fonts.body, fontSize = 15.sp) },
+                onClick = { open = false; action() },
+            )
+            if (single) {
+                item("Appeler") { store.callWith(ask, number) }
+                item(if (person != null) "Modifier le contact" else "Créer le contact") { editing = true }
+                item("Copier le numéro") {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Numéro", number))
+                    say("Numéro copié")
+                }
+                item("Bloquer ce numéro") {
+                    if (app.wuos.phone.ContactWrite.block(context, number)) say(if (app.wuos.phone.ContactWrite.blockedHere) "Numéro bloqué" else "Numéro copié : collez-le dans « Numéros bloqués »")
+                    else say("Ce téléphone n'a pas de liste de numéros bloqués")
+                }
+            }
+            if (store.sims.size > 1) item("SIM d'envoi · " + (store.threadSim?.label?.substringBefore(" ·") ?: "demander")) { choosingSim = true }
+            store.thread?.let { id ->
+                val archived = store.choices.archived.containsKey(id)
+                item(if (archived) "Désarchiver" else "Archiver") {
+                    store.archive(id, !archived)
+                    if (!archived) store.close()
+                }
+                item("Supprimer la conversation", Wu.danger) { deleting = true }
+            }
+        }
+    }
+
+    if (choosingSim) AlertDialog(
+        onDismissRequest = { choosingSim = false },
+        containerColor = Wu.elev1,
+        title = { Text("Envoyer avec", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                val current = store.threadSim
+                @Composable
+                fun choice(on: Boolean, sim: app.wuos.phone.Sim?) = Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.RadioButton) { store.setThreadSim(sim); choosingSim = false }
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(18.dp).clip(CircleShape).background(if (on) Wu.teal else Wu.elev2))
+                    Spacer(Modifier.width(12.dp))
+                    if (sim == null) Text("Demander à chaque fois", color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp)
+                    else {
+                        SimChip(sim.label.substringBefore(" ·"))
+                        sim.label.substringAfter(" · ", "").takeIf { it.isNotBlank() }?.let {
+                            Text("  $it", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                        }
+                    }
+                }
+                choice(current == null, null)
+                store.sims.forEach { choice(current?.subId == it.subId, it) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { choosingSim = false }) { Text("Fermer", color = Wu.text, fontFamily = Fonts.body) } },
+    )
+
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        containerColor = Wu.elev1,
+        title = { Text("Supprimer la conversation avec $title ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = { Text("Tous les messages et photos de cette conversation sont effacés du téléphone. On ne peut pas revenir en arrière.", color = Wu.text2, fontFamily = Fonts.body) },
+        confirmButton = {
+            TextButton(onClick = {
+                deleting = false
+                if (!app.wuos.sms.Sms.isDefault(context)) say("Pour effacer, WuOS doit être l'app SMS du téléphone")
+                else scope.launch { if (!store.deleteThread()) say("Android n'a pas effacé cette conversation") }
+            }) { Text("Supprimer", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
+    )
 }
 
 /** A photo of a message, the whole screen on black; a tap (or back) closes it. */

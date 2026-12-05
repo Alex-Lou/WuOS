@@ -1,5 +1,6 @@
 package app.wuos.phone
 
+import app.wuos.home.JsonStore
 import app.wuos.sms.Mms
 import app.wuos.sms.Sms
 import android.content.Context
@@ -44,6 +45,33 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
     var thread by mutableStateOf<Long?>(null); private set
     var threadWith by mutableStateOf<List<String>>(emptyList()); private set
     var messages by mutableStateOf<List<Message>>(emptyList()); private set
+
+    /** Per conversation: its SIM, and the archived ones (kept on the phone). */
+    private val choicesFile = JsonStore(app, "threads.json", ThreadChoices.serializer())
+    var choices by mutableStateOf(choicesFile.load() ?: ThreadChoices()); private set
+
+    private fun change(new: ThreadChoices) { choices = new; scope.launch(Dispatchers.IO) { choicesFile.save(new) } }
+
+    /** The SIM chosen for the conversation open (null: asked each time). */
+    val threadSim: Sim? get() = choices.sims[ThreadChoices.who(threadWith)]?.let { id -> sims.firstOrNull { it.subId == id } }
+
+    fun setThreadSim(sim: Sim?) {
+        val who = ThreadChoices.who(threadWith)
+        change(choices.copy(sims = if (sim == null) choices.sims - who else choices.sims + (who to sim.subId)))
+    }
+
+    fun archive(threadId: Long, on: Boolean) =
+        change(choices.copy(archived = if (on) choices.archived + (threadId to System.currentTimeMillis()) else choices.archived - threadId))
+
+    /** Erases the conversation open (SMS and MMS): WuOS must be the SMS app. False if Android refused. */
+    suspend fun deleteThread(): Boolean {
+        val id = thread ?: return false
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { app.contentResolver.delete(android.net.Uri.parse("content://mms-sms/conversations/$id"), null, null) > 0 }.getOrDefault(false)
+        }
+        if (ok) { archive(id, false); close(); soon() }
+        return ok
+    }
 
     private var watchers = 0
     private var again: Job? = null
