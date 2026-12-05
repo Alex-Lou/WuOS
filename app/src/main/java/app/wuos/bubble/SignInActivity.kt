@@ -115,8 +115,13 @@ class SignInActivity : ComponentActivity() {
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
                 // Diagnostic: blocked sites, the page's messages, what it holds.
                 if (seen.isNotEmpty()) {
-                    Text(if (showSeen) "Masquer le diagnostic" else "Voir le diagnostic (${seen.size})", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { showSeen = !showSeen }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (showSeen) "Masquer le diagnostic" else "Voir le diagnostic (${seen.size})", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { showSeen = !showSeen }.padding(horizontal = 10.dp, vertical = 6.dp))
+                        // All of it at once, to paste where it helps (no cookie, nothing of the conversation in it).
+                        Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { copySeen() }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
                     if (showSeen) Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 6.dp)) {
                         seen.forEach { Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(bottom = 3.dp)) }
                     }
@@ -158,8 +163,8 @@ class SignInActivity : ComponentActivity() {
             // Google's sign-in opens a window of its own, then answers the page that opened it.
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
-            userAgentString = userAgentString.replace("; wv", "")
         }
+        AsChrome.apply(v.settings)
         CookieManager.getInstance().setAcceptThirdPartyCookies(v, true)
         v.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -324,6 +329,16 @@ class SignInActivity : ComponentActivity() {
             }
             probe(view, n + 1)
         }, if (n == 0) 3_000 else 7_000)
+    }
+
+    /** The diagnostic, the engine and the user agent it shows, in the clipboard. */
+    private fun copySeen() {
+        val agent = web?.settings?.userAgentString.orEmpty()
+        val text = (listOf("Moteur web : $engine", "Agent : $agent") + seen).joinToString("\n")
+        runCatching {
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic de la bulle", text))
+            Toast.makeText(this, "Diagnostic copié", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun journal(text: String) = runCatching { app.wuos.dash.Journal.info(this, "Bulle Claude", text) }

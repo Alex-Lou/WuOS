@@ -284,8 +284,8 @@ class BubbleService : Service() {
             allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportMultipleWindows(false)
-            userAgentString = userAgentString.replace("; wv", "")
         }
+        AsChrome.apply(v.settings)
         CookieManager.getInstance().setAcceptThirdPartyCookies(v, true)
         v.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
