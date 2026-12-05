@@ -148,9 +148,10 @@ class KeyboardState {
 
 /** A row of keys (the band of the words proposed is always above them). */
 private val ROW = 54.dp
-private val GAP_X = 3.dp
+private val GAP_X = 4.dp
 private val GAP_Y = 5.dp
-private val RADIUS = 9.dp
+/** Round keys (almost pebbles). */
+private val RADIUS = 15.dp
 
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
@@ -201,6 +202,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
     val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
 
     val touches = remember { mutableMapOf<PointerId, Touch>() }
+    // The last finger down on a letter: when, where (a screen may see one finger as two).
+    var lastDown by remember { mutableStateOf(Triple(0L, 0f, 0f)) }
     val pressed = remember { mutableStateListOf<Keys.Placed>() }
     val drops = remember { mutableStateListOf<Drop>() }
     var popup by remember { mutableStateOf<Popup?>(null) }
@@ -277,6 +280,14 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                             val pos = c.position
                             when {
                                 c.changedToDownIgnoreConsumed() -> {
+                                    // The same finger seen twice (two touches at once, side by side): one letter, not two.
+                                    val at = System.currentTimeMillis()
+                                    val (t0, x0, y0) = lastDown
+                                    val keyW = placed.firstOrNull { it.key.kind == Kind.CHAR }?.width ?: 0f
+                                    val twin = at - t0 < 80 && Math.hypot((pos.x - x0).toDouble(), (pos.y - y0).toDouble()) < keyW * 1.6 &&
+                                        touches.values.any { !it.done && it.placed?.key?.kind == Kind.CHAR }
+                                    if (twin) { touches[c.id] = Touch(null, pos.x, pos.y).also { it.done = true }; c.consume(); continue }
+                                    lastDown = Triple(at, pos.x, pos.y)
                                     tap()
                                     // Typing fast: the key still held is written now, before this one.
                                     touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
