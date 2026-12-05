@@ -351,10 +351,11 @@ class MainActivity : ComponentActivity() {
                             when (current) {
                                 Screen.Home, Screen.Drawers -> if (!homeCovered) Box(Modifier.fillMaxSize().graphicsLayer {
                                     // Under the water: seen through it, blurred, until the veil has covered it.
-                                    alpha = 1f - app.wuos.ui.smooth(0.55f, 1f, drawers.progress)
+                                    alpha = 1f - app.wuos.ui.smooth(0.6f, 1f, drawers.progress)
                                     if (blurs) {
-                                        val r = 16.dp.toPx() * maxOf(drawers.progress, panel.progress)
-                                        renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp) else null
+                                        // Decal: nothing smeared in from the screen's sides.
+                                        val r = 22.dp.toPx() * maxOf(drawers.progress, panel.progress)
+                                        renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null
                                     }
                                 }) {
                                   HomeScreen(
@@ -411,7 +412,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxSize()
                                     .veilBack(drawersVeil, edge, fill = {
                                         // Seen through while it moves; gone once open (the drawers on WuOS's own background, as always).
-                                        Wu.elev1.copy(alpha = (if (blurs) 0.72f else 0.9f) * (1f - app.wuos.ui.smooth(0.7f, 1f, drawers.progress)))
+                                        Wu.elev1.copy(alpha = (if (blurs) 0.62f else 0.88f) * (1f - app.wuos.ui.smooth(0.7f, 1f, drawers.progress)))
                                     })
                                     .veilFront(drawersVeil, edge, shown = { 1f - app.wuos.ui.smooth(0.9f, 1f, drawers.progress) }),
                             ) {

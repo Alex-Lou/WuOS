@@ -35,9 +35,10 @@ import kotlin.random.Random
 
 /**
  * The « voile d'eau »'s edge: a string of [N] points across the screen
- * (displacements in dp), pulled by the curtain's speed — it lags behind,
- * except under the thumb, which leads — and calmed by its own tension.
- * Drops leave it when it goes fast. Pure arithmetic, no Android: tested.
+ * (displacements in dp), like a sheet of water held by one point. Under the
+ * thumb it leads; the rest hangs back, the more the faster it goes. The
+ * thumb turning back folds it over the other way; let go, it unfolds and
+ * settles, rippling. Drops leave it when it goes fast. Pure arithmetic: tested.
  */
 class WaterString(private val random: Random = Random.Default) {
     /** Each point's displacement from the straight edge, in dp (down is positive). */
@@ -46,6 +47,8 @@ class WaterString(private val random: Random = Random.Default) {
     private val acc = FloatArray(N)
     /** The edge's speed, in dp/s, smoothed (down is positive). */
     var vel = 0f; private set
+    /** The same, slower: how far the sheet hangs back (it takes a moment to fold over). */
+    var sway = 0f; private set
     private var lastY = Float.NaN
 
     class Drop(var x: Float, var y: Float, var vx: Float, var vy: Float, val g: Float, val r: Float, var life: Float)
@@ -53,7 +56,7 @@ class WaterString(private val random: Random = Random.Default) {
 
     /** At rest: flat, still, no drop in the air. */
     val calm: Boolean
-        get() = drops.isEmpty() && abs(vel) < 1f && d.all { abs(it) < 0.05f } && v.all { abs(it) < 0.5f }
+        get() = drops.isEmpty() && abs(vel) < 1f && abs(sway) < 1f && d.all { abs(it) < 0.05f } && v.all { abs(it) < 0.5f }
 
     /** The edge's next reading starts afresh (after a pause: no jump read as speed). */
     fun resync() { lastY = Float.NaN }
@@ -68,14 +71,21 @@ class WaterString(private val random: Random = Random.Default) {
         val ve = (y - lastY) / dt
         lastY = y
         vel += (ve - vel) * min(1f, dt * 14f)
+        sway += (vel - sway) * min(1f, dt * 4f)
+        // How far the sheet hangs back behind its edge: toward where it comes from.
+        val hang = if (!moving) 0f else {
+            val k = -kotlin.math.tanh(sway / 350f)
+            if (held) k * min(MAX, 18f + abs(sway) * 0.085f) else k * min(60f, abs(sway) * 0.05f)
+        }
         val steps = max(1, (dt * 120f).roundToInt())
         val h = dt / steps
         val pull = if (moving) 1f else 0.2f
         repeat(steps) {
             for (i in 0 until N) {
                 val x = i / (N - 1f)
-                val near = if (held) exp(-((x - thumb) * (x - thumb)) / (2 * SIGMA * SIGMA)) else 0.45f
-                val target = (-vel * LAG * (1 - near)).coerceIn(-MAX, MAX)
+                // Held: pinched under the thumb, hanging on both sides; gliding alone: a bow.
+                val shape = if (held) 1f - exp(-((x - thumb) * (x - thumb)) / (2 * SIGMA * SIGMA)) else kotlin.math.sin(Math.PI.toFloat() * x)
+                val target = (hang * shape).coerceIn(-MAX, MAX)
                 val l = d[if (i > 0) i - 1 else 1]
                 val r = d[if (i < N - 1) i + 1 else N - 2]
                 acc[i] = TENSION * (l + r - 2 * d[i]) - STIFF * d[i] + PULL * (target - d[i]) * pull - DAMP * v[i]
@@ -120,10 +130,9 @@ class WaterString(private val random: Random = Random.Default) {
         const val TENSION = 900f
         const val STIFF = 40f
         const val DAMP = 3.2f
-        const val LAG = 0.035f
         const val PULL = 60f
-        const val SIGMA = 0.2f
-        const val MAX = 42f
+        const val SIGMA = 0.22f
+        const val MAX = 140f
         const val DROP_SPEED = 260f
         const val MAX_DROPS = 40
         const val DROP_LIFE = 0.9f
@@ -220,8 +229,9 @@ private fun edgePath(veil: Veil, w: Float, y0: Float, px: Float, corner: Float, 
 }
 
 /**
- * Behind the curtain's content: the shade it casts beyond its edge, then
- * the water itself ([fill]: colour and see-through, changing with the curtain).
+ * Behind the curtain's content: the soft shade it casts beyond its edge,
+ * then the water itself — clear at its rim, denser further in ([fill] is
+ * the colour of its body; its own alpha says how much shows through).
  */
 fun Modifier.veilBack(veil: Veil, edgeY: () -> Float, fill: () -> Color, corner: Float = 0f): Modifier = drawBehind {
     veil.frame
@@ -230,22 +240,28 @@ fun Modifier.veilBack(veil: Veil, edgeY: () -> Float, fill: () -> Color, corner:
     val w = size.width
     val px = density
     val dir = veil.dir
-    val shade = 22f * px
-    val dark = if (Wu.palette.light) 0.12f else 0.3f
-    // The shade on what is below, outside the edge.
-    val outside = if (dir > 0) y0 - 24f * px else y0 + 24f * px
+    val shade = 28f * px
+    val dark = if (Wu.palette.light) 0.10f else 0.22f
+    // The shade on what is below, outside the edge, fading out.
+    val outside = if (dir > 0) y0 - 30f * px else y0 + 30f * px
     drawPath(
         edgePath(veil, w, y0, px, corner, close = true, far = outside),
         Brush.verticalGradient(listOf(Color.Black.copy(alpha = dark), Color.Transparent), startY = y0, endY = y0 - dir * shade),
     )
     val c = fill()
-    if (c.alpha > 0.002f) drawPath(edgePath(veil, w, y0, px, corner, close = true, far = if (dir > 0) size.height + 4f else -4f), c)
+    if (c.alpha <= 0.002f) return@drawBehind
+    // Thin water at the rim (the home shows through), its body a hand further in.
+    val rim = c.copy(alpha = c.alpha * 0.45f)
+    drawPath(
+        edgePath(veil, w, y0, px, corner, close = true, far = if (dir > 0) size.height + 4f else -4f),
+        Brush.verticalGradient(listOf(rim, c), startY = y0, endY = y0 + dir * 140f * px),
+    )
 }
 
 /**
- * Over the curtain's content: the water's edge — a light band inside it
- * (the lens), the meniscus line and its echo — and the drops in the air.
- * [shown] 0..1 fades it all (an edge leaving the screen).
+ * Over the curtain's content: no line — a soft light just inside the edge,
+ * as through the water's rim; the folds running to the thumb that holds
+ * it; the drops in the air. [shown] 0..1 fades it all (an edge leaving the screen).
  */
 fun Modifier.veilFront(veil: Veil, edgeY: () -> Float, shown: () -> Float = { 1f }, corner: Float = 0f): Modifier = drawWithContent {
     drawContent()
@@ -257,19 +273,66 @@ fun Modifier.veilFront(veil: Veil, edgeY: () -> Float, shown: () -> Float = { 1f
     val dir = veil.dir
     val light = lightOf()
     val edge = edgePath(veil, size.width, y0, px, corner, close = false, far = 0f)
-    lens(edge, light, k, dir, px)
-    drawPath(edge, light.copy(alpha = 0.75f * k), style = Stroke(1.3f * px))
-    translate(top = dir * 3.5f * px) { drawPath(edge, light.copy(alpha = 0.16f * k), style = Stroke(1f * px)) }
-    if (veil.lively) for (q in veil.string.drops) {
-        val a = (q.life / WaterString.DROP_LIFE).coerceIn(0f, 1f)
-        drawCircle(light.copy(alpha = 0.55f * a * k), q.r * px, Offset(q.x * px, q.y * px))
+    glow(edge, light, k, dir, px)
+    if (veil.lively) {
+        folds(veil, y0, light, k, px)
+        for (q in veil.string.drops) {
+            val a = (q.life / WaterString.DROP_LIFE).coerceIn(0f, 1f)
+            drawCircle(light.copy(alpha = 0.5f * a * k), q.r * px, Offset(q.x * px, q.y * px))
+        }
     }
 }
 
-/** The light caught just inside the edge, as through the water's rim. */
-private fun DrawScope.lens(edge: Path, light: Color, k: Float, dir: Int, px: Float) {
-    translate(top = dir * 5f * px) { drawPath(edge, light.copy(alpha = 0.07f * k), style = Stroke(9f * px)) }
-    translate(top = dir * 11f * px) { drawPath(edge, light.copy(alpha = 0.035f * k), style = Stroke(6f * px)) }
+/** The light caught just inside the edge: wide, faint layers, never a line. */
+private fun DrawScope.glow(edge: Path, light: Color, k: Float, dir: Int, px: Float) {
+    translate(top = dir * 4f * px) { drawPath(edge, light.copy(alpha = 0.05f * k), style = Stroke(8f * px)) }
+    translate(top = dir * 10f * px) { drawPath(edge, light.copy(alpha = 0.035f * k), style = Stroke(12f * px)) }
+    translate(top = dir * 20f * px) { drawPath(edge, light.copy(alpha = 0.02f * k), style = Stroke(16f * px)) }
+}
+
+/**
+ * The folds of the sheet, running from the point the thumb holds into the
+ * water: each a narrow wedge, lit on one side, shaded on the other, as
+ * deep as the sheet hangs back. Gone once it lies flat.
+ */
+private fun DrawScope.folds(veil: Veil, y0: Float, light: Color, k: Float, px: Float) {
+    val s = veil.string
+    val w = size.width
+    val fx = veil.curtain.thumbX
+    val hang = s.at(0.5f * fx) + s.at(fx + 0.5f * (1f - fx)) - 2f * s.at(fx)
+    val amt = (abs(hang) / 90f).coerceIn(0f, 1f) * k
+    if (amt < 0.03f) return
+    val dir = veil.dir
+    val gx = fx * w
+    val gy = y0 + s.at(fx) * px
+    val deep = (60f + abs(hang) * 2.2f) * px
+    val dark = if (Wu.palette.light) 0.07f else 0.16f
+    for (j in -3..3) {
+        if (j == 0) continue
+        val spread = j * w * 0.11f * (1f + amt * 0.6f)
+        val bx = gx + spread
+        val by = gy + dir * deep * (1f - abs(j) * 0.12f)
+        val half = (5f + abs(j) * 3f) * px
+        val wedge = Path().apply {
+            moveTo(gx, gy)
+            lineTo(bx - half, by)
+            lineTo(bx + half, by)
+            close()
+        }
+        val fade = amt * (1f - abs(j) * 0.18f)
+        drawPath(
+            wedge,
+            Brush.linearGradient(
+                listOf(light.copy(alpha = 0.10f * fade), Color.Transparent, Color.Black.copy(alpha = dark * fade)),
+                start = Offset(bx - half, by), end = Offset(bx + half, by),
+            ),
+        )
+    }
+    // Where it is held: the water gathered under the thumb.
+    drawCircle(
+        Brush.radialGradient(listOf(light.copy(alpha = 0.10f * amt), Color.Transparent), center = Offset(gx, gy), radius = 46f * px),
+        46f * px, Offset(gx, gy),
+    )
 }
 
 /**

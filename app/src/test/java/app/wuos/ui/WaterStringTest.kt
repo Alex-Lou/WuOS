@@ -27,7 +27,7 @@ class WaterStringTest {
         val s = WaterString(Random(1))
         s.run(30, 900f)
         assertTrue("lags behind (down)", s.d[WaterString.N / 2] > 1f)
-        assertTrue(s.d.all { abs(it) <= WaterString.MAX + 1f })
+        assertTrue(s.d.all { abs(it) <= WaterString.MAX + 5f })
     }
 
     @Test
@@ -35,6 +35,15 @@ class WaterStringTest {
         val s = WaterString(Random(1))
         s.run(30, 900f, held = true, thumb = 0.5f)
         assertTrue("under the thumb less behind than at the sides", s.d[WaterString.N / 2] < s.d[2])
+    }
+
+    @Test
+    fun turningBackFoldsItOverTheOtherWay() {
+        val s = WaterString(Random(1))
+        val y = s.run(40, 900f, held = true)
+        assertTrue(s.d[2] > 5f)
+        s.run(60, -900f, held = true, start = y)
+        assertTrue("now hanging above", s.d[2] < -5f)
     }
 
     @Test

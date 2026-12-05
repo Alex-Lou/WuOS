@@ -83,7 +83,7 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean,
     val edge = { curtain.progress * curtain.height }
     val veil = rememberVeil(curtain, below = false, edgeY = edge)
     val corner = with(androidx.compose.ui.platform.LocalDensity.current) { 22.dp.toPx() }
-    val see = if (veilBlurs(veil.lively)) 0.88f else 0.96f
+    val see = if (veilBlurs(veil.lively)) 0.84f else 0.96f
     Box(Modifier.fillMaxSize().curtainTouch(curtain).verticalThumb(curtain) { curtain.drag(it) }) {
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = curtain.progress }.background(Color.Black.copy(alpha = 0.5f))
