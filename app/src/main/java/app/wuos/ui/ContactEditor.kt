@@ -52,6 +52,7 @@ import app.wuos.phone.ContactForm.Field
 import app.wuos.phone.ContactForm.Kind
 import app.wuos.phone.ContactWrite
 import app.wuos.phone.PhoneData
+import app.wuos.phone.SimContacts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +71,10 @@ fun ContactEditor(id: Long?, number: String? = null, onDone: (saved: Boolean) ->
         mutableStateOf(ContactForm.Form(fields = listOf(Field(null, Kind.PHONE, number.orEmpty(), ContactForm.PHONE_TYPES[0].first))))
     }
     var saving by remember { mutableStateOf(false) }
+    // Where a new contact goes: the phone, SIM 1, SIM 2, or several (at least one).
+    val sims = remember { if (id == null) PhoneData.sims(context) else emptyList() }
+    var onPhone by remember { mutableStateOf(true) }
+    var onSims by remember { mutableStateOf(emptySet<Int>()) }
     LaunchedEffect(id) {
         if (id != null) withContext(Dispatchers.IO) { ContactForm.read(context, id) }?.let { before = it; form = it }
     }
@@ -77,14 +82,26 @@ fun ContactEditor(id: Long?, number: String? = null, onDone: (saved: Boolean) ->
 
     fun save() {
         if (form.name.isBlank() && form.fields.all { it.value.isBlank() }) return say("Un nom ou un numéro, au moins")
+        val first = form.fields.firstOrNull { it.kind == Kind.PHONE && it.value.isNotBlank() }?.value
+        val toSims = sims.filter { it.subId in onSims }
+        if (toSims.isNotEmpty() && (first == null || form.name.isBlank())) return say("Sur la SIM : un nom et un numéro")
         saving = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val (ok, refused) = withContext(Dispatchers.IO) {
                 val b = before
-                if (id != null && b != null) ContactForm.update(context, id, b, form) else ContactForm.create(context, form) != null
+                val ok = when {
+                    id != null && b != null -> ContactForm.update(context, id, b, form)
+                    onPhone -> ContactForm.create(context, form) != null
+                    else -> true
+                }
+                ok to toSims.filterNot { SimContacts.save(context, it.subId, form.name, first.orEmpty()) }
             }
             saving = false
-            if (ok) onDone(true) else say("Android n'a pas enregistré ce contact")
+            if (refused.isNotEmpty()) say(refused.joinToString(" et ") { it.label.substringBefore(" ·") } + " : la carte a refusé ce contact")
+            when {
+                !ok -> say("Android n'a pas enregistré ce contact")
+                onPhone || refused.size < toSims.size -> onDone(true)
+            }
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -107,6 +124,22 @@ fun ContactEditor(id: Long?, number: String? = null, onDone: (saved: Boolean) ->
                 return@Column
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (sims.isNotEmpty()) {
+                    MonoLabel("Enregistrer dans", Modifier.padding(top = 12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Several at once; the last one chosen cannot be taken off.
+                        Place("Téléphone", onPhone, Wu.teal) { if (!onPhone || onSims.isNotEmpty()) onPhone = !onPhone }
+                        sims.forEach { sim ->
+                            val label = sim.label.substringBefore(" ·")
+                            val on = sim.subId in onSims
+                            Place(label, on, simColor(label)) { if (!on || onPhone || onSims.size > 1) onSims = if (on) onSims - sim.subId else onSims + sim.subId }
+                        }
+                    }
+                    if (onSims.isNotEmpty()) Text(
+                        "Sur la SIM : le nom (court) et le premier numéro seulement, c'est tout ce qu'une carte garde.",
+                        color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp,
+                    )
+                }
                 MonoLabel("Nom", Modifier.padding(top = 12.dp))
                 FormField(form.given, "Prénom", capitalize = true) { form = form.copy(given = it) }
                 FormField(form.family, "Nom", capitalize = true) { form = form.copy(family = it) }
@@ -127,11 +160,22 @@ fun ContactEditor(id: Long?, number: String? = null, onDone: (saved: Boolean) ->
                     )
                 }
                 Toggle("Favori (en haut du téléphone)", form.starred) { form = form.copy(starred = it) }
-                Text("Enregistré sur le téléphone. Un nouveau contact n'est envoyé à aucun compte (Google…).", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
+                if (onPhone) Text("Enregistré sur le téléphone. Un nouveau contact n'est envoyé à aucun compte (Google…).", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
                 Box(Modifier.height(24.dp))
             }
         }
     }
+}
+
+/** One place to save in (Téléphone, SIM 1, SIM 2): lit in its colour when chosen. */
+@Composable
+private fun Place(label: String, on: Boolean, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    Text(
+        (if (on) "✓ " else "") + label, color = if (on) color else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+        modifier = Modifier.clip(CircleShape).background(if (on) color.copy(alpha = 0.16f) else Wu.elev2)
+            .border(1.dp, if (on) color.copy(alpha = 0.5f) else Wu.line, CircleShape)
+            .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
