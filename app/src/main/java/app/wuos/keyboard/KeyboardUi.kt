@@ -150,11 +150,11 @@ class KeyboardState {
 }
 
 /** A row of keys (the band of the words proposed is always above them). */
-private val ROW = 57.dp
+private val ROW = 55.5.dp
 private val GAP_X = 4.dp
 private val GAP_Y = 5.dp
 /** Round keys (almost pebbles). */
-private val RADIUS = 17.dp
+private val RADIUS = 19.dp
 
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
@@ -431,6 +431,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             val tl = Offset(k.left + gx + sink, k.top + gy + sink)
             val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
             glassKey(tl, sz, r, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
+            // Touched: a ring of the theme's colour round the key, so the finger sees which one it is on.
+            if (isPressed) drawRoundRect(Wu.teal, tl, sz, r, style = Stroke(2.dp.toPx()))
             if (action && look.actionGradient && !isPressed) {
                 drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
             }
