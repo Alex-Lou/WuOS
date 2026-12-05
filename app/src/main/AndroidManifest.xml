@@ -295,6 +295,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating chat bubble over other apps, switched on by the user" />
         </service>
+        <!-- WuOS's own crash screen, in a process of its own: Android's home, WuOS again, the report. -->
+        <activity
+            android:name=".system.CrashActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:taskAffinity="app.wuos.crash"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <!-- « Lu » from the bubble: Claude's notifications go (WuOS's own process). -->
         <receiver android:name=".bubble.BubbleReadReceiver" android:exported="false">
             <intent-filter>

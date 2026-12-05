@@ -22,16 +22,29 @@ class WuApp : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             // The bubble's process: only the bubble goes off. WuOS's own: extras off, rescue after two.
-            // The keyboard's: the journal only (WuOS itself is fine).
+            // The keyboard's: the journal, then Android (it restarts the keyboard).
+            val main = ':' !in process
             runCatching {
                 when {
                     bubble -> app.wuos.system.Safety.pauseBubble(this)
-                    ':' !in process -> app.wuos.system.Safety.crashed(this)
+                    main -> app.wuos.system.Safety.crashed(this)
                 }
             }
             runCatching { Journal.error(this, "Plantage", "$process ${thread.name} : " + Log.getStackTraceString(error).take(1500)) }
-            previous?.uncaughtException(thread, error)
+            when {
+                // WuOS itself: its own crash screen (Android's home, the report), then it ends here,
+                // at once: Android has nothing left stuck to wait for or to bring back.
+                main && app.wuos.system.CrashActivity.show(this, process, thread, error) -> end()
+                // The bubble: it just goes, quietly (switched off until switched on again).
+                bubble -> end()
+                else -> previous?.uncaughtException(thread, error)
+            }
         }
+    }
+
+    private fun end() {
+        android.os.Process.killProcess(android.os.Process.myPid())
+        kotlin.system.exitProcess(10)
     }
 
     private fun processName(): String =

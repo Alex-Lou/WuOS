@@ -2,8 +2,6 @@ package app.wuos.system
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ApplicationInfo
 import java.io.File
 
 /**
@@ -56,13 +54,4 @@ object Safety {
     fun bubblePaused(context: Context) = paused(context).exists()
 
     fun resumeBubble(context: Context) { runCatching { paused(context).delete() } }
-
-    /** Android's own home screen (the system's first), to open it directly; null if there is none. */
-    fun otherHome(context: Context): Intent? {
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val others = context.packageManager.queryIntentActivities(home, 0)
-            .filter { it.activityInfo.packageName != context.packageName && !it.activityInfo.name.endsWith("FallbackHome") }
-        val pick = others.firstOrNull { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: others.firstOrNull() ?: return null
-        return Intent(home).setClassName(pick.activityInfo.packageName, pick.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
 }

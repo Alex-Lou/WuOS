@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
     private var rescue = false
 
     private fun androidHome() {
-        val other = Safety.otherHome(this)
+        val other = Device.otherHomeIntent(this)
         if (other == null || runCatching { startActivity(other) }.isFailure) Installed.start(this, Device.homeSettings)
     }
 

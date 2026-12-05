@@ -58,12 +58,19 @@ object Device {
      * The name of the phone's own home screen (not WuOS, not Android's
      * "starting" one): the system's first, else any other. Null if there is none.
      */
-    fun otherHomeName(context: Context): String? {
+    fun otherHomeName(context: Context): String? = otherHome(context)?.loadLabel(context.packageManager)?.toString()
+
+    /** That home screen, to open it directly (rescue, crash screen); null if there is none. */
+    fun otherHomeIntent(context: Context): Intent? = otherHome(context)?.let {
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .setClassName(it.activityInfo.packageName, it.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private fun otherHome(context: Context): android.content.pm.ResolveInfo? {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val others = context.packageManager.queryIntentActivities(home, 0)
             .filter { it.activityInfo.packageName != context.packageName && !it.activityInfo.name.endsWith("FallbackHome") }
-        val pick = others.firstOrNull { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: others.firstOrNull() ?: return null
-        return pick.loadLabel(context.packageManager).toString()
+        return others.firstOrNull { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: others.firstOrNull()
     }
 
     /**
