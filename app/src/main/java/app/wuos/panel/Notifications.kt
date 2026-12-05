@@ -209,8 +209,14 @@ object NotificationStore {
 class WuNotificationService : NotificationListenerService() {
     override fun onListenerConnected() = NotificationStore.attach(this)
     override fun onListenerDisconnected() = NotificationStore.detach()
-    override fun onNotificationPosted(sbn: StatusBarNotification?) { if (sbn != null) NotificationStore.posted(this, sbn) else NotificationStore.refreshFrom(this) }
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) { if (sbn != null) NotificationStore.removed(sbn.key) else NotificationStore.refreshFrom(this) }
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn != null) NotificationStore.posted(this, sbn) else NotificationStore.refreshFrom(this)
+        app.wuos.bubble.ClaudeBubble.tell(this)
+    }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn != null) NotificationStore.removed(sbn.key) else NotificationStore.refreshFrom(this)
+        app.wuos.bubble.ClaudeBubble.tell(this)
+    }
 }
 
 /** Whether the user has granted WuOS « accès aux notifications » in Android's settings. */

@@ -6,7 +6,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.net.Uri
@@ -48,7 +50,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -73,12 +75,12 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.wuos.R
-import app.wuos.panel.NotificationStore
+import app.wuos.home.JsonStore
+import app.wuos.home.Prefs
+import app.wuos.system.Safety
+import app.wuos.ui.applyLook
 import app.wuos.ui.Fonts
 import app.wuos.ui.Wu
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /**
@@ -94,10 +96,9 @@ import kotlin.math.hypot
 class BubbleService : Service() {
     private lateinit var wm: WindowManager
     private val owner = OverlayOwner()
-    private val scope = MainScope()
     private val prefs by lazy { getSharedPreferences("claude_bubble", Context.MODE_PRIVATE) }
 
-    private var bubble: ComposeView? = null
+    private var bubble: BubbleFrame? = null
     private lateinit var bubbleAt: WindowManager.LayoutParams
     private var mini: MiniFrame? = null
     private lateinit var miniAt: WindowManager.LayoutParams
@@ -112,72 +113,83 @@ class BubbleService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val news = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { received(intent.getIntExtra(ClaudeBubble.COUNT, 0)) }
+    }
+    private var listening = false
+
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WindowManager::class.java)
-        val shown = runCatching {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            else startForeground(NOTE, notification())
-        }.isSuccess
-        // Restarted by Android after a crash of WuOS: it stays off ([app.wuos.system.Safety]).
-        if (!shown || !android.provider.Settings.canDrawOverlays(this) || app.wuos.system.Safety.bubblePaused(this)) { stopSelf(); return }
-        ClaudeBubble.running = true
+        // Android wants the notification within seconds of the start, whatever comes next.
+        val shown = foreground()
+        // Switched off (a crash of the bubble or of WuOS), or no permission: nothing shows.
+        if (!shown || !android.provider.Settings.canDrawOverlays(this) || Safety.bubblePaused(this)) { stopSelf(); return }
+        // WuOS's theme and fonts, read here: the bubble lives in a process of its own.
+        runCatching { applyLook(JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()) }
         owner.start()
-        addBubble()
-        // The red dot: Claude's notifications; a new one brings a closed bubble back.
-        scope.launch {
-            snapshotFlow { ClaudeBubble.unread(NotificationStore.items).size }.collect { n ->
-                if (n > unread && hidden) setHidden(false)
-                unread = n
-            }
+        if (!addBubble()) { stopSelf(); return }
+        runCatching {
+            ContextCompat.registerReceiver(this, news, IntentFilter(ClaudeBubble.UNREAD), ContextCompat.RECEIVER_NOT_EXPORTED)
+            listening = true
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Each start by WuOS (startForegroundService) wants its notification again.
+        foreground()
+        if (bubble == null) return START_NOT_STICKY
+        intent?.takeIf { it.hasExtra(ClaudeBubble.COUNT) }?.let { received(it.getIntExtra(ClaudeBubble.COUNT, 0)) }
         if (intent?.action == SHOW && hidden) setHidden(false)
         return START_STICKY
     }
 
+    private fun foreground(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(NOTE, notification())
+    }.isSuccess
+
+    /** A new message from Claude brings a closed bubble back. */
+    private fun received(n: Int) {
+        if (n > unread && hidden) setHidden(false)
+        unread = n
+    }
+
     override fun onDestroy() {
-        ClaudeBubble.running = false
-        scope.cancel()
+        if (listening) runCatching { unregisterReceiver(news) }
         closeMenu()
         hideBin()
         mini?.let { if (it.isAttachedToWindow) runCatching { wm.removeView(it) } }
-        bubble?.let { runCatching { wm.removeView(it) } }
-        CookieManager.getInstance().flush()
-        web?.destroy()
+        bubble?.let { if (it.isAttachedToWindow) runCatching { wm.removeView(it) } }
+        runCatching { CookieManager.getInstance().flush() }
+        runCatching { web?.destroy() }
         owner.stop()
         super.onDestroy()
     }
 
     // ---- the bubble ----
 
-    private fun addBubble() {
+    /** The bubble's window; false if Android refuses it (permission taken back meanwhile). */
+    private fun addBubble(): Boolean {
         val size = px(BUBBLE_DP)
         val (w, h) = screen()
-        bubbleAt = overlay(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).apply {
+        bubbleAt = overlay(size, size, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).apply {
             gravity = Gravity.TOP or Gravity.START
             x = prefs.getInt("x", w - size - px(6)).coerceIn(0, (w - size).coerceAtLeast(0))
             y = prefs.getInt("y", (h * 0.4f).toInt()).coerceIn(0, (h - size).coerceAtLeast(0))
         }
-        val v = compose {
-            Box(
-                Modifier.size(BUBBLE_DP.dp)
-                    .pointerInput(Unit) { detectTapGestures(onTap = { toggleMini() }, onLongPress = { openMenu() }) }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { closeMenu(); showBin() },
-                            onDrag = { change, d -> change.consume(); moveBy(d.x, d.y) },
-                            onDragEnd = { dropped() },
-                            onDragCancel = { dropped() },
-                        )
-                    },
-            ) { WaterBubble(unread, open) }
+        // The touches are read by the frame, in screen coordinates (the window moves under the finger).
+        val frame = BubbleFrame(this).also { f ->
+            owned(f)
+            f.onTap = { toggleMini() }
+            f.onLong = { openMenu() }
+            f.onDragStart = { closeMenu(); showBin() }
+            f.onDrag = { dx, dy -> moveBy(dx, dy) }
+            f.onDrop = { dropped() }
+            f.addView(compose { WaterBubble(unread, open) })
         }
-        bubble = v
-        wm.addView(v, bubbleAt)
+        bubble = frame
+        return runCatching { wm.addView(frame, bubbleAt) }.isSuccess
     }
 
     private fun moveBy(dx: Float, dy: Float) {
@@ -207,7 +219,12 @@ class BubbleService : Service() {
     private fun setHidden(h: Boolean) {
         hidden = h
         if (h) { hideMini(); closeMenu() }
-        bubble?.visibility = if (h) View.GONE else View.VISIBLE
+        val v = bubble ?: return
+        v.visibility = if (h) View.GONE else View.VISIBLE
+        // Hidden, its window must not take the touches meant for the app below.
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        bubbleAt.flags = if (h) bubbleAt.flags or flag else bubbleAt.flags and flag.inv()
+        if (v.isAttachedToWindow) runCatching { wm.updateViewLayout(v, bubbleAt) }
     }
 
     // ---- the ✕ to close it, while dragging ----
@@ -234,7 +251,7 @@ class BubbleService : Service() {
     }
 
     private fun hideBin() {
-        bin?.let { runCatching { wm.removeView(it) } }
+        bin?.let { if (it.isAttachedToWindow) runCatching { wm.removeView(it) } }
         bin = null
         overBin = false
     }
@@ -251,8 +268,14 @@ class BubbleService : Service() {
 
     private fun toggleMini() { closeMenu(); if (open) hideMini() else showMini() }
 
+    /** claude.ai's page, made once and kept while the bubble lives; null if Android's WebView is missing or updating. */
+    private var webBroken by mutableStateOf(false)
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun webView(): WebView = web ?: WebView(this).also { v ->
+    private fun webView(): WebView? = web ?: runCatching { makeWeb() }.onFailure { webBroken = true }.getOrNull()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun makeWeb(): WebView = WebView(this).also { v ->
         web = v
         v.settings.apply {
             javaScriptEnabled = true
@@ -277,6 +300,14 @@ class BubbleService : Service() {
                 val u = url?.let(Uri::parse) ?: return
                 if (ClaudeBubble.worthKeeping(u.scheme, u.host)) prefs.edit().putString("url", url).apply()
             }
+
+            // The page's own process died (memory, a WebView update): without this, the bubble would go with it.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                if (web === view) web = null
+                runCatching { (view.parent as? ViewGroup)?.removeView(view); view.destroy() }
+                hideMini()
+                return true
+            }
         }
         v.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
     }
@@ -298,17 +329,23 @@ class BubbleService : Service() {
             f.onInside = { focus(true) }
             f.addView(compose { MiniWindow() })
         }
-        runCatching { wm.addView(frame, miniAt) }
+        if (runCatching { wm.addView(frame, miniAt) }.isFailure) return
         open = true
         // Opened: Claude's messages are being read.
-        ClaudeBubble.unread(NotificationStore.items).forEach { NotificationStore.dismiss(it.key) }
+        markRead()
+    }
+
+    /** Tells WuOS (its own process holds the notifications): Claude's go. */
+    private fun markRead() {
+        unread = 0
+        runCatching { sendBroadcast(Intent(ClaudeBubble.READ).setPackage(packageName)) }
     }
 
     private fun hideMini() {
         if (!open) return
-        mini?.let { runCatching { wm.removeView(it) } }
+        mini?.let { if (it.isAttachedToWindow) runCatching { wm.removeView(it) } }
         open = false
-        CookieManager.getInstance().flush()
+        runCatching { CookieManager.getInstance().flush() }
     }
 
     /** The keyboard to the small window (a touch inside), or back to the app below (a touch outside). */
@@ -336,14 +373,18 @@ class BubbleService : Service() {
                 HeadButton("Réduire") { hideMini() }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
-            AndroidView({ webView().also { (it.parent as? ViewGroup)?.removeView(it) } }, Modifier.fillMaxSize())
+            val page = if (webBroken) null else webView()
+            if (page == null) {
+                Text("claude.ai ne peut pas s'afficher ici pour l'instant. « Ouvrir en grand » ouvre la conversation.",
+                    color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(16.dp))
+            } else AndroidView({ page.also { (it.parent as? ViewGroup)?.removeView(it) } }, Modifier.fillMaxSize())
         }
     }
 
     @Composable
     private fun HeadButton(label: String, onClick: () -> Unit) {
         Text(label, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp))
+            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { later(onClick) }.padding(horizontal = 10.dp, vertical = 8.dp))
     }
 
     /** The Claude app if it is there, else the conversation in the browser. */
@@ -362,15 +403,17 @@ class BubbleService : Service() {
 
     private fun openMenu() {
         if (menuView != null) return
-        val (w, _) = screen()
+        val (w, h) = screen()
         val size = px(BUBBLE_DP)
         val width = px(MENU_DP)
         val left = bubbleAt.x + size / 2 < w / 2
+        // Below the bubble, or above it when there is no room below (its height, roughly).
+        val below = bubbleAt.y + size + px(6) + px(MENU_HEIGHT_DP) < h
         val at = overlay(width, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
             gravity = Gravity.TOP or Gravity.START
             x = if (left) bubbleAt.x else (bubbleAt.x + size - width)
-            y = bubbleAt.y + size + px(6)
+            y = if (below) bubbleAt.y + size + px(6) else (bubbleAt.y - px(6) - px(MENU_HEIGHT_DP)).coerceAtLeast(0)
         }
         val frame = OutsideFrame(this).also { f ->
             owned(f)
@@ -382,7 +425,7 @@ class BubbleService : Service() {
     }
 
     private fun closeMenu() {
-        menuView?.let { runCatching { wm.removeView(it) } }
+        menuView?.let { if (it.isAttachedToWindow) runCatching { wm.removeView(it) } }
         menuView = null
     }
 
@@ -396,7 +439,7 @@ class BubbleService : Service() {
             Item(if (open) "Réduire la conversation" else "Ouvrir la conversation") { toggleMini() }
             Item("Ouvrir en grand") { openFull() }
             if (unread > 0) Item("Marquer comme lu") {
-                closeMenu(); ClaudeBubble.unread(NotificationStore.items).forEach { NotificationStore.dismiss(it.key) }
+                closeMenu(); markRead()
             }
             Item("Changer de côté") { closeMenu(); otherSide() }
             Item("Fermer la bulle", Wu.danger) { closeMenu(); setHidden(true) }
@@ -409,8 +452,15 @@ class BubbleService : Service() {
     @Composable
     private fun Item(label: String, color: Color = Wu.text, onClick: () -> Unit) {
         Text(label, color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 14.sp,
-            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp))
+            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { later(onClick) }.padding(horizontal = 14.dp, vertical = 11.dp))
     }
+
+    /**
+     * After the touch is over: these actions close the very window that was
+     * touched, which must not go while Compose is still handling the touch.
+     */
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private fun later(action: () -> Unit) { main.post { runCatching(action) } }
 
     private fun otherSide() {
         val size = px(BUBBLE_DP)
@@ -471,6 +521,7 @@ class BubbleService : Service() {
         private const val BUBBLE_DP = 60
         private const val BIN_DP = 88
         private const val MENU_DP = 230
+        private const val MENU_HEIGHT_DP = 300
     }
 }
 
@@ -505,6 +556,72 @@ private fun DrawScope.water(open: Boolean) {
         close()
     }
     drawPath(p, Color(0xFFEAFFF6))
+}
+
+/**
+ * The bubble's frame: it reads every touch itself, in screen coordinates
+ * (the window follows the finger, so its own coordinates would slip):
+ * a tap, a hold (the menu), or a drag past the touch slop.
+ */
+private class BubbleFrame(context: Context) : FrameLayout(context) {
+    var onTap: () -> Unit = {}
+    var onLong: () -> Unit = {}
+    var onDragStart: () -> Unit = {}
+    var onDrag: (Float, Float) -> Unit = { _, _ -> }
+    var onDrop: () -> Unit = {}
+
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private val holdMs = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dragging = false
+    private var held = false
+    private val hold = Runnable { if (!dragging) { held = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() } }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent) = true
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.rawX; downY = ev.rawY; lastX = downX; lastY = downY
+                dragging = false; held = false
+                postDelayed(hold, holdMs)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging && !held && hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
+                    dragging = true
+                    removeCallbacks(hold)
+                    onDragStart()
+                }
+                if (dragging) {
+                    onDrag(ev.rawX - lastX, ev.rawY - lastY)
+                    lastX = ev.rawX; lastY = ev.rawY
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(hold)
+                when {
+                    dragging -> onDrop()
+                    !held -> onTap()
+                }
+                dragging = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(hold)
+                if (dragging) onDrop()
+                dragging = false
+            }
+        }
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(hold)
+        super.onDetachedFromWindow()
+    }
 }
 
 /** The window frame of the small window: back, and a touch inside or outside. */

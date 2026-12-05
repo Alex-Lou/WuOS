@@ -289,11 +289,18 @@
         <service
             android:name=".bubble.BubbleService"
             android:exported="false"
+            android:process=":bubble"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating chat bubble over other apps, switched on by the user" />
         </service>
+        <!-- « Lu » from the bubble: Claude's notifications go (WuOS's own process). -->
+        <receiver android:name=".bubble.BubbleReadReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="app.wuos.bubble.READ" />
+            </intent-filter>
+        </receiver>
         <!-- MMS: Android's answers (downloaded, sent), « Réessayer », and our files handed to its MMS service. -->
         <receiver android:name=".sms.MmsDownloadedReceiver" android:exported="false" />
         <receiver android:name=".sms.MmsSentReceiver" android:exported="false" />

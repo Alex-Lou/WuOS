@@ -233,8 +233,8 @@ private fun ClaudeBubbleSettings(model: WuModel, fold: Fold) {
         }
         if (on && !showOver) Line("Donner la permission à WuOS", color = Wu.teal) { Installed.start(context, Device.showOverSettings(context)) }
         if (on && showOver && paused) Line("Rallumer la bulle (éteinte après un plantage de WuOS)", color = Wu.teal) {
-            app.wuos.system.Safety.resumeBubble(context); paused = false
-            app.wuos.bubble.ClaudeBubble.sync(context, true)
+            paused = false
+            app.wuos.bubble.ClaudeBubble.show(context)
         } else if (on && showOver) Line("Réafficher la bulle", color = Wu.text2) { app.wuos.bubble.ClaudeBubble.show(context) }
         Note("Un point rouge quand Claude t'écrit. Touche-la pour lire et répondre sans quitter ton appli ; appui long : son menu ; glisse-la sur ✕ pour la fermer.")
     }

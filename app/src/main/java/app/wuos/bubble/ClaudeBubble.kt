@@ -1,9 +1,12 @@
 package app.wuos.bubble
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import app.wuos.panel.NotificationStore
 import app.wuos.panel.WuNotif
+import app.wuos.system.Safety
 
 /**
  * The Claude bubble: a green water bubble over every app, a red dot when
@@ -11,12 +14,22 @@ import app.wuos.panel.WuNotif
  * the claude.ai conversation to read and answer without leaving what is
  * on screen. Switched on in Réglages; Android asks once to let WuOS show
  * over the other apps.
+ *
+ * The bubble runs in a process of its own (« :bubble »): whatever happens
+ * to it, WuOS and the home screen go on. The two talk by broadcasts inside
+ * WuOS: the count of Claude's messages one way, « lu » the other.
  */
 object ClaudeBubble {
     /** The Claude app (its notifications light the red dot; « Ouvrir en grand » opens it). */
     const val PKG = "com.anthropic.claude"
     /** Where the small window opens the first time; afterwards, the last conversation seen. */
     const val HOME = "https://claude.ai/code"
+
+    /** WuOS → bubble: how many messages from Claude wait (extra [COUNT]). */
+    const val UNREAD = "app.wuos.bubble.UNREAD"
+    /** Bubble → WuOS: they have been read (the small window opened, or « Marquer comme lu »). */
+    const val READ = "app.wuos.bubble.READ"
+    const val COUNT = "count"
 
     /** Claude's own sites, and the sign-in pages it may send to; anything else opens outside. */
     private val ALLOWED = listOf("claude.ai", "anthropic.com", "claudeusercontent.com", "accounts.google.com", "appleid.apple.com")
@@ -30,21 +43,47 @@ object ClaudeBubble {
     /** Claude's messages waiting (the Claude app's notifications). */
     fun unread(items: List<WuNotif>): List<WuNotif> = items.filter { it.pkg == PKG }
 
-    /** Running now (the service sets it). */
-    @Volatile var running = false
-        internal set
+    // ---- WuOS's side (its main process) ----
 
-    /** Bubble wanted and allowed: started if not there; not wanted: stopped. */
+    /** Asked to start in this run of WuOS (not again at each return to the home). */
+    private var asked = false
+    private var told = -1
+
+    /** Bubble wanted, allowed and not switched off by a crash: started once; else stopped. */
     fun sync(context: Context, on: Boolean) {
         val i = Intent(context, BubbleService::class.java)
-        // Switched off by a crash of WuOS, until switched on again in Réglages.
-        if (on && Settings.canDrawOverlays(context) && !app.wuos.system.Safety.bubblePaused(context)) {
-            if (!running) runCatching { context.startForegroundService(i) }
-        } else if (running) runCatching { context.stopService(i) }
+        if (on && Settings.canDrawOverlays(context) && !Safety.bubblePaused(context)) {
+            if (asked) return
+            asked = true
+            told = unread(NotificationStore.items).size
+            runCatching { context.startForegroundService(i.putExtra(COUNT, told)) }.onFailure { asked = false }
+        } else {
+            asked = false
+            runCatching { context.stopService(i) }
+        }
     }
 
-    /** Shown again after « Fermer la bulle » (Réglages). */
+    /** Shown again after « Fermer la bulle » (Réglages, the panel), started first if needed. */
     fun show(context: Context) {
-        if (running) runCatching { context.startService(Intent(context, BubbleService::class.java).setAction(BubbleService.SHOW)) }
+        if (!Settings.canDrawOverlays(context)) return
+        Safety.resumeBubble(context)
+        asked = true
+        runCatching { context.startForegroundService(Intent(context, BubbleService::class.java).setAction(BubbleService.SHOW)) }
+    }
+
+    /** Claude's notifications changed: the bubble's red dot follows (nobody listens if it is off). */
+    fun tell(context: Context) {
+        val n = unread(NotificationStore.items).size
+        if (n == told) return
+        told = n
+        runCatching { context.sendBroadcast(Intent(UNREAD).setPackage(context.packageName).putExtra(COUNT, n)) }
+    }
+}
+
+/** « Lu », from the bubble: Claude's notifications go (WuOS's process, where the notification access is). */
+class BubbleReadReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ClaudeBubble.READ) return
+        ClaudeBubble.unread(NotificationStore.items).forEach { NotificationStore.dismiss(it.key) }
     }
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import java.io.File
 
 /**
  * WuOS's safety net, so a crash never leaves the phone unusable:
@@ -28,10 +29,17 @@ object Safety {
         val s = store(context)
         val now = System.currentTimeMillis()
         val times = (s.getString("crashes", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.filter { now - it in 0..WINDOW_MS } + now
-        val e = s.edit().putString("crashes", times.joinToString(",")).putBoolean("bubble_paused", true)
+        val e = s.edit().putString("crashes", times.joinToString(","))
         if (tooMany(times, now)) e.putBoolean("rescue", true)
         e.commit()
+        pauseBubble(context)
     }
+
+    /** The bubble's own process crashed: only the bubble goes off; WuOS goes on. */
+    fun pauseBubble(context: Context) { runCatching { paused(context).createNewFile() } }
+
+    // A file, not preferences: the bubble runs in a process of its own, and both must see it at once.
+    private fun paused(context: Context) = File(context.filesDir, "bubble_paused")
 
     fun inRescue(context: Context) = store(context).getBoolean("rescue", false)
 
@@ -45,9 +53,9 @@ object Safety {
     }
 
     /** Switched off by a crash, until switched on again. */
-    fun bubblePaused(context: Context) = store(context).getBoolean("bubble_paused", false)
+    fun bubblePaused(context: Context) = paused(context).exists()
 
-    fun resumeBubble(context: Context) = store(context).edit().remove("bubble_paused").apply()
+    fun resumeBubble(context: Context) { runCatching { paused(context).delete() } }
 
     /** Android's own home screen (the system's first), to open it directly; null if there is none. */
     fun otherHome(context: Context): Intent? {
