@@ -56,6 +56,8 @@ data class Prefs(
     val liveScene: LiveScene = LiveScene.NONE,
     /** How the apps' menu (the drawers) comes and goes: the theme's own way by default. */
     val menuOpening: MenuOpening = MenuOpening.THEME,
+    /** How long the drawers' effect (Méduse, Origami, Trou noir) plays once launched. */
+    val passagePace: PassagePace = PassagePace.CALM,
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,
@@ -112,6 +114,9 @@ data class Prefs(
 
     /** « Menu des apps » : as the theme (or its animated background) wants, the silk sheet, a plain slide, or one passage always. */
     enum class MenuOpening { THEME, SILK, SLIDE, JELLY, ORIGAMI, HOLE }
+
+    /** Vif, Posé, Contemplatif: the effect's length from closed to open, in ms. */
+    enum class PassagePace(val ms: Int) { BRISK(800), CALM(1200), SLOW(1800) }
 
     /** Nyx's animated scenes, by their Nyx id (assets/scenes/). */
     enum class LiveScene(val id: String) {

@@ -37,6 +37,12 @@ val passageNames = mapOf(
     Passage.HOLE to "Trou noir",
 )
 
+val passagePaceNames = listOf(
+    Prefs.PassagePace.BRISK to "Vif",
+    Prefs.PassagePace.CALM to "Posé",
+    Prefs.PassagePace.SLOW to "Contemplatif",
+)
+
 val menuOpeningNames = listOf(
     MenuOpening.THEME to "Selon le thème",
     MenuOpening.SILK to "Drap de soie",

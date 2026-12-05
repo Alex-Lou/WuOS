@@ -19,4 +19,11 @@ class CurtainTest {
         assertFalse(Curtain.endsOpen(0.8f, 0f, wasOpen = true))
         assertTrue(Curtain.endsOpen(0.9f, 100f, wasOpen = true))
     }
+
+    @Test fun withAnEffectToWatchAnEvenShorterPullIsEnough() {
+        // The thumb only nudges it (NUDGE): 6 % of the way opens, or closes.
+        assertTrue(Curtain.endsOpen(0.06f, 0f, wasOpen = false, pull = Curtain.PACED_PULL))
+        assertFalse(Curtain.endsOpen(0.94f, 0f, wasOpen = true, pull = Curtain.PACED_PULL))
+        assertFalse(Curtain.endsOpen(0.03f, 0f, wasOpen = false, pull = Curtain.PACED_PULL))
+    }
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -315,6 +316,11 @@ class MainActivity : ComponentActivity() {
                     val panelShown by remember { derivedStateOf { panel.progress > 0f } }
                     // The drawers' passage (Personnaliser, « Menu des apps »): the silk sheet, a jellyfish, an origami, a black hole, or a slide.
                     val silk = app.wuos.ui.rememberSilk(drawers, app.wuos.ui.passageFor(model.prefs))
+                    // Méduse, Origami, Trou noir: the thumb starts the effect, which plays at its pace (Personnaliser).
+                    val passage = app.wuos.ui.passageFor(model.prefs)
+                    SideEffect {
+                        drawers.pace = if (silk.lively && passage != null && passage != app.wuos.ui.Passage.SILK) model.prefs.passagePace.ms else null
+                    }
                     val blurs = app.wuos.ui.veilBlurs(silk.lively)
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal

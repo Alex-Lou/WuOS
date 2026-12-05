@@ -1,6 +1,8 @@
 package app.wuos.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -50,6 +52,13 @@ class Curtain(
     /** The thumb's run from closed to open, in px (set from the layout). */
     var height = 1000f
     private var openAtStart = open
+    /**
+     * An effect to watch (Méduse, Origami, Trou noir): its whole length in ms,
+     * or null (the silk sheet, a slide: it follows the thumb and its speed).
+     * The thumb then only starts it: it moves it a little, and once let go
+     * the effect plays to its end at this pace, however fast the thumb went.
+     */
+    var pace: Int? = null
     private var job: Job? = null
     private var target = progress
 
@@ -58,7 +67,7 @@ class Curtain(
         if (!held) { held = true; openAtStart = progress >= 1f }
         touched = true
         job?.cancel()
-        val step = (if (opensDown) dy else -dy) / height.coerceAtLeast(1f)
+        val step = (if (opensDown) dy else -dy) / height.coerceAtLeast(1f) * if (pace != null) NUDGE else 1f
         progress = (progress + step).coerceIn(0f, 1f)
     }
 
@@ -67,7 +76,7 @@ class Curtain(
         if (!held) return
         held = false
         val v = if (opensDown) velocity else -velocity
-        val open = endsOpen(progress, v, openAtStart)
+        val open = endsOpen(progress, v, openAtStart, if (pace != null) PACED_PULL else PULL)
         settle(open, v / height.coerceAtLeast(1f))
         onLetGo(open)
     }
@@ -80,8 +89,11 @@ class Curtain(
         if (job?.isActive == true && target == to) return
         job?.cancel()
         target = to
+        val paced = pace
         job = scope.launch {
-            animate(progress, to, speed, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness)) { p, _ ->
+            val spec = if (paced != null) tween<Float>((paced * Math.abs(to - progress)).toInt().coerceAtLeast(250), easing = FastOutSlowInEasing)
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness)
+            animate(progress, to, if (paced != null) 0f else speed, spec) { p, _ ->
                 progress = p.coerceIn(0f, 1f)
             }
         }
@@ -125,17 +137,23 @@ class Curtain(
     companion object {
         /** Below this speed (px/s), where the curtain is decides; above, the way the thumb went. */
         const val SLOW = 300f
+        /** How far a short pull must go (part of the way) to open, or close, once let go at rest. */
+        const val PULL = 0.15f
+        /** The same with an effect to watch: the thumb moves it less ([NUDGE]), so less is needed. */
+        const val PACED_PULL = 0.05f
+        /** With an effect to watch, the thumb moves it this much of its own run. */
+        const val NUDGE = 0.35f
 
         /**
          * Open or closed once let go: a thumb still moving decides by its way
          * ([velocity] > 0: toward open); a thumb at rest, by how far it went —
          * a short pull is enough from either side.
          */
-        fun endsOpen(progress: Float, velocity: Float, wasOpen: Boolean): Boolean = when {
+        fun endsOpen(progress: Float, velocity: Float, wasOpen: Boolean, pull: Float = PULL): Boolean = when {
             velocity > SLOW -> true
             velocity < -SLOW -> false
-            wasOpen -> progress > 0.85f
-            else -> progress > 0.15f
+            wasOpen -> progress > 1f - pull
+            else -> progress > pull
         }
     }
 }

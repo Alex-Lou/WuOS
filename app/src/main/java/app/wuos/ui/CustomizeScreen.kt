@@ -133,6 +133,20 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 IconDropdown(menuOpeningNames, prefs.menuOpening, { set(prefs.copy(menuOpening = it)) }) { m ->
                     OpeningGlyph(if (m == Prefs.MenuOpening.THEME) themePassage(prefs) else passageFor(prefs.copy(menuOpening = m)), auto = m == Prefs.MenuOpening.THEME, Modifier.size(width = 72.dp, height = 46.dp))
                 }
+                if (passage != null && passage != Passage.SILK) {
+                    Title("Vitesse de l'effet")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        passagePaceNames.forEach { (pace, name) ->
+                            Choice(pace == prefs.passagePace, Modifier.weight(1f).height(56.dp), onClick = { set(prefs.copy(passagePace = pace)) }) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                    Text("%.1f s".format(pace.ms / 1000f).replace('.', ','), color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    Hint("Un petit glissement du pouce suffit : l'effet se joue ensuite en entier, à cette vitesse, à l'ouverture comme à la fermeture.")
+                }
                 Hint(
                     if (prefs.menuOpening == Prefs.MenuOpening.THEME) "Méduse pour Océan et le fond Méduses, Origami pour Papier et Vanille, Trou noir pour les ciels de nuit et le fond Système solaire, le drap de soie pour les autres."
                     else "Les tiroirs restent les mêmes une fois ouverts : seul le passage change. Animations coupées ou économie d'énergie : simple glissé.",
