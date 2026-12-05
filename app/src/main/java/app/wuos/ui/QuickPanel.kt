@@ -79,18 +79,26 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean,
 
     // A curtain: up anywhere closes it (once the list is at its end), following the thumb both ways.
     // Drawn over the home's root: it watches its own touches, so the panel is never left half-way.
+    // A veil of water too, its edge at the panel's foot (its height is the thumb's run).
+    val edge = { curtain.progress * curtain.height }
+    val veil = rememberVeil(curtain, below = false, edgeY = edge)
+    val corner = with(androidx.compose.ui.platform.LocalDensity.current) { 22.dp.toPx() }
+    val see = if (veilBlurs(veil.lively)) 0.88f else 0.96f
     Box(Modifier.fillMaxSize().curtainTouch(curtain).verticalThumb(curtain) { curtain.drag(it) }) {
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = curtain.progress }.background(Color.Black.copy(alpha = 0.5f))
                 .clickable(onClickLabel = "Fermer le panneau", role = Role.Button, indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClose() },
         )
+        Box(Modifier.fillMaxSize().veilBack(veil, edge, fill = { Wu.elev1.copy(alpha = see) }, corner = corner).veilFront(veil, edge, corner = corner)) {
         Column(
             Modifier.fillMaxWidth()
                 .onSizeChanged { curtain.height = it.height.toFloat() }
-                .graphicsLayer { translationY = -(1f - curtain.progress) * size.height }
+                .graphicsLayer {
+                    translationY = -(1f - curtain.progress) * size.height
+                    shape = VeilShape(veil, corner)
+                    clip = true
+                }
                 .statusBarsPadding()
-                .clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
-                .background(Wu.elev1)
                 .nestedScroll(curtain.nested)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
                 .verticalScroll(rememberScrollState()),
@@ -145,6 +153,7 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean,
                 val groups = NotificationStore.items.groupBy { it.pkg }.entries.sortedBy { (_, list) -> if (list.any { !it.clearable }) 0 else 1 }
                 for ((pkg, list) in groups) key(pkg) { AppGroup(pkg, list, onOpened = onClose) }
             }
+        }
         }
     }
 }

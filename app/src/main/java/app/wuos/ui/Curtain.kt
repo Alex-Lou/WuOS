@@ -41,6 +41,8 @@ class Curtain(
     var held by mutableStateOf(false); private set
     /** This touch moved the curtain: its fling is the curtain's, not the list's. */
     internal var touched = false
+    /** Where the thumb is across the screen (0 left, 1 right): the water's edge leads there. */
+    var thumbX = 0.5f
     /** The thumb's run from closed to open, in px (set from the layout). */
     var height = 1000f
     private var openAtStart = open
@@ -155,12 +157,16 @@ fun Modifier.verticalThumb(key: Any?, move: (Float) -> Unit): Modifier = pointer
 fun Modifier.curtainTouch(vararg curtains: Curtain): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        curtains.forEach { it.touched = false }
+        val across = { x: Float -> if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0.5f }
+        curtains.forEach { it.touched = false; it.thumbX = across(down.position.x) }
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         while (true) {
             val e = awaitPointerEvent(PointerEventPass.Initial)
-            e.changes.firstOrNull { it.id == down.id }?.let { tracker.addPosition(it.uptimeMillis, it.position) }
+            e.changes.firstOrNull { it.id == down.id }?.let { c ->
+                tracker.addPosition(c.uptimeMillis, c.position)
+                curtains.forEach { it.thumbX = across(c.position.x) }
+            }
             if (e.changes.none { it.pressed }) break
         }
         val v = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
