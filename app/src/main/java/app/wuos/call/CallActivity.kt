@@ -41,6 +41,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import app.wuos.phone.Numbers
+import app.wuos.phone.PhoneData
+import app.wuos.ui.SimChip
+import app.wuos.ui.simShort
 import app.wuos.ui.Avatar
 import app.wuos.ui.Fonts
 import app.wuos.ui.Wu
@@ -52,7 +70,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * WuOS's call screen (once WuOS is the phone app): who calls, Répondre /
- * Refuser, then Raccrocher, micro, haut-parleur, clavier, attente. Shown over
+ * Refuser (with the country, the line and a telemarketing warning for an
+ * unknown number, and the SIM it rings on), then Raccrocher, micro, haut-parleur,
+ * clavier, attente. Shown over
  * the lock screen; the screen goes dark near the ear. Closes when no call is left.
  */
 class CallActivity : ComponentActivity() {
@@ -115,7 +135,15 @@ private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
     val state = Calls.stateOf(call)
     val number = Calls.number(call)
     val caller by produceState(CallerCache.get(number), number) { value = withContext(Dispatchers.IO) { CallerCache.lookup(context, number) } }
-    val name = caller?.name ?: number.ifEmpty { "Numéro masqué" }
+    val name = caller?.name ?: Numbers.format(number).ifEmpty { "Numéro masqué" }
+    // What the number says by itself (country, line, telemarketing), and the SIM it rings on (with two SIMs).
+    val info = remember(number) { Numbers.read(number) }
+    val sim by produceState<String?>(null, call) {
+        value = withContext(Dispatchers.IO) {
+            val sims = PhoneData.sims(context)
+            simShort(sims, call.details?.accountHandle?.id)
+        }
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state) { while (state == Call.STATE_ACTIVE) { now = System.currentTimeMillis(); delay(1000) } }
     var pad by remember { mutableStateOf(false) }
@@ -124,9 +152,28 @@ private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(48.dp))
-        Avatar(name, caller?.photo, 112.dp)
+        Box(contentAlignment = Alignment.Center) {
+            // Ringing: a soft ring breathes around the face.
+            if (state == Call.STATE_RINGING) {
+                val pulse by rememberInfiniteTransition(label = "ring").animateFloat(1f, 1.18f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "ring")
+                Box(Modifier.size(128.dp).scale(pulse).clip(CircleShape).border(2.dp, (if (info.telemarketing) Wu.danger else Wu.teal).copy(alpha = 0.45f), CircleShape))
+            }
+            Avatar(name, caller?.photo, 112.dp)
+        }
         Text(name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 28.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
-        if (caller?.name != null) Text(number, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+        if (caller?.name != null) Text(Numbers.format(number), color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+        // Who it may be, without any contact: the country and the kind of line, a warning for the telemarketing ranges.
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            info.country?.let { c ->
+                Text(c.flag + "  " + c.name + (info.kind?.let { " · $it" } ?: ""), color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+            }
+            sim?.let { Spacer(Modifier.width(8.dp)); SimChip(it) }
+        }
+        if (info.telemarketing && caller?.name == null) Text(
+            "Démarchage probable : numéro réservé au démarchage (ARCEP)",
+            color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Wu.danger.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 8.dp),
+        )
         val connected = call.details.connectTimeMillis
         Text(
             if (state == Call.STATE_ACTIVE && connected > 0) CallText.duration(now - connected) else CallText.state(state),
@@ -140,8 +187,8 @@ private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
 
         if (state == Call.STATE_RINGING) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Round("Refuser", Wu.danger) { Calls.decline(call) }
-                Round("Répondre", Wu.teal) { Calls.answer(call) }
+                Round("Refuser", HangUp, hangUp = true) { Calls.decline(call) }
+                Round("Répondre", Answer) { Calls.answer(call) }
             }
         } else {
             if (pad) Keypad { Calls.tone(call, it) }
@@ -153,16 +200,27 @@ private fun CallScreen(call: Call, onEar: (Boolean) -> Unit) {
                     if (state == Call.STATE_HOLDING) call.unhold() else call.hold()
                 }
             }
-            Round("Raccrocher", Wu.danger) { Calls.hangUp(call) }
+            Round("Raccrocher", HangUp, hangUp = true) { Calls.hangUp(call) }
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
+/** The call buttons' colours: green to answer, red to refuse or hang up (the same as the phone's keypad). */
+private val Answer = Brush.verticalGradient(listOf(Color(0xFF9FE6D0), Color(0xFF4FB497)))
+private val HangUp = Brush.verticalGradient(listOf(Color(0xFFFF8A97), Color(0xFFE2445A)))
+
 @Composable
-private fun Round(label: String, color: Color, onClick: () -> Unit) {
+private fun Round(label: String, brush: Brush, hangUp: Boolean = false, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).clip(CircleShape).background(color).clickable(role = Role.Button, onClickLabel = label, onClick = onClick))
+        Box(
+            Modifier.size(72.dp).clip(CircleShape).background(brush).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The handset; turned down to hang up.
+            Icon(Icons.Filled.Call, contentDescription = null, tint = if (hangUp) Color.White else Color(0xFF0E2A22),
+                modifier = Modifier.size(32.dp).rotate(if (hangUp) 135f else 0f))
+        }
         Text(label, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }

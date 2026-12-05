@@ -34,11 +34,20 @@ object CallNotifications {
         channels(manager)
         val ringing = Calls.stateOf(call) == Call.STATE_RINGING
         val screen = PendingIntent.getActivity(c, 0, Intent(c, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        val who = CallerCache.name(Calls.number(call)) ?: Calls.number(call).ifEmpty { "Numéro masqué" }
+        val number = Calls.number(call)
+        val known = CallerCache.name(number)
+        val who = known ?: app.wuos.phone.Numbers.format(number).ifEmpty { "Numéro masqué" }
+        // An unknown number: what it says by itself (country, line), « Démarchage probable » for those ranges.
+        val info = app.wuos.phone.Numbers.read(number)
+        val about = if (known != null) null else when {
+            info.telemarketing -> "Démarchage probable"
+            info.country != null -> info.country.flag + " " + info.country.name + (info.kind?.let { " · $it" } ?: "")
+            else -> null
+        }
         val b = Notification.Builder(c, if (ringing) RINGING else ONGOING)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(who)
-            .setContentText(CallText.state(Calls.stateOf(call)))
+            .setContentText(listOfNotNull(CallText.state(Calls.stateOf(call)), about).joinToString(" · "))
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
             .setContentIntent(screen)
