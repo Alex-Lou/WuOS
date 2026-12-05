@@ -135,7 +135,7 @@ class KeyboardState {
     /** A word shown a moment on the space bar (the new style's name). */
     var notice by mutableStateOf<String?>(null)
     var enterIsAction by mutableStateOf(false)
-    /** The corrector is on for this field: a band above the keys keeps the place of its proposals. */
+    /** The corrector is on for this field. */
     var suggesting by mutableStateOf(false)
     var proposal by mutableStateOf<Proposal?>(null)
 
@@ -146,8 +146,8 @@ class KeyboardState {
     }
 }
 
-/** A row of keys: taller since the empty band above them went. */
-private val ROW = 62.dp
+/** A row of keys (the band of the words proposed is always above them). */
+private val ROW = 54.dp
 private val GAP_X = 3.dp
 private val GAP_Y = 5.dp
 private val RADIUS = 9.dp
@@ -182,7 +182,8 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
-            // Nothing to show: no empty band, the keys take the room.
+            // Nothing to show: the band stays (empty), so the keyboard never changes height and the app never jumps.
+            else -> Box(Modifier.fillMaxWidth().height(48.dp))
         }
         if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }

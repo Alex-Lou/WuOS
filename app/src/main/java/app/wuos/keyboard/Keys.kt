@@ -40,8 +40,8 @@ object Keys {
     )
 
     private val symbols = listOf(
-        chars("~ ` | • √ π ÷ × ¶ ∆"),
-        chars("£ ¥ $ ¢ ^ ° = { } \\"),
+        chars("~ ` | • √ π ÷ × < >"),
+        chars("£ « » $ ^ ° = { } \\"),
         listOf(Key(Kind.NUMBERS, label = "?123", width = 1.5f)) + chars("% © ® ™ ✓ [ ]") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
@@ -72,7 +72,7 @@ object Keys {
     private val accents = mapOf(
         "e" to "e é è ê ë", "a" to "a à â æ ä á", "c" to "c ç", "i" to "i î ï í ì",
         "o" to "o ô œ ö ó ò", "u" to "u ù û ü ú", "y" to "y ÿ", "n" to "n ñ",
-        "'" to "' ’ « » \" “ ”", "." to ". … ·", "," to ", ; :", "-" to "- – — _", "€" to "€ $ £ ¥",
+        "'" to "' ’ « » \" “ ”", "." to ". … ·", "," to ", ; :", "-" to "- – — _", "€" to "€ $ £ ¥", "$" to "$ ¢ ¥", "•" to "• ¶ ∆", "<" to "< ≤ ‹", ">" to "> ≥ ›",
         "?" to "? ¿", "!" to "! ¡", "ñ" to "ñ n", "0" to "0 °", "%" to "% ‰", "&" to "& §",
     ).mapValues { it.value.split(" ") }
 
