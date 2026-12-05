@@ -40,6 +40,24 @@ object ClaudeBubble {
     /** A page of a conversation worth reopening next time (claude.ai only, not a sign-in page). */
     fun worthKeeping(scheme: String?, host: String?): Boolean = scheme == "https" && (host == "claude.ai" || host?.endsWith(".claude.ai") == true)
 
+    /**
+     * A sign-in page (claude.ai's, Google's, Apple's): done on a full screen
+     * of its own, never in the small window over the apps — Google's « Est-ce
+     * bien vous ? » and the code it sends open below that window, out of reach.
+     */
+    fun signIn(scheme: String?, host: String?, path: String?): Boolean {
+        if (scheme != "https" || host == null) return false
+        if (host == "accounts.google.com" || host == "appleid.apple.com") return true
+        val p = path.orEmpty()
+        return isClaude(host) && (p.startsWith("/login") || p.startsWith("/magic-link"))
+    }
+
+    /** Signed in: back on a claude.ai page that is no sign-in step. */
+    fun signedIn(scheme: String?, host: String?, path: String?): Boolean =
+        scheme == "https" && host != null && isClaude(host) && !signIn(scheme, host, path) && !path.orEmpty().startsWith("/api/")
+
+    private fun isClaude(host: String) = host == "claude.ai" || host.endsWith(".claude.ai")
+
     /** Claude's messages waiting (the Claude app's notifications). */
     fun unread(items: List<WuNotif>): List<WuNotif> = items.filter { it.pkg == PKG }
 

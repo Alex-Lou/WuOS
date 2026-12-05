@@ -295,6 +295,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating chat bubble over other apps, switched on by the user" />
         </service>
+        <!-- Signing in to Claude for the bubble: a full screen in the bubble's process (same cookies),
+             never over the other apps, so Google's prompt or code can be answered. -->
+        <activity
+            android:name=".bubble.SignInActivity"
+            android:exported="false"
+            android:process=":bubble"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.wuos.claude"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.WuOS" />
         <!-- WuOS's own crash screen, in a process of its own: Android's home, WuOS again, the report. -->
         <activity
             android:name=".system.CrashActivity"

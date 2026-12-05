@@ -141,6 +141,7 @@ class BubbleService : Service() {
         if (bubble == null) return START_NOT_STICKY
         intent?.takeIf { it.hasExtra(ClaudeBubble.COUNT) }?.let { received(it.getIntExtra(ClaudeBubble.COUNT, 0)) }
         if (intent?.action == SHOW && hidden) setHidden(false)
+        if (intent?.action == SIGNED_IN) signedIn(intent.getBooleanExtra(OK, false))
         return START_STICKY
     }
 
@@ -289,6 +290,7 @@ class BubbleService : Service() {
         v.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
+                if (request.isForMainFrame && ClaudeBubble.signIn(u.scheme, u.host, u.path)) { toSignIn(u); return true }
                 if (ClaudeBubble.allowedHost(u.scheme, u.host)) return false
                 // Another site: in the phone's browser, the bubble keeps the conversation.
                 if (u.scheme == "https" || u.scheme == "http") outside(Intent(Intent.ACTION_VIEW, u))
@@ -297,7 +299,14 @@ class BubbleService : Service() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 val u = url?.let(Uri::parse) ?: return
+                if (ClaudeBubble.signIn(u.scheme, u.host, u.path)) return
                 if (ClaudeBubble.worthKeeping(u.scheme, u.host)) prefs.edit().putString("url", url).apply()
+            }
+
+            // claude.ai moves inside its own page too (no new load): its sign-in page is caught here.
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                val u = url?.let(Uri::parse) ?: return
+                if (ClaudeBubble.signIn(u.scheme, u.host, u.path)) toSignIn(u)
             }
 
             // The page's own process died (memory, a WebView update): without this, the bubble would go with it.
@@ -313,6 +322,8 @@ class BubbleService : Service() {
 
     private fun showMini() {
         if (open) return
+        // Signing in: its screen comes back to the front (never the sign-in over the apps).
+        if (signingIn) { outside(Intent(this, SignInActivity::class.java)); return }
         val (w, h) = screen()
         miniAt = overlay(w - px(16), (h * 0.62f).toInt(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
@@ -332,6 +343,30 @@ class BubbleService : Service() {
         open = true
         // Opened: Claude's messages are being read.
         markRead()
+    }
+
+    /**
+     * Signing in, away from the small window: it steps aside and the sign-in
+     * goes on in [SignInActivity], a full screen like any app's (same
+     * process, so same cookies). Leaving it to accept Google's prompt or read
+     * a code, and coming back, keeps it where it was.
+     */
+    private var signingIn = false
+
+    private fun toSignIn(u: Uri) {
+        later {
+            signingIn = true
+            hideMini()
+            web?.loadUrl("about:blank")
+            outside(Intent(this, SignInActivity::class.java).setData(u))
+        }
+    }
+
+    /** [SignInActivity] closed: signed in ([ok]), the small window again, signed in this time. */
+    private fun signedIn(ok: Boolean) {
+        signingIn = false
+        web?.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
+        if (ok && !hidden) showMini()
     }
 
     /** Tells WuOS (its own process holds the notifications): Claude's go. */
@@ -515,6 +550,8 @@ class BubbleService : Service() {
 
     companion object {
         const val SHOW = "app.wuos.bubble.SHOW"
+        const val SIGNED_IN = "app.wuos.bubble.SIGNED_IN"
+        const val OK = "ok"
         const val CHANNEL = "claude_bubble_wuos"
         private const val NOTE = 47
         private const val BUBBLE_DP = 60
