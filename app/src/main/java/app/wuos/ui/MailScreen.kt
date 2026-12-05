@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -103,6 +104,7 @@ import app.wuos.mail.MailAccount
 import app.wuos.mail.MailLine
 import app.wuos.mail.MailLook
 import app.wuos.mail.MailStore
+import app.wuos.mail.MailThread
 import app.wuos.mail.Mailbox
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -658,15 +660,26 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
     val scope = rememberCoroutineScope()
     var more by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
-    var unfolded by remember(mail.id) { mutableStateOf(setOf(mail.id)) }
+    // One mail open at a time: the one touched, at first.
+    var openId by remember(mail.id) { mutableStateOf<String?>(mail.id) }
     BackHandler { store.opened = null }
     LaunchedEffect(mail.id) { store.loadThread(mail) }
-    // The conversation once read (it holds the mail touched), else that mail alone.
+    // The conversation once read (it holds the mail touched), else that mail alone; oldest first, so n°1 is the first.
     val letters = store.thread.takeIf { t -> t.any { it.id == mail.id } } ?: listOf(mail)
-    val newest = letters.last().id
+    val texts = remember(letters) { letters.map(::plainOf) }
+    val answered = remember(letters) { MailThread.answered(letters) }
+    // What each one says itself: the mail it quotes is in the thread already.
+    val own = remember(letters) { letters.indices.map { i -> if (answered[i] != null) MailThread.ownText(texts[i]) else texts[i] } }
+    val topic = MailThread.topic(mail.subject)
+    val numbered = letters.size > 1
+    val shown = letters.indices.reversed().toList() // The newest on top.
     val person = store.personOf(mail)
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(letters.size) { list.scrollToItem(letters.indexOfFirst { it.id == mail.id }.coerceAtLeast(0)) }
+    fun go(i: Int) {
+        openId = letters[i].id
+        scope.launch { list.animateScrollToItem(shown.indexOf(i).coerceAtLeast(0)) }
+    }
+    LaunchedEffect(letters.size) { list.scrollToItem(shown.indexOfFirst { letters[it].id == mail.id }.coerceAtLeast(0)) }
     fun moveTo(to: Mailbox?, said: String) {
         to ?: return
         scope.launch { if (store.move(listOf(mail.id), to)) onNote(Note("1 mail $said", undo = true)) }
@@ -691,11 +704,24 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
                 }
             }
             Rule()
-            LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(letters, key = { it.id }) { m ->
+            // The subject once, for the whole thread.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(topic.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 23.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (numbered) Text("${letters.size} mails dans ce fil · le dernier en haut", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
+            }
+            Rule()
+            LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(12.dp)) {
+                items(shown, key = { letters[it].id }) { i ->
+                    val m = letters[i]
+                    val to = answered[i]
                     Letter(
-                        store, m, open = m.id in unfolded || m.id == newest,
-                        onFold = { if (m.id != newest) unfolded = unfolded.toggle(m.id) },
+                        store, m, text = texts[i], said = own[i], open = m.id == openId,
+                        n = if (numbered) i + 1 else null, last = i == 0,
+                        answers = to?.let { it + 1 to own[it].lineSequence().firstOrNull { l -> l.isNotBlank() }.orEmpty().take(60) },
+                        subject = m.subject.takeIf { MailThread.topic(it) != topic },
+                        onFold = { openId = if (openId == m.id) null else m.id },
+                        onGo = { to?.let(::go) },
                         onWrite = onWrite, onNote = onNote, onAsk = onAsk,
                     )
                 }
@@ -704,7 +730,7 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
             Rule()
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val last = letters.last()
-                Pill("Répondre", MailIcons.reply, Modifier.weight(1f), lit = true) { onWrite(answer(last, plainOf(last))) }
+                Pill(if (numbered) "Répondre au n°${letters.size}" else "Répondre", MailIcons.reply, Modifier.weight(1f), lit = true) { onWrite(answer(last, texts.last())) }
                 Pill("Nouveau mail", MailIcons.draft, Modifier.weight(1f)) { onWrite(Draft(person?.let(::written).orEmpty())) }
             }
         }
@@ -723,13 +749,46 @@ private fun plainOf(mail: Mail) =
 /**
  * One mail of a conversation, as a letter: who and when, then what it says,
  * then what to do with it, each part cut by a thin line. Folded, only its
- * first line shows; a touch on its head opens it.
+ * first line shows; a touch on it opens it. In a thread, its number [n] on
+ * a rail at its left (down to the one before, unless [last]), and what it
+ * [answers] (that one's number and first words), a touch going there.
+ * [text]: all it says, quoted for an answer; [said]: what it says itself.
+ * [subject]: only when it differs from the thread's.
  */
 @Composable
-private fun Letter(store: MailStore, mail: Mail, open: Boolean, onFold: () -> Unit, onWrite: (Draft) -> Unit, onNote: (Note) -> Unit, onAsk: (Ask) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val text = remember(mail.id) { plainOf(mail) }
+private fun Letter(
+    store: MailStore, mail: Mail, text: String, said: String, open: Boolean, n: Int?, last: Boolean, answers: Pair<Int, String>?, subject: String?,
+    onFold: () -> Unit, onGo: () -> Unit, onWrite: (Draft) -> Unit, onNote: (Note) -> Unit, onAsk: (Ask) -> Unit,
+) {
     val mine = store.isMe(mail.from)
+    if (n == null) Box(Modifier.padding(bottom = 10.dp)) { LetterCard(store, mail, mine, text, said, open, answers, subject, onFold, onGo, onWrite, onNote, onAsk) }
+    else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        val ink = inkOf(mail.from, mine)
+        val line = Wu.line
+        Box(
+            Modifier.width(38.dp).fillMaxHeight().drawBehind {
+                if (!last) drawLine(line, androidx.compose.ui.geometry.Offset(size.width / 2, 30.dp.toPx()), androidx.compose.ui.geometry.Offset(size.width / 2, size.height), 2.dp.toPx())
+            },
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(
+                Modifier.padding(top = 2.dp).size(28.dp).clip(CircleShape).background(Wu.elev2).border(1.5.dp, if (open) ink else Wu.line, CircleShape)
+                    .clickable(onClickLabel = "Mail n°$n", onClick = onFold),
+                contentAlignment = Alignment.Center,
+            ) { Text("$n", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
+        }
+        Box(Modifier.weight(1f).padding(start = 4.dp, bottom = 10.dp)) {
+            LetterCard(store, mail, mine, text, said, open, answers, subject, onFold, onGo, onWrite, onNote, onAsk)
+        }
+    }
+}
+
+@Composable
+private fun LetterCard(
+    store: MailStore, mail: Mail, mine: Boolean, text: String, said: String, open: Boolean, answers: Pair<Int, String>?, subject: String?,
+    onFold: () -> Unit, onGo: () -> Unit, onWrite: (Draft) -> Unit, onNote: (Note) -> Unit, onAsk: (Ask) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
     val inBin = setOfNotNull(store.role("trash")?.id, store.role("junk")?.id).any { it in mail.mailboxIds }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(Frame).background(Wu.elev1).border(1.dp, Wu.line, Frame)) {
         if (mine) Box(Modifier.fillMaxHeight().width(3.dp).background(Wu.teal))
@@ -743,17 +802,18 @@ private fun Letter(store: MailStore, mail: Mail, open: Boolean, onFold: () -> Un
                 Text(when_(mail.at, long = true) + if (mail.flagged) " ★" else "", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
             }
             Rule()
+            answers?.let { (k, words) -> Answers(k, words, onGo) }
             if (open) SelectionContainer {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(mail.subject.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp)
+                    subject?.let { Text(it.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp) }
                     if (mail.cc.isNotEmpty()) Text("Cc " + mail.cc.joinToString(", ") { it.shown }, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     store.ownFolders.firstOrNull { it.id in mail.mailboxIds }?.let { FolderTag(it) }
-                    Spacer(Modifier.height(8.dp))
-                    Text(text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp)
+                    if (subject != null || mail.cc.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                    Text(said, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp)
                 }
             } else Column(Modifier.fillMaxWidth().clickable(onClick = onFold).padding(12.dp)) {
-                Text(mail.subject.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(text, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                subject?.let { Text(it.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(said, color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (open) {
                 Rule()
@@ -774,6 +834,21 @@ private fun Letter(store: MailStore, mail: Mail, open: Boolean, onFold: () -> Un
                 }
             }
         }
+    }
+}
+
+/** « ↳ répond au n°1 « Check » »: a touch opens that one. */
+@Composable
+private fun Answers(n: Int, words: String, onGo: () -> Unit) {
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).clip(RoundedCornerShape(50)).background(Wu.elev2)
+            .clickable(onClickLabel = "Voir le mail n°$n", onClick = onGo).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("↳ répond au ", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1)
+        Text("n°$n", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
+        if (words.isNotBlank()) Text(" « $words »", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
     }
 }
 
@@ -924,12 +999,16 @@ private fun androidx.compose.foundation.layout.RowScope.LetterAct(icon: ImageVec
 private fun Initial(who: Address?, mine: Boolean, size: Dp = 42.dp) {
     val name = who?.shown ?: "?"
     val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    val c = Wu.drawerColor((who?.email ?: name).lowercase().hashCode())
+    val c = inkOf(who, mine = false)
     val fill = if (mine) Brush.linearGradient(listOf(Wu.teal, Wu.cyan)) else Brush.linearGradient(listOf(c, lerpColor(c, Wu.bg, 0.35f)))
     Box(Modifier.size(size).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
         Text(letter, color = if (mine) Wu.onTeal else Wu.bg, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
     }
 }
+
+/** Someone's colour (the same name, the same colour); one's own is the accent. */
+private fun inkOf(who: Address?, mine: Boolean): Color =
+    if (mine) Wu.teal else Wu.drawerColor((who?.email ?: who?.shown ?: "?").lowercase().hashCode())
 
 /** How an address is written in « À » (« Nom <a@b> »). */
 private fun written(a: Address) = if (a.name.isBlank()) a.email else "${a.name} <${a.email}>"
