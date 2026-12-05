@@ -28,9 +28,10 @@ object Numbers {
     /**
      * The ranges kept for telemarketing calls (ARCEP decision 2022-1583, since
      * 2023): 01 62, 01 63, 02 70, 02 71, 03 77, 03 78, 04 24, 04 25, 05 68,
-     * 05 69, 09 48, 09 49. Written without the 0.
+     * 05 69, 09 48, 09 49; overseas 09 47 5 (Guadeloupe, Saint-Martin,
+     * Saint-Barthélemy) and 09 47 6 (Guyane). Checked on arcep.fr. Written without the 0.
      */
-    private val telemarketing = listOf("162", "163", "270", "271", "377", "378", "424", "425", "568", "569", "948", "949")
+    private val telemarketing = listOf("162", "163", "270", "271", "377", "378", "424", "425", "568", "569", "948", "949", "9475", "9476")
 
     /** The country code and the rest (without the national 0), or null for a short or local number. */
     private fun split(raw: String): Pair<Country, String>? {

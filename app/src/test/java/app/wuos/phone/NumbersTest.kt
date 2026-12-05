@@ -34,6 +34,8 @@ class NumbersTest {
         assertTrue(Numbers.read("0162123456").telemarketing)
         assertTrue(Numbers.read("+33948123456").telemarketing)
         assertTrue(Numbers.read("05 69 12 34 56").telemarketing)
+        assertTrue(Numbers.read("0947512345").telemarketing) // overseas
+        assertFalse(Numbers.read("0947012345").telemarketing)
         assertFalse(Numbers.read("0164123456").telemarketing)
         assertFalse(Numbers.read("0612345678").telemarketing)
     }
