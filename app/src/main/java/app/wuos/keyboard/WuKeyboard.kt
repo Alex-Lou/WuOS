@@ -75,6 +75,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val wasKept = kept
             if (ends) kept = null
             val done = fix
+            // A word ended: as typed, its letters teach where the finger lands; corrected, they are not sure.
+            if (ends) { if (done == null) finger.kept() else finger.dropped() }
             if (done == null) {
                 undo = null
                 if (ends && word != null) learn(word, prev)
@@ -100,6 +102,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun accept(word: String) {
             val p = state.proposal ?: return
             forgetProposal()
+            finger.dropped()
             val ic = currentInputConnection ?: return
             val end = p.end ?: ""
             val typed = p.typed + end
@@ -163,6 +166,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // A key event, not "delete one char": the app removes a whole emoji, or the selection.
         // Just after a correction: the word as it was typed comes back instead.
         override fun delete() {
+            finger.dropped()
             justBefore = null
             forgetProposal()
             val u = undo
@@ -182,9 +186,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         // The app's own action (Envoyer, Rechercher…) when it has one, else a new line.
-        override fun enter() { own = true; justBefore = null; undo = null; forgetProposal(); sendKeyChar('\n') }
+        override fun enter() { finger.kept(); own = true; justBefore = null; undo = null; forgetProposal(); sendKeyChar('\n') }
 
         override fun moveCursor(steps: Int) {
+            finger.dropped()
             own = false
             justBefore = null
             undo = null
@@ -196,6 +201,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // Just after typing, the text is already known (no question to the app); else asked.
         override fun before(): CharSequence = justBefore?.takeLast(4)
             ?: currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
+
+        override fun aim(letter: String): FloatArray? = if (aiming) finger.aim(letter) else null
+
+        override fun touched(letter: String, fx: Float, fy: Float) { if (aiming) finger.touched(letter, fx, fy) }
 
         // Near a key's edge, the letter that goes on into a word (the dictionary's, or one learned) is the one meant.
         override fun fits(letter: String): Boolean {
@@ -209,7 +218,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             return s.startsAWord(next) || learnedStarts(next)
         }
 
-        override fun newLine() { own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
+        override fun newLine() { finger.kept(); own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
@@ -286,6 +295,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             reading = false
         }
     }
+
+    /** Where the person's finger lands on each letter (AZERTY, never in a password); written when the keyboard closes. */
+    private var finger = Finger()
+    private var aiming = false
+    private var fingerRead = false
+    private fun fingerFile() = java.io.File(filesDir, Finger.FILE)
 
     /** The person's words and pairs (Learned), read with the dictionary; written when the keyboard closes. */
     private val learned = Learned()
@@ -518,6 +533,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onDestroy() {
         clipboard()?.removePrimaryClipChangedListener(clipListener)
         if (learned.dirty) learned.save(learnedFile())
+        if (finger.dirty) runCatching { fingerFile().writeText(finger.text()) }
         scope.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
@@ -563,6 +579,16 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         undo = null
         kept = null
         justBefore = null
+        val password = variation in setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        ) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        aiming = state.layout == Prefs.KeyboardLayout.AZERTY && !password
+        finger.dropped()
+        if (!fingerRead) {
+            fingerRead = true
+            val file = fingerFile()
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { val f = Finger.load(file); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { finger = f } }
+        }
         selecting = info.initialSelStart != info.initialSelEnd
         editor = info.packageName.orEmpty()
         forgetProposal()
@@ -587,6 +613,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         saveLearned()
+        finger.dropped()
+        if (finger.dirty) { val text = finger.text(); val file = fingerFile(); scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { file.writeText(text) } } }
     }
 
     // The cursor moved (a tap in the text, or our own typing): a capital if a sentence starts there.

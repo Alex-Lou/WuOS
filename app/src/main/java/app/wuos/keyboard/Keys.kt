@@ -124,7 +124,7 @@ object Keys {
      * aims: the touch is read [lift] higher (as phones do), never out of
      * the top row.
      */
-    fun hit(placed: List<Placed>, x: Float, y: Float, lift: Float = 0f, fits: (Key) -> Boolean = { true }): Placed? {
+    fun hit(placed: List<Placed>, x: Float, y: Float, lift: Float = 0f, aim: (Key) -> FloatArray? = { null }, fits: (Key) -> Boolean = { true }): Placed? {
         if (placed.isEmpty()) return null
         val top = placed.minOf { it.top }
         val bottom = placed.maxOf { it.bottom }
@@ -134,9 +134,11 @@ object Keys {
         if (under == null || !under.isLetter) return under
         // As on an iPhone: the letters around the finger, each likelier the nearer its centre (keys are
         // taller than wide), and one that goes on into a word wins near an edge, never from a key's middle.
+        // Each centre moved to where this person's finger lands on it ([Finger]).
         fun score(k: Placed): Double {
-            val dx = (x - k.centerX) / (under.width * SPREAD_X)
-            val dy = (ay - k.centerY) / (under.height * SPREAD_Y)
+            val a = aim(k.key)
+            val dx = (x - k.centerX - (a?.get(0) ?: 0f) * k.width) / (under.width * SPREAD_X)
+            val dy = (ay - k.centerY - (a?.get(1) ?: 0f) * k.height) / (under.height * SPREAD_Y)
             return Math.exp(-(dx * dx + dy * dy) / 2) * if (fits(k.key)) 1.0 else ODD
         }
         return placed

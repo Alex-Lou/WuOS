@@ -320,7 +320,7 @@ class SignInActivity : ComponentActivity() {
         view.postDelayed({
             if (ended || view !== web) return@postDelayed
             runCatching {
-                view.evaluateJavascript(PROBE) { r -> note("sonde ${if (n == 0) "3 s" else "10 s"} : ${r?.trim('"')?.replace("\\\"", "\"")?.take(300)}") }
+                view.evaluateJavascript(PROBE) { r -> note("sonde ${if (n == 0) "3 s" else "10 s"} : ${r?.trim('"')?.replace("\\\"", "\"")?.take(700)}") }
             }
             probe(view, n + 1)
         }, if (n == 0) 3_000 else 7_000)
@@ -350,7 +350,7 @@ class SignInActivity : ComponentActivity() {
 
     companion object {
         /** Read in the page: no text of it, only its shape. */
-        private const val PROBE = """(function(){try{var d=document,b=d.body;var fr=[].slice.call(d.querySelectorAll('iframe')).map(function(f){try{return new URL(f.src,location.href).host}catch(e){return '?'}});var h=d.documentElement.outerHTML;return 'adresse '+location.pathname+' · titre '+(d.title||'-').slice(0,40)+' · état '+d.readyState+' · texte '+(b?b.innerText.length:0)+' car. · éléments '+d.getElementsByTagName('*').length+' · cadres ['+fr.join(', ')+'] · robot '+(/challenge|cf-chl|turnstile|captcha/i.test(h)?'oui':'non')+' · sw '+(navigator.serviceWorker&&navigator.serviceWorker.controller?'oui':'non')}catch(e){return 'erreur '+e}})()"""
+        private const val PROBE = """(function(){try{var d=document,b=d.body,w=window;var fr=[].slice.call(d.querySelectorAll('iframe')).map(function(f){try{return new URL(f.src,location.href).host}catch(e){return '?'}});var h=d.documentElement.outerHTML;var m=h.match(/challenge|cf-chl|turnstile|captcha/i);var r0=function(e){if(!e)return '-';var r=e.getBoundingClientRect(),c=getComputedStyle(e);return e.tagName.toLowerCase()+' '+Math.round(r.x)+','+Math.round(r.y)+' '+Math.round(r.width)+'x'+Math.round(r.height)+' op '+c.opacity+' '+c.visibility+' '+c.display};var vis=0,first=null;[].forEach.call(d.querySelectorAll('body *'),function(e){var t=false;for(var n=e.firstChild;n;n=n.nextSibling)if(n.nodeType==3&&n.nodeValue.trim())t=true;if(!t)return;var r=e.getBoundingClientRect();if(r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<w.innerHeight&&r.left<w.innerWidth){vis++;if(!first)first=e}});return 'adresse '+location.pathname+' · titre '+(d.title||'-').slice(0,30)+' · état '+d.readyState+' · texte '+(b?b.innerText.length:0)+' car. · éléments '+d.getElementsByTagName('*').length+' · cadres ['+fr.join(', ')+'] · robot '+(m?m[0]:'non')+' · vue '+w.innerWidth+'x'+w.innerHeight+' (doc '+d.documentElement.clientWidth+'x'+d.documentElement.clientHeight+', page '+(b?b.scrollHeight:0)+' haut) · sombre '+w.matchMedia('(prefers-color-scheme: dark)').matches+' · fond '+(b?getComputedStyle(b).backgroundColor:'-')+' · racine '+r0(b&&b.firstElementChild)+' · main '+r0(d.querySelector('main'))+' · textes visibles '+vis+(first?' (1er : '+r0(first)+' couleur '+getComputedStyle(first).color+')':'')}catch(e){return 'erreur '+e}})()"""
         /** The page the bubble will show: proved here before closing. */
         const val TARGET = "target"
         /** Just the bubble's page, on a full screen (see [pageMode]). */
