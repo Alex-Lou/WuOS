@@ -66,10 +66,10 @@ object Palettes {
     )
     val paper = Palette(
         // A touch of rose in the paper, and cards never white: it does not glare.
-        bg = Color(0xFFEDD8CF), elev1 = Color(0xFFF1E1DA), elev2 = Color(0xFFF4E8E2), elev3 = Color(0xFFE0C7B7), surface = Color(0xFFF3E4DE),
+        bg = Color(0xFFE2CDC3), elev1 = Color(0xFFE6D4CB), elev2 = Color(0xFFE9DAD2), elev3 = Color(0xFFD3B9A9), surface = Color(0xFFE8D8CF),
         text = Color(0xFF3C332A), text2 = Color(0xFF7F705D), muted = Color(0xFFA69782),
         accent = Color(0xFFC65B7C), accent2 = Color(0xFFD98B53), onAccent = Color(0xFFFFFDF9), danger = Color(0xFFC0473A),
-        line = Color(0x143C332A), handle = Color(0xFFE0C7B7), light = true,
+        line = Color(0x143C332A), handle = Color(0xFFD3B9A9), light = true,
         drawers = listOf(Color(0xFFC65B7C), Color(0xFFD98B53), Color(0xFF6F9A76), Color(0xFF9B7BB8), Color(0xFF4F9A9F), Color(0xFFD4A73A), Color(0xFFB5838D), Color(0xFF7F705D)),
         glows = listOf(Glow(Color(0x33D98B53), -0.04f, -0.06f, 0.70f), Glow(Color(0x21C65B7C), 1.06f, 0.24f, 0.64f), Glow(Color(0x1F6F9A76), 0.40f, 1.18f, 0.61f)),
     )

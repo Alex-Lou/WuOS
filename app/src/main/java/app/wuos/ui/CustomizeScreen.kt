@@ -920,6 +920,8 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
     val palette = choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null).palette() } ?: Wu.palette
     val colours = choice.theme?.let { t -> themeNames.first { it.first == t }.second } ?: "couleurs de WuOS"
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · $colours", open, onToggle) {
+        // The keyboard as it will be, redrawn at each change.
+        KeysPreview(app.wuos.keyboard.keyLook(choice.style, palette, choice.custom), Modifier.padding(top = 4.dp, bottom = 6.dp))
         MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
         IconDropdown(app.wuos.keyboard.KeyboardStyle.entries.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
             MiniKeys(app.wuos.keyboard.keyLook(st, palette, choice.custom))

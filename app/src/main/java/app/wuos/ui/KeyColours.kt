@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -40,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wuos.keyboard.Ambiances
 import app.wuos.keyboard.CustomKeys
 import app.wuos.keyboard.GradientWay
 import app.wuos.keyboard.KeyLook
@@ -70,8 +76,35 @@ private fun argb(c: Color) = c.toArgb().toLong() and 0xFFFFFFFFL
 @Composable
 internal fun CustomKeysEditor(custom: CustomKeys, onChange: (CustomKeys) -> Unit) {
     var editing by remember { mutableStateOf<Part?>(null) }
-    KeysPreview(customLook(custom))
-    Spacer(Modifier.height(12.dp))
+    var dark by remember { mutableStateOf(Color(custom.key.toInt()).luminance() < 0.45f) }
+    // Foncé or Clair, then the ready-made looks in that shade (touched: the keyboard takes it whole).
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(true to "Foncé", false to "Clair").forEach { (d, label) ->
+            val on = d == dark
+            Text(
+                label, color = if (on) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (on) Wu.teal else Wu.elev2)
+                    .clickable(role = Role.RadioButton) { dark = d }.padding(vertical = 10.dp),
+            )
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Ambiances.all.forEach { a ->
+            val keys = if (dark) a.dark else a.light
+            val on = keys.copy(way = custom.way) == custom
+            Column(
+                Modifier.width(112.dp).clip(RoundedCornerShape(14.dp)).border(if (on) 2.dp else 1.dp, if (on) Wu.teal else Wu.line, RoundedCornerShape(14.dp))
+                    .clickable(role = Role.RadioButton) { onChange(keys.copy(way = custom.way)) }.padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                KeysPreview(customLook(keys.copy(way = custom.way)), height = 58.dp)
+                Text(a.name, color = if (on) Wu.teal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 5.dp))
+            }
+        }
+    }
+    Text("Puis chaque couleur à ton goût :", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp))
     Part.entries.forEach { part ->
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { editing = part }.padding(horizontal = 4.dp, vertical = 8.dp),
@@ -100,16 +133,16 @@ internal fun CustomKeysEditor(custom: CustomKeys, onChange: (CustomKeys) -> Unit
 
 /** A small keyboard: four rows of keys on its background. */
 @Composable
-private fun KeysPreview(look: KeyLook, modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(14.dp)).background(look.fill)) {
-        val gap = 4.dp.toPx()
+internal fun KeysPreview(look: KeyLook, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 132.dp) {
+    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(if (height < 80.dp) 8.dp else 14.dp)).background(look.fill)) {
+        val gap = (if (height < 80.dp) 2.dp else 4.dp).toPx()
         val rowH = (size.height - gap * 5) / 4
         val r = CornerRadius(5.dp.toPx())
         val unit = (size.width - gap * 11) / 10
         fun key(x: Float, row: Int, w: Float, fill: Color, ink: Color) {
             val top = gap + row * (rowH + gap)
             drawRoundRect(fill, Offset(x, top), Size(w, rowH), r)
-            drawCircle(ink.copy(alpha = 0.8f), 2.dp.toPx(), Offset(x + w / 2, top + rowH / 2))
+            drawCircle(ink.copy(alpha = 0.8f), (if (height < 80.dp) 1.dp else 2.dp).toPx(), Offset(x + w / 2, top + rowH / 2))
         }
         for (i in 0 until 10) key(gap + i * (unit + gap), 0, unit, look.key, look.text)
         for (i in 0 until 9) key(gap + unit / 2 + i * (unit + gap), 1, unit, look.key, look.text)
@@ -135,9 +168,11 @@ private fun ColourDialog(title: String, start: Color, preview: (Color) -> KeyLoo
         onDismissRequest = { onDone(null) }, containerColor = Wu.elev1,
         title = { Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                KeysPreview(preview(colour))
-                Spacer(Modifier.height(14.dp))
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                KeysPreview(preview(colour), height = 104.dp)
+                Spacer(Modifier.height(12.dp))
+                Swatches(colour) { c -> FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(c.toArgb(), it) }.let { hue = it[0]; sat = it[1]; lum = it[2] } }
+                Spacer(Modifier.height(12.dp))
                 HueWheel(hue, colour) { hue = it }
                 Spacer(Modifier.height(14.dp))
                 Bar("Saturation", sat, listOf(Color.hsl(hue, 0f, lum), Color.hsl(hue, 1f, lum))) { sat = it }
@@ -153,6 +188,24 @@ private fun ColourDialog(title: String, start: Color, preview: (Color) -> KeyLoo
                 modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onDone(null) }.padding(12.dp))
         },
     )
+}
+
+/** A palette in three rows: deep, bright, soft (never glaring), eight hues each. */
+@Composable
+private fun Swatches(now: Color, onPick: (Color) -> Unit) {
+    val hues = listOf(350f, 20f, 42f, 140f, 172f, 200f, 228f, 268f)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0.45f to 0.24f, 0.62f to 0.55f, 0.32f to 0.80f).forEach { (s, l) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                hues.forEach { h ->
+                    val c = Color.hsl(h, s, l)
+                    val on = argb(c) == argb(now)
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(c).border(if (on) 3.dp else 1.dp, if (on) Wu.teal else Wu.line, CircleShape)
+                        .clickable(role = Role.Button) { onPick(c) })
+                }
+            }
+        }
+    }
 }
 
 /** The ring of hues (touched or slid round), the colour chosen in its middle. */
