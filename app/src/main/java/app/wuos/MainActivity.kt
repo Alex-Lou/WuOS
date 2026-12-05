@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
-        intent?.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
+        app.wuos.mail.MailOpen.from(intent)
         if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
@@ -397,7 +397,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.Agenda -> AgendaScreen(onBack = { screen = Screen.Home })
                                 Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
                                 Screen.Calc -> CalcScreen(onBack = { screen = Screen.Home })
-                                Screen.Mail -> MailScreen(onBack = { screen = Screen.Home })
+                                Screen.Mail -> MailScreen(admin = model.security.admin, onBack = { screen = Screen.Home })
                                 Screen.Voice -> VoiceScreen(onBack = { screen = Screen.Home })
                                 Screen.Gallery -> GalleryScreen(onBack = { screen = Screen.Home })
                                 Screen.Drawings -> app.wuos.ui.DrawingsScreen(onBack = { screen = Screen.Home })
@@ -463,7 +463,7 @@ class MainActivity : ComponentActivity() {
         if (rescue) { if (intent.hasCategory(Intent.CATEGORY_HOME)) androidHome(); return }
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
-        intent.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
+        app.wuos.mail.MailOpen.from(intent)
         if (intent.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false)) openVoice = true
     }
 

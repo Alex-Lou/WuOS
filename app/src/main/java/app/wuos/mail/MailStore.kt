@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -12,6 +13,7 @@ import java.io.IOException
  * What WuMail shows, and what it does (each on Dispatchers.IO): log in, the
  * folders, the mails of one, a mail opened, send, delete, flag. One source
  * of truth: the server; this only keeps what was last read from it.
+ * Several accounts: one shown at a time, the others a touch away ([switchTo]).
  */
 class MailStore(context: Context) {
     private val app = context.applicationContext
@@ -22,6 +24,15 @@ class MailStore(context: Context) {
     val lastEmail get() = account.lastEmail
     var email by mutableStateOf(account.login?.email)
         private set
+    /** Every account kept, in the order added. */
+    var accounts by mutableStateOf(account.emails)
+        private set
+    /** The other accounts' unread mails in their inbox (address → count), looked at with each refresh. */
+    var others by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    private val otherClients = java.util.concurrent.ConcurrentHashMap<String, MailClient>()
+    /** Work runs side by side; a switch of account waits for it all, so nothing of one account lands in the other. */
+    private val gate = Semaphore(GATE)
 
     var mailboxes by mutableStateOf<List<Mailbox>>(emptyList())
         private set
@@ -42,21 +53,63 @@ class MailStore(context: Context) {
     /** WuMail's own settings (look, self-emptying folders, swipes). */
     val look = MailLook(app)
     /** The bin and junk: when WuMail first saw each mail there (id → ms), to empty them by themselves. */
-    private val binNotes = app.getSharedPreferences("mail_bin", Context.MODE_PRIVATE)
+    private var binNotes = app.getSharedPreferences(binName(email), Context.MODE_PRIVATE)
     private var lastSweep = 0L
     /** The last move, to undo it: each mail with the folders it was in. */
     private var undoable: Map<String, Set<String>> = emptyMap()
     /** What was last read, kept on the phone: shown at once on opening, before the server answers. */
-    private val cacheFile = java.io.File(app.filesDir, "mail_cache.json")
+    private var cacheFile = cacheOf(email)
     private var cache: MailCache? = null
 
     init {
+        // Before several accounts: one cache for the one account (its address is checked on reading).
+        val legacy = java.io.File(app.filesDir, "mail_cache.json")
+        if (legacy.exists()) { if (!cacheFile.exists()) legacy.renameTo(cacheFile) else legacy.delete() }
+        readCache()
+    }
+
+    private fun cacheOf(address: String?) = java.io.File(app.filesDir, "mail_cache_" + tag(address) + ".json")
+    private fun binName(address: String?) = "mail_bin_" + tag(address)
+    private fun tag(address: String?) = Integer.toHexString(address.orEmpty().lowercase().hashCode())
+
+    private fun readCache() {
         cache = MailCache.decode(runCatching { cacheFile.takeIf { it.exists() }?.readText() }.getOrNull(), email)
         cache?.let { c ->
             mailboxes = c.mailboxes
             current = mailboxes.firstOrNull { it.id == c.current } ?: mailboxes.firstOrNull { it.role == "inbox" }
             lines = current?.let { c.lines[it.id] }.orEmpty()
         }
+    }
+
+    /** Shows [login]'s account: what was shown of the other one goes, its own last list shows at once. */
+    private fun bind(login: MailAccount.Login?, c: MailClient?) {
+        client = c
+        email = login?.email
+        accounts = account.emails
+        others = others.filterKeys { k -> !k.equals(email, ignoreCase = true) && accounts.any { it.equals(k, ignoreCase = true) } }
+        otherClients.keys.retainAll(accounts.map { it.lowercase() }.toSet())
+        mailboxes = emptyList(); lines = emptyList(); current = null; opened = null; thread = emptyList(); identity = null
+        search = ""; problem = null; undoable = emptyMap(); lastSweep = 0L
+        cacheFile = cacheOf(email)
+        binNotes = app.getSharedPreferences(binName(email), Context.MODE_PRIVATE)
+        readCache()
+    }
+
+    /** Shows the account [to] (one kept), once the work under way is done. */
+    suspend fun switchTo(to: String) {
+        if (to.equals(email, ignoreCase = true)) return
+        val login = account.login(to) ?: return
+        all {
+            account.show(login.email)
+            bind(login, runCatching { MailClient(login) }.getOrNull())
+        }
+        refresh()
+    }
+
+    /** Runs [block] once no other work runs (and none starts meanwhile). */
+    private suspend fun all(block: () -> Unit) {
+        repeat(GATE) { gate.acquire() }
+        try { block() } finally { repeat(GATE) { gate.release() } }
     }
 
     fun role(role: String) = mailboxes.firstOrNull { it.role == role }
@@ -71,35 +124,40 @@ class MailStore(context: Context) {
      * on the list (and tried again each minute), not as a failed log in.
      */
     suspend fun logIn(server: String, email: String, password: String): Boolean {
-        val ok = work {
-            val login = MailAccount.Login(server.trim().trimEnd('/'), email.trim(), password)
-            val c = MailClient(login)
-            c.session()
-            client = c
-            account.login = login
-            this.email = login.email
-            MailWatch.schedule(app)
-        } != null
-        if (ok) refresh()
-        return ok
+        val login = MailAccount.Login(server.trim().trimEnd('/'), email.trim(), password)
+        val c = work { MailClient(login).also { it.session() } } ?: return false
+        all {
+            account.save(login)
+            bind(login, c)
+        }
+        withContext(Dispatchers.IO) { MailWatch.schedule(app) }
+        refresh()
+        return true
     }
 
-    fun logOut() {
-        MailWatch.stop(app)
-        account.login = null
-        client = null
-        cache = null
-        cacheFile.delete()
-        email = null
-        mailboxes = emptyList(); lines = emptyList(); current = null; opened = null; identity = null
+    /** Logs the account shown out (its password and what was kept of it go); the next one kept is shown, if any. */
+    suspend fun logOut() {
+        val gone = email ?: return
+        all {
+            val next = account.remove(gone)
+            cacheFile.delete()
+            app.deleteSharedPreferences(binName(gone))
+            MailWatch.stop(app, gone)
+            val login = next?.let { account.login(it) }
+            bind(login, login?.let { runCatching { MailClient(it) }.getOrNull() })
+        }
+        if (loggedIn) refresh()
     }
 
     /** The folders and the mails of the one shown (the inbox at first); the bin and junk emptied of what is due (once an hour). */
-    suspend fun refresh() = work {
-        loadFolders()
-        if (System.currentTimeMillis() - lastSweep > Bin.DAY / 24) { sweep(); lastSweep = System.currentTimeMillis() }
-        if (current == null || mailboxes.none { it.id == current?.id }) current = role("inbox") ?: mailboxes.firstOrNull()
-        loadLines()
+    suspend fun refresh() {
+        work {
+            loadFolders()
+            if (System.currentTimeMillis() - lastSweep > Bin.DAY / 24) { sweep(); lastSweep = System.currentTimeMillis() }
+            if (current == null || mailboxes.none { it.id == current?.id }) current = role("inbox") ?: mailboxes.firstOrNull()
+            loadLines()
+        }
+        countOthers()
     }
 
     suspend fun show(mailbox: Mailbox) {
@@ -118,7 +176,7 @@ class MailStore(context: Context) {
         else c.call(Jmap.open(s.accountId, line.id))
         opened = Jmap.readMail(answers.getValue("o"))
         if (line.unread) {
-            MailWatch.cancel(app, line.id)
+            MailWatch.cancel(app, email.orEmpty(), line.id)
             lines = lines.map { if (it.id == line.id) it.copy(unread = false) else it }
             mailboxes = mailboxes.map { if (it.id in line.mailboxIds) it.copy(unread = maxOf(0, it.unread - 1)) else it }
         }
@@ -140,7 +198,7 @@ class MailStore(context: Context) {
         val unread = mails.filter { it.unread && it.id != mail.id }.map { it.id }
         if (unread.isNotEmpty()) {
             c.call(Jmap.update(s.accountId, unread.associateWith { Jmap.seen(true) }))
-            unread.forEach { MailWatch.cancel(app, it) }
+            unread.forEach { MailWatch.cancel(app, email.orEmpty(), it) }
             lines = lines.map { if (it.id in unread) it.copy(unread = false) else it }
             loadFolders()
         }
@@ -152,7 +210,7 @@ class MailStore(context: Context) {
         val s = c.session()
         opened = Jmap.readMail(c.call(Jmap.open(s.accountId, id), Jmap.update(s.accountId, mapOf(id to Jmap.seen(true)))).getValue("o"))
         lines = lines.map { if (it.id == id) it.copy(unread = false) else it }
-        MailWatch.cancel(app, id)
+        MailWatch.cancel(app, email.orEmpty(), id)
     }
 
     /** To the bin; from the bin, gone for good. */
@@ -371,7 +429,7 @@ class MailStore(context: Context) {
         lines = Jmap.readLines(c.call(*Jmap.list(c.session().accountId, box, search, flagged = fav)).getValue("l"))
             .let { l -> if (fav) l.filter { it.mailboxIds.none { b -> b in out } } else l }
         // Seen in the list: no notification for them afterwards.
-        MailWatch.saw(app, lines.filter { it.unread }.map { it.id })
+        email?.let { MailWatch.saw(app, it, lines.filter { l -> l.unread }.map { l -> l.id }) }
         keep()
     }
 
@@ -386,8 +444,26 @@ class MailStore(context: Context) {
         runCatching { cacheFile.writeText(c.encode()) }
     }
 
+    /** The other accounts' unread mails in their inbox; one that does not answer keeps its last count. Off the main thread. */
+    private suspend fun countOthers() {
+        val mine = email
+        val logins = account.all().filterNot { it.email.equals(mine, ignoreCase = true) }
+        if (logins.isEmpty()) { others = emptyMap(); return }
+        val counts = withContext(Dispatchers.IO) {
+            logins.associate { login ->
+                login.email to runCatching {
+                    val c = otherClients.getOrPut(login.email.lowercase()) { MailClient(login) }
+                    Jmap.readMailboxes(c.call(Jmap.mailboxes(c.session().accountId)).getValue("mb")).firstOrNull { it.role == "inbox" }?.unread
+                }.getOrNull()
+            }
+        }
+        if (email != mine) return // Switched meanwhile.
+        others = logins.associate { it.email to (counts[it.email] ?: others[it.email] ?: 0) }
+    }
+
     /** Runs [block] off the main thread; its result, or null with [problem] said in words. */
     private suspend fun <T> work(block: () -> T): T? {
+        gate.acquire()
         busy = true
         problem = null
         return try {
@@ -401,10 +477,14 @@ class MailStore(context: Context) {
             problem = "Réponse inattendue du serveur mail"; null
         } finally {
             busy = false
+            gate.release()
         }
     }
 
     companion object {
+        /** How much work may run side by side (a switch of account takes it all). */
+        private const val GATE = 16
+
         /** Favoris' id: a view of the mails with a star, not a folder of the server. */
         const val FAV = "wumail:favoris"
 

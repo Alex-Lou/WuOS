@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -78,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
@@ -101,6 +104,7 @@ import app.wuos.mail.Address
 import app.wuos.mail.Jmap
 import app.wuos.mail.Mail
 import app.wuos.mail.MailAccount
+import app.wuos.mail.MailAccounts
 import app.wuos.mail.MailLine
 import app.wuos.mail.MailLook
 import app.wuos.mail.MailStore
@@ -143,10 +147,11 @@ private data class Ask(val title: String, val text: String, val yes: String, val
  * usual ones, then those made by hand), the mails by day, a long press to
  * pick several, a swipe to put one away; the bin and junk empty themselves.
  * Its look: WuOS's theme, or a dark or light one of its own (its settings).
- * Fresh every minute while open.
+ * Fresh every minute while open. Several accounts: the bubble at the top
+ * right shows the one in use and switches (the admin's in its own colour).
  */
 @Composable
-fun MailScreen(onBack: () -> Unit) {
+fun MailScreen(admin: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { MailStore(context) }
     val scope = rememberCoroutineScope()
@@ -155,22 +160,40 @@ fun MailScreen(onBack: () -> Unit) {
     var settings by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Note?>(null) }
     var ask by remember { mutableStateOf<Ask?>(null) }
+    /** The accounts' panel open. */
+    var accounts by remember { mutableStateOf(false) }
+    /** Adding an account: null when not, "" for a new one, else its address (ready, only its password to type). */
+    var adding by remember { mutableStateOf<String?>(null) }
 
     // Its look: WuOS's theme as it is now, or dark / light with WuOS's colours; WuOS's own back on leaving.
+    // The admin account in its own colours, to know at a glance which one is shown.
     val os = remember { Wu.palette }
-    LaunchedEffect(store.look.mode) { Wu.palette = mailPalette(os, store.look.mode) }
+    val base = remember(store.look.mode) { mailPalette(os, store.look.mode) }
+    val colours = { e: String? -> (if (MailAccounts.isAdmin(e)) adminTint(base) else base).let { it.accent to it.accent2 } }
+    LaunchedEffect(base, store.email) { Wu.palette = if (MailAccounts.isAdmin(store.email)) adminTint(base) else base }
     DisposableEffect(Unit) { onDispose { Wu.palette = os } }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             when {
-                !loggedIn -> LogIn(store, onBack) { loggedIn = true }
+                !loggedIn || adding != null -> {
+                    val start = adding
+                    LogIn(store, start ?: store.lastEmail.orEmpty(), locked = MailAccounts.isAdmin(start), onBack = if (start != null && loggedIn) ({ adding = null }) else onBack) {
+                        loggedIn = true; adding = null
+                    }
+                }
                 draft != null -> Write(store, draft!!) { said -> draft = null; said?.let { note = Note(it) } }
-                settings -> MailSettings(store, onBack = { settings = false }, onLogOut = { settings = false; store.logOut(); loggedIn = false })
+                settings -> MailSettings(store, onBack = { settings = false }, onLogOut = { settings = false; scope.launch { store.logOut(); loggedIn = store.loggedIn } })
                 store.opened != null -> Reading(store, store.opened!!, onWrite = { draft = it }, onNote = { note = it }, onAsk = { ask = it })
-                else -> Inbox(store, onBack, onWrite = { draft = it }, onSettings = { settings = true }, onNote = { note = it }, onAsk = { ask = it })
+                else -> Inbox(store, onBack, colours, onWrite = { draft = it }, onSettings = { settings = true }, onAccounts = { accounts = true }, onNote = { note = it }, onAsk = { ask = it })
             }
         }
+        if (loggedIn) Accounts(
+            store, admin, accounts, colours, onClose = { accounts = false },
+            onSwitch = { e -> accounts = false; scope.launch { store.switchTo(e) } },
+            onAdd = { e -> accounts = false; adding = e },
+            onSettings = { accounts = false; settings = true },
+        )
         note?.let { n ->
             Toast(n, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 96.dp)) {
                 note = null; scope.launch { store.undo() }
@@ -196,7 +219,13 @@ fun MailScreen(onBack: () -> Unit) {
     }
     // A mail touched in its notification: opened here.
     LaunchedEffect(app.wuos.mail.MailOpen.pending, loggedIn) {
-        if (loggedIn) app.wuos.mail.MailOpen.take()?.let { draft = null; settings = false; store.openById(it) }
+        if (loggedIn) app.wuos.mail.MailOpen.take()?.let { t ->
+            // In its own account (one still kept); then opened.
+            if (t.email != null && store.accounts.none { it.equals(t.email, ignoreCase = true) }) return@let
+            draft = null; settings = false; adding = null; accounts = false
+            t.email?.let { store.switchTo(it) }
+            store.openById(t.id)
+        }
     }
     val on = rememberOnScreen()
     LaunchedEffect(loggedIn, on) {
@@ -208,6 +237,11 @@ fun MailScreen(onBack: () -> Unit) {
         }
     }
 }
+
+/** The admin account's colours: turquoise and green, on a dark page or (darker) on a light one. */
+private fun adminTint(p: Palette) =
+    if (p.light) p.copy(accent = Color(0xFF0E7C70), accent2 = Color(0xFF2F8F57), onAccent = Color.White)
+    else p.copy(accent = Color(0xFF59D2C3), accent2 = Color(0xFF8BE3A6), onAccent = Color(0xFF05201D))
 
 /** WuMail's palette: WuOS's, or a neutral dark or light page with WuOS's two colours (made readable on it). */
 private fun mailPalette(os: Palette, mode: MailLook.Mode): Palette {
@@ -230,7 +264,8 @@ private fun mailPalette(os: Palette, mode: MailLook.Mode): Palette {
 
 @Composable
 private fun ColumnScope.Inbox(
-    store: MailStore, onBack: () -> Unit, onWrite: (Draft) -> Unit, onSettings: () -> Unit, onNote: (Note) -> Unit, onAsk: (Ask) -> Unit,
+    store: MailStore, onBack: () -> Unit, colours: (String?) -> Pair<Color, Color>, onWrite: (Draft) -> Unit, onSettings: () -> Unit, onAccounts: () -> Unit,
+    onNote: (Note) -> Unit, onAsk: (Ask) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var drawer by remember { mutableStateOf(false) }
@@ -267,7 +302,7 @@ private fun ColumnScope.Inbox(
                     RoundIcon(MailIcons.menu, "Dossiers") { drawer = true }
                     BarTitle(box?.let { MailStore.title(it) } ?: "Mail")
                     RoundIcon(Icons.Filled.Refresh, "Actualiser", tint = if (store.busy) Wu.teal else Wu.text2) { scope.launch { store.refresh() } }
-                    RoundIcon(MailIcons.tune, "Réglages", onClick = onSettings)
+                    AccountBubble(store, colours, onClick = onAccounts)
                 }
                 SearchPill(store, searching) { searching = it }
             }
@@ -641,6 +676,115 @@ private fun BoxScope.Sheet(open: Boolean, title: String, onClose: () -> Unit, co
     }
 }
 
+// ------------------------------------------------------------------ accounts
+
+/** Dark or light ink, whichever reads on [c]. */
+private fun inkOn(c: Color) = if (c.luminance() > 0.45f) Color(0xFF14161A) else Color.White
+
+/** An account's round badge: its initial on its two colours. */
+@Composable
+private fun Initial(email: String?, colours: Pair<Color, Color>, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(colours.first, colours.second))), contentAlignment = Alignment.Center) {
+        Text(MailAccounts.initial(email), color = inkOn(colours.first), fontFamily = Fonts.body, fontWeight = FontWeight.ExtraBold, fontSize = (size * 0.42f).sp)
+    }
+}
+
+/** The bubble at the top right: the account in use; its dot counts the others' new mails. */
+@Composable
+private fun AccountBubble(store: MailStore, colours: (String?) -> Pair<Color, Color>, onClick: () -> Unit) {
+    val waiting = store.others.values.sum()
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Comptes", onClick = onClick), contentAlignment = Alignment.Center) {
+        Initial(store.email, colours(store.email), 36)
+        if (waiting > 0) {
+            val c = colours(store.others.entries.first { it.value > 0 }.key).first
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 1.dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
+                    .clip(RoundedCornerShape(50)).background(c).border(2.dp, Wu.bg, RoundedCornerShape(50)).padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(if (waiting > 99) "99+" else "$waiting", color = inkOn(c), fontFamily = Fonts.body, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp) }
+        }
+    }
+}
+
+/**
+ * The accounts, under the bubble: the one in use in large, the others (a
+ * touch switches), the admin's ready on the admin's phone (only its password
+ * to type), « Ajouter un compte », WuMail's settings.
+ */
+@Composable
+private fun BoxScope.Accounts(
+    store: MailStore, admin: Boolean, open: Boolean, colours: (String?) -> Pair<Color, Color>,
+    onClose: () -> Unit, onSwitch: (String) -> Unit, onAdd: (String) -> Unit, onSettings: () -> Unit,
+) {
+    BackHandler(enabled = open) { onClose() }
+    AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose))
+    }
+    val shape = RoundedCornerShape(26.dp)
+    AnimatedVisibility(
+        open, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 54.dp),
+        enter = fadeIn() + slideInVertically { -it / 10 }, exit = fadeOut(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(Wu.elev1).border(1.dp, Wu.line, shape)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Initial(store.email, colours(store.email), 58)
+                    Text(MailAccounts.name(store.email, store.accounts), color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text(store.email.orEmpty(), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(end = 6.dp)) { RoundIcon(Icons.Filled.Close, "Fermer", onClick = onClose) }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
+            store.accounts.filterNot { it.equals(store.email, ignoreCase = true) }.forEach { e ->
+                AccountRow(e, MailAccounts.name(e, store.accounts), colours(e), count = store.others[e] ?: 0) { onSwitch(e) }
+            }
+            if (admin && store.accounts.none { MailAccounts.isAdmin(it) }) {
+                AccountRow(MailAccounts.ADMIN, "Mot de passe à ajouter", colours(MailAccounts.ADMIN), count = 0, waiting = true) { onAdd(MailAccounts.ADMIN) }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { onAdd("") }.padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(34.dp).clip(CircleShape).border(1.5.dp, Wu.muted, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = Wu.text2, modifier = Modifier.size(20.dp))
+                }
+                Text("Ajouter un compte", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
+            }
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Wu.line))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onSettings).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { Icon(MailIcons.tune, contentDescription = null, tint = Wu.text2, modifier = Modifier.size(22.dp)) }
+                Text("Réglages de WuMail", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
+            }
+            Text("Mots de passe chiffrés sur ce téléphone seulement.", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+        }
+    }
+}
+
+/** Another account in the panel: its initial, its address, what it is (or that its password is to add), its new mails. */
+@Composable
+private fun AccountRow(email: String, hint: String, colours: Pair<Color, Color>, count: Int, waiting: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Initial(email, colours, 34)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(email, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(hint, color = if (waiting) Wu.cyan else Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1)
+        }
+        if (count > 0) Text(if (count > 99) "99+" else "$count", color = colours.first, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+}
+
 @Composable
 private fun Toast(note: Note, modifier: Modifier, onUndo: () -> Unit) {
     Row(
@@ -874,9 +1018,11 @@ private fun ColumnScope.MailSettings(store: MailStore, onBack: () -> Unit, onLog
             Setting("Vers la gauche") { Choice(listOf(MailLook.Left.TRASH to "Corbeille", MailLook.Left.JUNK to "Indésirable"), look.left) { look.left(it) } }
         }
         Card("Compte") {
+            val several = store.accounts.size > 1
             Text(store.email.orEmpty(), color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp)
-            Text("Mot de passe chiffré sur le téléphone", color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp)
-            Text("Se déconnecter", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+            Text(if (several) "Mot de passe chiffré sur le téléphone. Les autres comptes restent si tu te déconnectes de celui-ci."
+                else "Mot de passe chiffré sur le téléphone", color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp)
+            Text(if (several) "Se déconnecter de ce compte" else "Se déconnecter", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                 modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).clickable(onClick = onLogOut).padding(vertical = 10.dp, horizontal = 4.dp))
         }
         Spacer(Modifier.height(20.dp))
@@ -1056,28 +1202,48 @@ private object MailIcons {
 // ------------------------------------------------------------------ log in
 
 @Composable
-private fun ColumnScope.LogIn(store: MailStore, onBack: () -> Unit, onDone: () -> Unit) {
+private fun ColumnScope.LogIn(store: MailStore, start: String, locked: Boolean, onBack: () -> Unit, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var email by rememberSaveable { mutableStateOf(store.lastEmail.orEmpty()) }
-    var password by rememberSaveable { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf(MailAccount.SERVER) }
-    var other by rememberSaveable { mutableStateOf(false) }
-    Header("Mail", onBack)
+    var email by rememberSaveable(start) { mutableStateOf(start) }
+    var password by rememberSaveable(start) { mutableStateOf("") }
+    var server by rememberSaveable(start) { mutableStateOf(MailAccount.SERVER) }
+    var other by rememberSaveable(start) { mutableStateOf(false) }
+    val adding = store.loggedIn
+    // Adding an account from the list: back goes back to the list; what went wrong there is not this form's.
+    BackHandler(enabled = adding) { onBack() }
+    LaunchedEffect(start) { if (adding) store.problem = null }
+    Header(if (locked) "Compte admin" else if (adding) "Ajouter un compte" else "Mail", onBack)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Ta boîte mail à nous", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        Text("L'adresse et le mot de passe de ton compte memocat.fr. Le mot de passe reste sur le téléphone, chiffré.",
+        Text(if (locked) "Il ne manque que le mot de passe" else "Ta boîte mail à nous", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text(if (locked) "Le serveur et l'adresse sont prêts. Le mot de passe reste chiffré sur ce téléphone, envoyé seulement au serveur mail."
+            else "L'adresse et le mot de passe de ton compte memocat.fr. Le mot de passe reste sur le téléphone, chiffré.",
             color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
-        MailField(email, "Adresse (toi@memocat.fr)", type = KeyboardType.Email) { email = it.trim() }
+        if (locked) {
+            LockedField(MailAccount.SERVER.removePrefix("https://"))
+            LockedField(email)
+        } else MailField(email, "Adresse (toi@memocat.fr)", type = KeyboardType.Email) { email = it.trim() }
         MailField(password, "Mot de passe", password = true) { password = it }
-        if (other) MailField(server, "Serveur (https://…)", type = KeyboardType.Uri) { server = it.trim() }
-        else Text("Autre serveur…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
+        if (!locked && other) MailField(server, "Serveur (https://…)", type = KeyboardType.Uri) { server = it.trim() }
+        else if (!locked) Text("Autre serveur…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { other = true }.padding(4.dp))
         store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 14.sp) }
-        MailButton(if (store.busy) "Connexion…" else "Se connecter", enabled = !store.busy && "@" in email && password.isNotEmpty()) {
+        MailButton(if (store.busy) "Connexion…" else if (locked) "Enregistrer et ouvrir" else "Se connecter", enabled = !store.busy && "@" in email && password.isNotEmpty()) {
             val url = server.let { if (it.startsWith("https://")) it else if (it.startsWith("http://")) "" else "https://$it" }
             if (url.isEmpty()) { store.problem = "Le serveur doit être en https"; return@MailButton }
             scope.launch { if (store.logIn(url, email, password)) { password = ""; onDone() } }
         }
+    }
+}
+
+/** A field already set, that cannot be changed (the admin's server and address). */
+@Composable
+private fun LockedField(value: String) {
+    Row(
+        Modifier.fillMaxWidth().clip(Frame).background(Wu.elev2).border(1.dp, Wu.line, Frame).padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(value, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Icon(Icons.Filled.Lock, contentDescription = "Verrouillé", tint = Wu.muted, modifier = Modifier.size(18.dp))
     }
 }
 

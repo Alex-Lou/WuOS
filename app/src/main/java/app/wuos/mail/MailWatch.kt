@@ -22,9 +22,10 @@ import app.wuos.R
 
 /**
  * New mail while WuMail is closed: Android looks every 15 minutes (when there
- * is a network, as it sees fit to spare the battery) and each new unread mail
- * of the inbox gets its notification: who, the subject, the start. Touched:
- * opened in WuMail. « Lu »: marked read on the server.
+ * is a network, as it sees fit to spare the battery), in each account kept,
+ * and each new unread mail of an inbox gets its notification: who, the
+ * subject, the start, and the account (when there are several). Touched:
+ * opened in WuMail, in its account. « Lu »: marked read on the server.
  */
 object MailWatch {
     private const val JOB = 7301
@@ -33,11 +34,12 @@ object MailWatch {
     private const val READ = "app.wuos.mail.READ"
     private const val EXTRA_ID = "id"
     const val EXTRA_OPEN = "wuos.mail.open"
+    const val EXTRA_ACCOUNT = "wuos.mail.account"
 
     /** Asked once WuOS starts and after logging in; nothing when logged out. */
     fun schedule(context: Context) {
         val jobs = context.getSystemService(JobScheduler::class.java) ?: return
-        if (MailAccount(context).login == null) { jobs.cancel(JOB); return }
+        if (MailAccount(context).emails.isEmpty()) { jobs.cancel(JOB); return }
         if (jobs.getPendingJob(JOB) != null) return
         jobs.schedule(
             JobInfo.Builder(JOB, ComponentName(context, MailJob::class.java))
@@ -47,55 +49,62 @@ object MailWatch {
         )
     }
 
-    /** Logged out: no more looks, and what was known is forgotten (the next account starts afresh). */
-    fun stop(context: Context) {
-        context.getSystemService(JobScheduler::class.java)?.cancel(JOB)
-        prefs(context).edit().remove(KNOWN).apply()
+    /** [email] logged out: what was known of it is forgotten; no more looks once no account is left. */
+    fun stop(context: Context, email: String) {
+        prefs(context).edit().remove(known(email)).apply()
+        if (MailAccount(context).emails.isEmpty()) context.getSystemService(JobScheduler::class.java)?.cancel(JOB)
     }
 
     // ------------------------------------------------------------ what is known
 
-    private const val KNOWN = "known"
+    /** Each account's own list (its first look only learns what is there). */
+    private fun known(email: String) = "known:" + email.lowercase()
     private fun prefs(context: Context) = context.getSharedPreferences("mail_news", Context.MODE_PRIVATE)
 
-    private fun known(context: Context): List<String>? =
-        prefs(context).getString(KNOWN, null)?.split(',')?.filter { it.isNotEmpty() }
+    private fun known(context: Context, email: String): List<String>? =
+        prefs(context).getString(known(email), null)?.split(',')?.filter { it.isNotEmpty() }
 
-    private fun keep(context: Context, ids: List<String>) = prefs(context).edit().putString(KNOWN, ids.joinToString(",")).apply()
+    private fun keep(context: Context, email: String, ids: List<String>) = prefs(context).edit().putString(known(email), ids.joinToString(",")).apply()
 
-    /** Mails shown in WuMail's list: never announced afterwards; their notifications go. */
-    fun saw(context: Context, ids: List<String>) {
+    /** Mails of [email] shown in WuMail's list: never announced afterwards; their notifications go. */
+    fun saw(context: Context, email: String, ids: List<String>) {
         if (ids.isEmpty()) return
-        synchronized(this) { keep(context, MailNews.learn(known(context), ids)) }
-        ids.forEach { cancel(context, it) }
+        synchronized(this) { keep(context, email, MailNews.learn(known(context, email), ids)) }
+        ids.forEach { cancel(context, email, it) }
     }
 
     // ------------------------------------------------------------ the look
 
-    /** One look at the inbox (off the main thread). */
+    /** One look at each account's inbox (off the main thread); one that fails does not stop the others. */
     fun check(context: Context) {
-        val login = MailAccount(context).login ?: return
+        val logins = MailAccount(context).all()
+        logins.forEach { login -> runCatching { check(context, login, many = logins.size > 1) } }
+    }
+
+    private fun check(context: Context, login: MailAccount.Login, many: Boolean) {
         val client = MailClient(login)
         val s = client.session()
         val inbox = Jmap.readMailboxes(client.call(Jmap.mailboxes(s.accountId)).getValue("mb")).firstOrNull { it.role == "inbox" } ?: return
         val unread = Jmap.readLines(client.call(*Jmap.list(s.accountId, inbox.id, null, limit = 30, unreadOnly = true)).getValue("l"))
-        val result = synchronized(this) { MailNews.sort(unread, known(context)).also { keep(context, it.known) } }
-        result.fresh.take(6).forEach { show(context, it) }
+        val result = synchronized(this) { MailNews.sort(unread, known(context, login.email)).also { keep(context, login.email, it.known) } }
+        result.fresh.take(6).forEach { show(context, login.email, it, many) }
     }
 
     // ------------------------------------------------------------ notifications
 
-    private fun id(mail: String) = 6000 + Math.floorMod(mail.hashCode(), 50_000)
+    /** A mail's notification id: its account and its id (two accounts may share ids). */
+    private fun id(email: String, mail: String) = 6000 + Math.floorMod((email.lowercase() + "/" + mail).hashCode(), 50_000)
 
-    private fun show(context: Context, line: MailLine) {
+    private fun show(context: Context, email: String, line: MailLine, many: Boolean) {
+        val nid = id(email, line.id)
         if (app.wuos.panel.NotifMute.isOff(context, app.wuos.panel.NotifMute.MAIL)) return
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val m = context.getSystemService(NotificationManager::class.java) ?: return
         if (m.getNotificationChannel(CHANNEL) == null) m.createNotificationChannel(NotificationChannel(CHANNEL, "Mails", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, id(line.id), Intent(context, app.wuos.MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_OPEN, line.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val read = PendingIntent.getBroadcast(context, id(line.id) + 1, Intent(context, MailReadReceiver::class.java).setAction(READ)
-            .putExtra(EXTRA_ID, line.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(context, nid, Intent(context, app.wuos.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_OPEN, line.id).putExtra(EXTRA_ACCOUNT, email), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val read = PendingIntent.getBroadcast(context, nid + 1, Intent(context, MailReadReceiver::class.java).setAction(READ)
+            .putExtra(EXTRA_ID, line.id).putExtra(EXTRA_ACCOUNT, email), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val subject = line.subject.ifBlank { "(sans objet)" }
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
@@ -103,19 +112,26 @@ object MailWatch {
             .setContentText(subject)
             .setStyle(Notification.BigTextStyle().bigText(subject + "\n" + line.preview))
             .setCategory(Notification.CATEGORY_EMAIL)
+            .apply { if (many) setSubText(email) }
             .setGroup(CHANNEL)
             .setAutoCancel(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Lu", read).build())
             .build()
-        runCatching { m.notify(id(line.id), n) }
+        runCatching { m.notify(nid, n) }
     }
 
-    fun cancel(context: Context, mail: String) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(id(mail))
+    fun cancel(context: Context, email: String, mail: String) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(id(email, mail))
     }
 
-    internal fun readFrom(intent: Intent): String? = intent.takeIf { it.action == READ }?.getStringExtra(EXTRA_ID)
+    /** « Lu » touched: the mail and its account. */
+    internal fun readFrom(intent: Intent): Pair<String, String>? {
+        if (intent.action != READ) return null
+        val id = intent.getStringExtra(EXTRA_ID) ?: return null
+        val email = intent.getStringExtra(EXTRA_ACCOUNT) ?: return null
+        return email to id
+    }
 }
 
 /** What Android runs every 15 minutes: one look, on a thread of its own. */
@@ -134,9 +150,9 @@ class MailJob : JobService() {
 /** « Lu » on a mail notification: marked read on the server. */
 class MailReadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val id = MailWatch.readFrom(intent) ?: return
-        MailWatch.cancel(context, id)
-        val login = MailAccount(context).login ?: return
+        val (email, id) = MailWatch.readFrom(intent) ?: return
+        MailWatch.cancel(context, email, id)
+        val login = MailAccount(context).login(email) ?: return
         val pending = goAsync()
         Thread {
             try {
@@ -148,8 +164,16 @@ class MailReadReceiver : BroadcastReceiver() {
     }
 }
 
-/** A mail to open, from its notification: WuMail takes it once shown. */
+/** A mail to open, from its notification: WuMail takes it once shown (in its account). */
 object MailOpen {
-    var pending by mutableStateOf<String?>(null)
-    fun take(): String? = pending.also { pending = null }
+    data class Target(val email: String?, val id: String)
+
+    var pending by mutableStateOf<Target?>(null)
+    fun take(): Target? = pending.also { pending = null }
+
+    /** The mail a notification's intent asks for, if any. */
+    fun from(intent: Intent?) {
+        val id = intent?.getStringExtra(MailWatch.EXTRA_OPEN) ?: return
+        pending = Target(intent.getStringExtra(MailWatch.EXTRA_ACCOUNT), id)
+    }
 }
