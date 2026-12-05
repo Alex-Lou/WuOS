@@ -83,7 +83,13 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, o
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(link.screen) {
         late = false
-        if (link.screen == null) { delay(6000); late = true }
+        if (link.screen == null) {
+            // Asked again once: when the screen turns (plein écran), the PC may still be closing the last picture.
+            delay(2500)
+            if (link.screen == null) remote.watchScreen(link, maxWidth)
+            delay(3500)
+            if (link.screen == null) late = true
+        }
     }
     val offer = link.screen
     if (full) FullScreen(onExit = { onFull(false) })
@@ -93,7 +99,7 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, o
             when {
                 offer != null -> Video(remote, link, offer)
                 late -> Text(
-                    "Le PC ne montre pas son écran.\n\nIl faut WuLink sur le PC (KDE Connect ne sait pas le faire), et KDE Connect fermé.",
+                    "Le PC ne montre pas son écran.\n\nVérifie que WuLink est ouvert et allumé sur le PC. KDE Connect n'est pas utile pour l'écran : il vaut mieux qu'il soit fermé.",
                     color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
                 )
                 else -> Text("Connexion à l'écran…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
