@@ -16,11 +16,11 @@ import androidx.compose.ui.unit.Dp
 
 /**
  * WuMail's icon (« A · Enveloppe »), drawn in the theme's colours: a tile of
- * the theme, an envelope in its two lit colours, a dot. On a 108 grid, as
+ * the theme, an envelope in its two lit colours, a dot when a new mail waits. On a 108 grid, as
  * the mock-up; it redraws when the theme changes.
  */
 @Composable
-fun MailIcon(size: Dp) {
+fun MailIcon(size: Dp, fresh: Boolean = false) {
     val tile = listOf(Wu.elev3, Wu.elev1)
     val lit = listOf(Wu.teal, Wu.cyan)
     val ink = Wu.onTeal
@@ -35,7 +35,10 @@ fun MailIcon(size: Dp) {
         )
         val flap = Path().apply { moveTo(22 * u, 39 * u); lineTo(54 * u, 63 * u); lineTo(86 * u, 39 * u) }
         drawPath(flap, ink.copy(alpha = 0.85f), style = Stroke(5.5f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawCircle(ring, 13 * u, Offset(85 * u, 31 * u))
-        drawCircle(dot, 11 * u, Offset(85 * u, 31 * u))
+        // The dot: only when a new mail waits.
+        if (fresh) {
+            drawCircle(ring, 13 * u, Offset(85 * u, 31 * u))
+            drawCircle(dot, 11 * u, Offset(85 * u, 31 * u))
+        }
     }
 }

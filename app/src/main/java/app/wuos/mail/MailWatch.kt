@@ -28,7 +28,8 @@ import app.wuos.R
  */
 object MailWatch {
     private const val JOB = 7301
-    private const val CHANNEL = "mail"
+    /** The channel of the new mails' notifications (WuMail's icon gets its dot while one is there). */
+    const val CHANNEL = "mail"
     private const val READ = "app.wuos.mail.READ"
     private const val EXTRA_ID = "id"
     const val EXTRA_OPEN = "wuos.mail.open"

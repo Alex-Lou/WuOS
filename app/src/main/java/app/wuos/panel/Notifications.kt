@@ -22,6 +22,8 @@ import app.wuos.apps.Installed
 data class WuNotif(
     val key: String,
     val pkg: String,
+    /** Its channel in its app (WuOS's own: « mail » for a new mail). */
+    val channel: String = "",
     val app: String,
     val title: String,
     val text: String,
@@ -164,6 +166,7 @@ object NotificationStore {
         return WuNotif(
             key = sbn.key,
             pkg = sbn.packageName,
+            channel = sbn.notification.channelId.orEmpty(),
             app = appLabel(context, sbn.packageName),
             title = title,
             text = text,

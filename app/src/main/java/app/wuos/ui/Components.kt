@@ -163,7 +163,10 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
     }
     // WuMail: drawn in the theme's colours.
     if (pkg == Family.MAIL) {
-        Box(Modifier.size(size).clip(iconShape)) { MailIcon(size) }
+        // Its dot only while a new mail waits (its notification is there; it goes once seen in WuMail).
+        val own = LocalContext.current.packageName
+        val fresh = NotificationStore.items.any { it.pkg == own && it.channel == app.wuos.mail.MailWatch.CHANNEL }
+        Box(Modifier.size(size).clip(iconShape)) { MailIcon(size, fresh) }
         return
     }
     if (pkg == Family.CALC || pkg == Family.VOICE || pkg == Family.GALLERY) {
