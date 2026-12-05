@@ -363,6 +363,50 @@ internal fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                 }
             }
         }
+        // The queue waits on an answer: said in words, with its two ways on.
+        val stopped = model.stopped
+        val unanswered = model.unanswered
+        if (stopped != null || unanswered != null) {
+            val (line, yes, no) = if (stopped != null) {
+                Triple(
+                    "${model.nameOf(stopped)} n'est pas installée (annulée ou refusée).",
+                    "Réessayer" to { model.retryStopped() },
+                    (if (model.waiting.isEmpty()) "Fermer" else "Passer") to { model.skipStopped() },
+                )
+            } else {
+                Triple(
+                    "La fenêtre d'Android pour ${model.nameOf(unanswered!!)} s'est fermée sans réponse.",
+                    "Rouvrir" to { model.reopenAsk() },
+                    "Annuler" to { model.cancelAsk() },
+                )
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Wu.elev2)
+                    .padding(12.dp),
+            ) {
+                Text(line, color = Wu.text, fontFamily = Fonts.body, fontSize = 13.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(yes to true, no to false).forEach { (choice, main) ->
+                        Text(
+                            choice.first,
+                            color = if (main) Wu.onTeal else Wu.text,
+                            fontFamily = Fonts.body,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .press { choice.second() }
+                                .clip(CircleShape)
+                                .background(if (main) Wu.teal else Wu.elev1)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
         ReorderTiles(
             tiles, key = ::name, label = ::name,
             onOpen = { t ->

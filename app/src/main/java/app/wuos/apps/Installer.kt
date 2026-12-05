@@ -28,6 +28,18 @@ object Installer {
 
     fun done(pkg: String, ok: Boolean) = onDone.toList().forEach { it(pkg, ok) }
 
+    /**
+     * WuOS's queue opens Android's window itself, once WuOS is in front, alone
+     * ([app.wuos.ui.WuModel]): true if it takes it; else it opens at once.
+     */
+    @Volatile var asker: ((pkg: String, session: Int, ask: Intent) -> Boolean)? = null
+
+    /**
+     * Android's window closed and the session never went further than when it
+     * opened ([was] → [now], 0..1): nobody answered it.
+     */
+    fun looksDismissed(was: Float, now: Float): Boolean = now <= was + 0.01f
+
     fun allowed(context: Context) = context.packageManager.canRequestPackageInstalls()
 
     /** Android's page "Installer des applis inconnues" for WuOS. */
@@ -121,7 +133,8 @@ class InstallResult : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                Installed.start(context, ask)
+                val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                if (Installer.asker?.invoke(pkg, session, ask) != true) Installed.start(context, ask)
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 Installer.done(pkg, true)

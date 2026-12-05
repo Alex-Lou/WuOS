@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import app.wuos.dash.Journal
 import app.wuos.remote.Remote
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -35,7 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -98,6 +101,41 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      */
     val front = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    /** The same, for the screens (« reviens sur WuOS »). */
+    var inFront by mutableStateOf(false)
+        private set
+
+    fun setFront(on: Boolean) {
+        front.value = on
+        inFront = on
+    }
+
+    /** One of ours not installed during « Tout mettre à jour » (cancelled, refused): the queue waits for « Réessayer » or « Passer ». */
+    var stopped by mutableStateOf<String?>(null)
+        private set
+
+    /** Android's window for this app is open, waiting for « Installer ». */
+    var asking by mutableStateOf<String?>(null)
+        private set
+
+    /** Android's window for this app waits for WuOS to be in front, alone, before it opens. */
+    var holding by mutableStateOf<String?>(null)
+        private set
+
+    /** Android's window for this app closed with no answer seen (a tap beside it?): « Rouvrir » or « Annuler ». */
+    var unanswered by mutableStateOf<String?>(null)
+        private set
+
+    /** « Tout mettre à jour » is going on (a « not installed » then stops it instead of passing). */
+    private var inRun = false
+
+    /** When Android last answered about one of ours: the next one waits [MIN_GAP_MS] after it. */
+    private var lastResultAt = 0L
+
+    /** Android's window opened for an app: its session, and how far it was then (dismissed = never further). */
+    private data class Ask(val session: Int, val progress: Float, val at: Long, val intent: Intent)
+    private val asks = mutableMapOf<String, Ask>()
+
     /** Between two updates: Android, or the phone's maker (Xiaomi's scan), is still busy with the one before. */
     var settling by mutableStateOf(false)
         private set
@@ -111,8 +149,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     /** At most one check of our apps every 10 min (each time the home comes back otherwise). */
     private val CHECK_PAUSE_MS = 10 * 60_000L
 
-    /** How long WuOS must stay in front, alone, after an install, before the next one starts. */
-    private val SETTLE_MS = 2_500L
+    /**
+     * How long WuOS must stay in front without a break, after an install, before
+     * the next one starts; and at least [MIN_GAP_MS] after Android's answer (a
+     * silent update never leaves WuOS: the phone maker's scan screen may open
+     * seconds later).
+     */
+    private val SETTLE_MS = 4_000L
+    private val MIN_GAP_MS = 6_000L
 
     /** False until the apps, layout and settings are read (the splash covers that moment). */
     var ready by mutableStateOf(false)
@@ -142,11 +186,12 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Android finished installing one of ours: the next one, and the updates read again. */
-    private val installed: (String, Boolean) -> Unit = { pkg, _ ->
-        installing = installing - pkg
-        findUpdates()
-        next()
+    /** Android finished with one of ours: installed or not, said; the next one, or the queue waits. */
+    private val installed: (String, Boolean) -> Unit = { pkg, ok -> finished(pkg, ok) }
+
+    /** Android's window for one of ours, while it is installed from here: opened by [ask], over nothing else. */
+    private val asker: (String, Int, Intent) -> Boolean = { pkg, session, intent ->
+        if (pkg !in installing) false else { viewModelScope.launch { ask(pkg, session, intent) }; true }
     }
 
     init {
@@ -160,6 +205,15 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         }
         ContextCompat.registerReceiver(app, packages, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         Installer.onDone += installed
+        Installer.asker = asker
+        // Back in front after Android's window: answered, or closed without a word (a tap beside it, Android 12–13)?
+        viewModelScope.launch {
+            front.collectLatest { on ->
+                if (!on || asks.isEmpty()) return@collectLatest
+                delay(4_000)
+                asks.keys.toList().forEach { checkAsk(it) }
+            }
+        }
         refresh()
     }
 
@@ -167,6 +221,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().unregisterReceiver(packages)
         getApplication<Application>().unregisterReceiver(screenOff)
         Installer.onDone -= installed
+        if (Installer.asker === asker) Installer.asker = null
     }
 
     private var refreshedAt = 0L
@@ -263,32 +318,149 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             install(context, todo.first()) // asks for the permission first
             return
         }
+        inRun = true
+        stopped = null
         waiting = waiting + todo.drop(1)
         install(context, todo.first())
     }
 
+    /** The app stopped on, again, then the others. */
+    fun retryStopped() {
+        val pkg = stopped ?: return
+        stopped = null
+        waiting = listOf(pkg) + waiting.filter { it != pkg }
+        next()
+    }
+
+    /** On with the others; the stopped app keeps its « Mettre à jour ». */
+    fun skipStopped() {
+        stopped = null
+        next()
+    }
+
+    /** The name of one of ours, as the lists show it. */
+    fun nameOf(pkg: String): String = ours.firstOrNull { it.pkg == pkg }?.name ?: apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
+
+    private fun finished(pkg: String, ok: Boolean) {
+        val mine = pkg in installing
+        installing = installing - pkg
+        asks.remove(pkg)
+        if (asking == pkg) asking = null
+        if (unanswered == pkg) unanswered = null
+        if (holding == pkg) holding = null
+        if (!mine) return // installed elsewhere (an app's own « Mettre à jour »): its card says it
+        lastResultAt = System.currentTimeMillis()
+        findUpdates()
+        // Android said yes, yet the old version is still there: not done either.
+        val done = ok && pkg !in updates
+        val app = getApplication<Application>()
+        if (!done) {
+            Journal.warn(app, "Mise à jour", "$pkg : pas installée (${if (ok) "version inchangée" else "annulée ou refusée"})")
+            if (inRun) {
+                stopped = pkg
+                Toast.makeText(app, "${nameOf(pkg)} n'est pas installée. Dans Nos apps : Réessayer, ou Passer à la suite.", Toast.LENGTH_LONG).show()
+                return
+            }
+            Toast.makeText(app, "${nameOf(pkg)} n'est pas installée", Toast.LENGTH_SHORT).show()
+        }
+        next()
+    }
+
     /**
      * The next app waiting its turn, if none is being installed. Android's
-     * answer is not the end: some phones show more screens after it (Xiaomi
-     * scans the app, then asks whether to skip). So the next one starts only
-     * once WuOS has been back in front, alone, for a moment: every screen
-     * of the one before is closed, nothing gets mixed.
+     * answer is not the end: some phones show more screens after it (a scan,
+     * then « skip? »), sometimes seconds later. So the next one starts only
+     * once WuOS has been in front, without a break, for [SETTLE_MS], and at
+     * least [MIN_GAP_MS] after the answer: every screen of the one before is
+     * closed, nothing gets mixed.
      */
     private fun next() {
-        if (installing.isNotEmpty() || settling || waiting.isEmpty()) return
+        if (installing.isNotEmpty() || settling || stopped != null) return
+        if (waiting.isEmpty()) { inRun = false; return }
         settling = true
         viewModelScope.launch {
             while (true) {
                 front.first { it }
-                delay(SETTLE_MS)
-                if (front.value) break // Still alone in front: the one before is over.
+                // Any screen opening meanwhile (focus lost) starts the wait again.
+                val broken = withTimeoutOrNull(SETTLE_MS) { front.first { !it } } != null
+                if (broken) continue
+                val gap = MIN_GAP_MS - (System.currentTimeMillis() - lastResultAt)
+                if (gap <= 0) break
+                delay(gap)
             }
             settling = false
-            if (installing.isNotEmpty()) return@launch
-            val pkg = waiting.firstOrNull() ?: return@launch
+            if (installing.isNotEmpty() || stopped != null) return@launch
+            val pkg = waiting.firstOrNull() ?: return@launch next()
             waiting = waiting.drop(1)
             if (pkg !in updates || releases[pkg] == null) return@launch next()
             install(getApplication(), pkg)
+        }
+    }
+
+    /**
+     * Android asks to confirm [pkg]: its window opens only with WuOS in
+     * front, alone, for a moment (never over a scan screen still open, or
+     * over another app); the queue says « Confirme dans la fenêtre d'Android ».
+     */
+    private suspend fun ask(pkg: String, session: Int, intent: Intent) {
+        holding = pkg
+        while (true) {
+            front.first { it }
+            if (withTimeoutOrNull(800) { front.first { !it } } == null) break
+        }
+        if (holding != pkg || pkg !in installing) return // ended meanwhile
+        holding = null
+        val installer = getApplication<Application>().packageManager.packageInstaller
+        val progress = runCatching { installer.getSessionInfo(session)?.progress }.getOrNull() ?: 0f
+        asks[pkg] = Ask(session, progress, System.currentTimeMillis(), intent)
+        asking = pkg
+        if (!Installed.start(getApplication(), intent)) {
+            asks.remove(pkg)
+            runCatching { installer.abandonSession(session) }
+            return
+        }
+        // Left unanswered for 2 min: looked at again (closed without a word, or forgotten).
+        viewModelScope.launch {
+            delay(120_000)
+            if (asks[pkg]?.session == session) checkAsk(pkg, force = true)
+        }
+    }
+
+    /**
+     * Android's window for [pkg] is gone and its session never went further:
+     * on Android 12–13 a tap beside it closes it without a word, and the
+     * install would wait forever. Not cancelled here (a slow install looks the
+     * same): the queue asks « Rouvrir » or « Annuler », and the answer, if
+     * Android gives one meanwhile, clears it.
+     */
+    private fun checkAsk(pkg: String, force: Boolean = false) {
+        val a = asks[pkg] ?: return
+        if (unanswered == pkg || (!force && System.currentTimeMillis() - a.at < 1_500)) return
+        val installer = getApplication<Application>().packageManager.packageInstaller
+        val info = runCatching { installer.getSessionInfo(a.session) }.getOrNull() ?: return // over: its answer is on its way
+        if (!Installer.looksDismissed(a.progress, info.progress)) return // answered, installing
+        Journal.info(getApplication(), "Mise à jour", "$pkg : fenêtre d'Android fermée sans réponse")
+        unanswered = pkg
+    }
+
+    /** « Rouvrir »: Android's window again, for the app waiting an answer. */
+    fun reopenAsk() {
+        val pkg = unanswered ?: return
+        val a = asks[pkg] ?: run { unanswered = null; return }
+        unanswered = null
+        asks[pkg] = a.copy(at = System.currentTimeMillis())
+        if (!Installed.start(getApplication(), a.intent)) unanswered = pkg
+    }
+
+    /** « Annuler »: that install is dropped; Android answers « cancelled » (said here after 3 s if it stays silent). */
+    fun cancelAsk() {
+        val pkg = unanswered ?: return
+        val a = asks[pkg] ?: run { unanswered = null; return }
+        unanswered = null
+        runCatching { getApplication<Application>().packageManager.packageInstaller.abandonSession(a.session) }
+        viewModelScope.launch {
+            delay(3_000)
+            if (asks[pkg]?.session == a.session) Installer.done(pkg, false)
         }
     }
 
@@ -300,6 +472,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     fun install(context: Context, pkg: String, url: String? = releases[pkg]?.apkUrl) {
         if (url == null) return
         if ((installing[pkg] ?: 100) < 100) return // already downloading
+        if (stopped == pkg) stopped = null
         if (!Installer.allowed(context)) {
             Toast.makeText(context, "Autorise WuOS à installer des applications, puis reviens et touche à nouveau", Toast.LENGTH_LONG).show()
             Installed.start(context, Installer.allowIntent(context))
@@ -311,7 +484,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             val ok = Installer.download(url, file) { p -> viewModelScope.launch { if (pkg in installing) installing = installing + (pkg to p.coerceAtMost(99)) } }
             if (!ok) {
                 installing = installing - pkg
-                app.wuos.dash.Journal.warn(context, "Mise à jour", "$pkg : téléchargement impossible")
+                Journal.warn(context, "Mise à jour", "$pkg : téléchargement impossible")
                 Toast.makeText(context, "Téléchargement impossible : vérifie la connexion et réessaie", Toast.LENGTH_LONG).show()
                 next()
                 return@launch
@@ -321,15 +494,15 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (!Installer.matches(file, expected?.sha256, expected?.size)) {
                 file.delete()
                 installing = installing - pkg
-                app.wuos.dash.Journal.error(context, "Mise à jour", "$pkg : fichier refusé (empreinte ou taille différente)")
+                Journal.error(context, "Mise à jour", "$pkg : fichier refusé (empreinte ou taille différente)")
                 Toast.makeText(context, "Fichier refusé : il ne correspond pas à la version annoncée", Toast.LENGTH_LONG).show()
                 next()
                 return@launch
             }
             installing = installing + (pkg to 100)
-            app.wuos.dash.Journal.info(context, "Mise à jour", "$pkg : téléchargé, confié à Android")
+            Journal.info(context, "Mise à jour", "$pkg : téléchargé, confié à Android")
             runCatching { Installer.install(context, pkg, file) }.onFailure {
-                app.wuos.dash.Journal.error(context, "Mise à jour", "$pkg : installation impossible (${it.javaClass.simpleName})")
+                Journal.error(context, "Mise à jour", "$pkg : installation impossible (${it.javaClass.simpleName})")
                 installing = installing - pkg
                 Toast.makeText(context, "Installation impossible", Toast.LENGTH_LONG).show()
                 next()

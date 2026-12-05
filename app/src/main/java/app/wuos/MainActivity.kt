@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
     /** In front or not (an installer's or a scan's window over WuOS): the updates wait for it. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!rescue) model.front.value = hasFocus
+        if (!rescue) model.setFront(hasFocus)
     }
 
     /** WuOS crashed twice in a few minutes ([Safety]): only the rescue screen, and Home opens Android's. */
