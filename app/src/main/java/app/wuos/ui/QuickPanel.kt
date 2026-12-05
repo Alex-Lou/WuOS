@@ -132,8 +132,9 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit) {
             } else if (NotificationStore.items.isEmpty()) {
                 Text("Aucune notification", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
             } else {
-                // By app, the app of the newest first; each its own frame.
-                for ((pkg, list) in NotificationStore.items.groupBy { it.pkg }) key(pkg) { AppGroup(pkg, list, onOpened = onClose) }
+                // By app, each its own frame: what is going on (a session, a timer, a recording) first, then the newest.
+                val groups = NotificationStore.items.groupBy { it.pkg }.entries.sortedBy { (_, list) -> if (list.any { !it.clearable }) 0 else 1 }
+                for ((pkg, list) in groups) key(pkg) { AppGroup(pkg, list, onOpened = onClose) }
             }
         }
     }

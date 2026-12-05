@@ -217,7 +217,14 @@ class RecordService : Service() {
 
     private fun notification(): Notification {
         val m = getSystemService(NotificationManager::class.java)
-        if (m?.getNotificationChannel(CHANNEL) == null) m?.createNotificationChannel(NotificationChannel(CHANNEL, "Dictaphone", NotificationManager.IMPORTANCE_LOW))
+        // Discreet on Android's side (no icon at the top, nothing on the lock screen): WuOS's panel shows it.
+        if (m?.getNotificationChannel(CHANNEL) == null) {
+            m?.deleteNotificationChannel("voice")
+            m?.createNotificationChannel(NotificationChannel(CHANNEL, "Dictaphone", NotificationManager.IMPORTANCE_MIN).apply {
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+                setShowBadge(false)
+            })
+        }
         val open = PendingIntent.getActivity(this, 1, Intent(this, app.wuos.MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Voice.EXTRA_OPEN, true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun act(label: String, action: String, code: Int) = Notification.Action.Builder(null, label,
@@ -240,6 +247,6 @@ class RecordService : Service() {
 
     private companion object {
         const val NOTE = 7401
-        const val CHANNEL = "voice"
+        const val CHANNEL = "voice_wuos"
     }
 }
