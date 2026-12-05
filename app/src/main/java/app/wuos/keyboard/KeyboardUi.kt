@@ -614,19 +614,21 @@ private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Colo
         drawRoundRect(shadow.copy(alpha = shadow.alpha * 0.45f), tl + Offset(0f, 3.5f * px), sz, r)
         drawRoundRect(shadow, tl + Offset(0f, 1.5f * px), sz, r)
     }
+    // Verre: every reflection kept low and diffuse (the other styles keep their shine).
+    val soft = look?.scene == Scene.GLASS
     // Body: glossy keys go from a lighter top to a deeper foot.
     if (glossy) {
-        drawRoundRect(Brush.verticalGradient(listOf(lerp(fill, Color.White, 0.12f), fill, lerp(fill, Color.Black, 0.12f)), tl.y, tl.y + sz.height), tl, sz, r)
+        drawRoundRect(Brush.verticalGradient(listOf(lerp(fill, Color.White, if (soft) 0.12f else 0.28f), fill, lerp(fill, Color.Black, if (soft) 0.12f else 0.22f)), tl.y, tl.y + sz.height), tl, sz, r)
     } else {
         drawRoundRect(fill, tl, sz, r)
     }
-    // The glass sheen: soft, a little brighter at the top, never a hard band (reflections kept low).
-    val sheen = if (light) 0.22f else 0.07f
+    // The glass sheen (bright at the top, faint in the middle, a little again at the foot); in Verre, soft, never a hard band.
+    val sheen = if (soft) (if (light) 0.22f else 0.07f) else if (light) 0.55f else 0.20f
     drawRoundRect(
         Brush.verticalGradient(
             0f to Color.White.copy(alpha = sheen),
-            0.6f to Color.White.copy(alpha = sheen * 0.15f),
-            1f to Color.White.copy(alpha = sheen * 0.25f),
+            (if (soft) 0.6f else 0.55f) to Color.White.copy(alpha = sheen * if (soft) 0.15f else 0.2f),
+            1f to Color.White.copy(alpha = sheen * if (soft) 0.25f else 0.55f),
             startY = tl.y, endY = tl.y + sz.height,
         ),
         tl, sz, r,
@@ -636,21 +638,23 @@ private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Colo
         Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (light) 0.07f else 0.22f), startY = tl.y, endY = tl.y + sz.height),
         tl, sz, r,
     )
-    // The fine edge, a touch brighter at the top (faint: no bright rim on every key).
+    // The fine edge, brighter at the top (in Verre, faint: no bright rim on every key).
     drawRoundRect(
         Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = if (light) 0.45f else 0.13f), Color.White.copy(alpha = if (light) 0.10f else 0.03f)),
+            if (soft) listOf(Color.White.copy(alpha = if (light) 0.45f else 0.13f), Color.White.copy(alpha = if (light) 0.10f else 0.03f))
+            else listOf(Color.White.copy(alpha = if (light) 0.9f else 0.42f), Color.White.copy(alpha = if (light) 0.25f else 0.10f)),
             tl.y, tl.y + sz.height,
         ),
         tl + Offset(px / 2, px / 2), Size(sz.width - px, sz.height - px), r, style = Stroke(px),
     )
-    if (light) drawRoundRect(Color.Black.copy(alpha = 0.05f), tl, sz, r, style = Stroke(px * 0.8f))
-    // The shine across the top: wide and faint, it melts into the key.
-    val sw = sz.width * 0.8f
-    val sh = sz.height * 0.4f
-    val so = Offset(tl.x + (sz.width - sw) / 2, tl.y + sz.height * 0.04f)
+    if (light) drawRoundRect(Color.Black.copy(alpha = 0.07f), tl, sz, r, style = Stroke(px * 0.8f))
+    // The shine across the top (in Verre, wide and faint: it melts into the key).
+    val sw = sz.width * if (soft) 0.8f else 0.6f
+    val sh = sz.height * if (soft) 0.4f else 0.28f
+    val so = Offset(tl.x + (sz.width - sw) / 2, tl.y + sz.height * if (soft) 0.04f else 0.06f)
+    val shine = if (soft) (if (glossy) 0.16f else if (light) 0.18f else 0.05f) else if (glossy) 0.38f else if (light) 0.5f else 0.15f
     drawOval(
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (glossy) 0.16f else if (light) 0.18f else 0.05f), Color.Transparent), so.y, so.y + sh),
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = shine), Color.Transparent), so.y, so.y + sh),
         so, Size(sw, sh),
     )
     if (pressed) drawRoundRect(Color.White.copy(alpha = if (light) 0.18f else 0.08f), tl, sz, r)
@@ -890,9 +894,10 @@ private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, s
             val x = tl.x - sz.width + 2 * sz.width * ease
             clipPath(keyPath(tl, sz, r, false)) {
                 drawRect(
+                    // A wide, faint glow passing over the key (no sharp white band at each letter).
                     Brush.linearGradient(
-                        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.6f * fade), 1f to Color.Transparent,
-                        start = Offset(x - sz.width * 0.3f, tl.y), end = Offset(x + sz.width * 0.3f, tl.y + sz.height * 0.4f),
+                        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.2f * fade), 1f to Color.Transparent,
+                        start = Offset(x - sz.width * 0.6f, tl.y), end = Offset(x + sz.width * 0.6f, tl.y + sz.height),
                     ),
                     tl, sz,
                 )
