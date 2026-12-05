@@ -225,7 +225,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun nextStyle() {
             val choice = KeyboardChoice.load(this@WuKeyboard)
-            val next = KeyboardStyle.entries[(choice.style.ordinal + 1) % KeyboardStyle.entries.size]
+            val styles = KeyboardStyle.shown
+            val next = styles[(styles.indexOf(choice.style) + 1) % styles.size]
             KeyboardChoice.save(this@WuKeyboard, choice.copy(style = next))
             state.style = next
             state.notice = next.label
@@ -560,7 +561,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val choice = KeyboardChoice.load(this)
         applyLook(prefs)
         state.style = choice.style
-        state.custom = choice.custom
         state.particles = choice.particles
         state.themed = choice.themed
         state.own = choice.own

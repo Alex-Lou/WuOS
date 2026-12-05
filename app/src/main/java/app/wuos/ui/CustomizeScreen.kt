@@ -994,29 +994,23 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
     val context = LocalContext.current
     var choice by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
     val set = { c: app.wuos.keyboard.KeyboardChoice -> choice = c; app.wuos.keyboard.KeyboardChoice.save(context, c) }
-    val custom = choice.style == app.wuos.keyboard.KeyboardStyle.CUSTOM
-    fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.custom, choice.themed, choice.own)
-    val colours = when { custom -> "ses couleurs"; choice.themed -> "couleurs du thème"; else -> "mes couleurs" }
+    fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.themed, choice.own)
+    val colours = if (choice.themed) "couleurs du thème" else "mes couleurs"
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · $colours", open, onToggle) {
         // The keyboard as it will be, redrawn at each change.
         KeysPreview(look(choice.style), Modifier.padding(top = 4.dp, bottom = 6.dp))
         // 1. The style.
         MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
-        IconDropdown(app.wuos.keyboard.KeyboardStyle.entries.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
+        IconDropdown(app.wuos.keyboard.KeyboardStyle.shown.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
             MiniKeys(look(st))
         }
         // 2. How much the effects show (petals, arcs, sparks…).
         MonoLabel("Intensité des effets", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
         Segments(app.wuos.keyboard.Particles.entries.map { it to "${(it.strength * 100).toInt()} %" }, choice.particles) { set(choice.copy(particles = it)) }
-        // 3. The colours: the theme's, or the style's own with mine over them (« Sur mesure »: its own editor).
-        if (custom) {
-            MonoLabel("Couleurs", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
-            CustomKeysEditor(choice.custom) { set(choice.copy(custom = it)) }
-        } else {
-            Spacer(Modifier.height(10.dp))
-            Toggle("Aux couleurs du thème", choice.themed) { set(choice.copy(themed = it)) }
-            if (!choice.themed) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
-        }
+        // 3. The colours: the theme's, or the style's own with mine over them.
+        Spacer(Modifier.height(10.dp))
+        Toggle("Aux couleurs du thème", choice.themed) { set(choice.copy(themed = it)) }
+        if (!choice.themed) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
         Hint("Appui long sur ☺ : style suivant.")
     }
 }
