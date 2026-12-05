@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.widget.Toast
+import app.wuos.apps.InstallSteps
 import app.wuos.apps.Catalog
 import app.wuos.apps.Family
 import app.wuos.apps.Installer
@@ -118,6 +119,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var asking by mutableStateOf<String?>(null)
         private set
 
+    /** The install being answered: « 1/3 Confirme dans Android », « 2/3 Scan… », « 3/3 Installation… » (see [InstallSteps]). */
+    var askStep by mutableStateOf("")
+        private set
+    private val steps = InstallSteps()
+
     /** Android's window for this app waits for WuOS to be in front, alone, before it opens. */
     var holding by mutableStateOf<String?>(null)
         private set
@@ -206,6 +212,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         ContextCompat.registerReceiver(app, packages, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         Installer.onDone += installed
         Installer.asker = asker
+        // Each screen over WuOS while an install is answered is one of its steps (Android's window, the phone's scan).
+        viewModelScope.launch {
+            front.collect { on ->
+                if (asking == null) return@collect
+                steps.focus(on)
+                askStep = steps.text()
+            }
+        }
         // Back in front after Android's window: answered, or closed without a word (a tap beside it, Android 12–13)?
         viewModelScope.launch {
             front.collectLatest { on ->
@@ -413,6 +427,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         val installer = getApplication<Application>().packageManager.packageInstaller
         val progress = runCatching { installer.getSessionInfo(session)?.progress }.getOrNull() ?: 0f
         asks[pkg] = Ask(session, progress, System.currentTimeMillis(), intent)
+        steps.asked()
+        askStep = steps.text()
         asking = pkg
         if (!Installed.start(getApplication(), intent)) {
             asks.remove(pkg)
@@ -449,6 +465,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         val a = asks[pkg] ?: run { unanswered = null; return }
         unanswered = null
         asks[pkg] = a.copy(at = System.currentTimeMillis())
+        steps.asked()
+        askStep = steps.text()
         if (!Installed.start(getApplication(), a.intent)) unanswered = pkg
     }
 

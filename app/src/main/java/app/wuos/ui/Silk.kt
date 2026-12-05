@@ -199,6 +199,16 @@ class Silk internal constructor(val curtain: Curtain, internal val layer: Graphi
     var draped by mutableStateOf(false); internal set
     internal var picture by mutableStateOf<Bitmap?>(null)
     internal var lively = true
+
+    /**
+     * Opening: the drawers themselves come in over the cloth at the end (0..1),
+     * so the search, the keyboard and the list are live at once, never waiting
+     * for the cloth's far edge to be still. 1 otherwise.
+     */
+    internal fun live(): Float =
+        if (lively && draped && !cloth.closing) smooth(LIVE_FROM, 1f, curtain.progress) else 1f
+
+    internal companion object { const val LIVE_FROM = 0.75f }
 }
 
 @Composable
@@ -242,7 +252,8 @@ fun rememberSilk(curtain: Curtain, on: Boolean = true): Silk {
                     val moving = cloth.step(dt, 1f - curtain.progress)
                     silk.frame++
                     val p = curtain.progress
-                    !moving && !curtain.held && (p == 0f || p == 1f)
+                    // Opened: done (the drawers themselves are over it by now); pulled off: once the cloth is still.
+                    !curtain.held && ((p == 1f && !cloth.closing) || (!moving && (p == 0f || p == 1f)))
                 }
                 if (still) break
             }
@@ -263,6 +274,7 @@ fun rememberSilk(curtain: Curtain, on: Boolean = true): Silk {
 fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val cloth = silk.cloth
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val picturePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val plain = remember { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) } }
     val buf = remember { Buffers(cloth.n) }
     Box(
@@ -286,18 +298,24 @@ fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, cont
                     val nc = c.nativeCanvas
                     // The sheet's colour, then the drawers on it, then the light on the folds.
                     nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.fill, 0, paint)
-                    silk.picture?.let { nc.drawBitmapMesh(it, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.tone, 0, paint) }
+                    // The picture gives way to the drawers themselves as they come in.
+                    picturePaint.alpha = ((1f - (if (cloth.closing) 0f else silk.live())) * 255).toInt().coerceIn(0, 255)
+                    silk.picture?.let { nc.drawBitmapMesh(it, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.tone, 0, picturePaint) }
                     nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.shine, 0, paint)
                 }
             },
     ) {
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { if (!silk.lively) translationY = (1f - silk.curtain.progress) * size.height }
+                .graphicsLayer {
+                    if (!silk.lively) translationY = (1f - silk.curtain.progress) * size.height
+                    alpha = silk.live()
+                }
                 .drawWithContent {
-                    // Kept as a picture for the cloth; shown as itself when still (or while closing, until pictured).
+                    // Kept as a picture for the cloth; shown as itself when still, while closing until pictured, and at the end of opening.
                     silk.layer.record { this@drawWithContent.drawContent() }
-                    if (!silk.lively || !silk.draped || (silk.picture == null && cloth.closing)) drawLayer(silk.layer)
+                    val opening = !cloth.closing && silk.curtain.progress > Silk.LIVE_FROM
+                    if (!silk.lively || !silk.draped || (silk.picture == null && cloth.closing) || opening) drawLayer(silk.layer)
                 },
         ) { content() }
     }

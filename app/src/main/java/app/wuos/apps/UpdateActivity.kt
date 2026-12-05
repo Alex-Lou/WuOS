@@ -58,6 +58,18 @@ class UpdateActivity : ComponentActivity() {
     /** Handed to Android: wait for its answer, never start again by itself. */
     private var installing = false
 
+    /** Android's window, the phone's scan, then the install: said on the card as they come. */
+    private val steps = InstallSteps()
+
+    private fun said() = "${steps.text()}\nL'app se rouvrira toute seule."
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!installing) return
+        steps.focus(hasFocus)
+        status = said()
+    }
+
     /** Android's answer: installed, the app opens again; else the card says so. */
     private val done: (String, Boolean) -> Unit = { pkg, ok ->
         if (pkg == app?.pkg) runOnUiThread {
@@ -129,7 +141,8 @@ class UpdateActivity : ComponentActivity() {
                 return@launch
             }
             percent = 100
-            status = "Installation… L'app se rouvrira toute seule."
+            steps.asked()
+            status = said()
             installing = true
             runCatching { Installer.install(this@UpdateActivity, app.pkg, file) }
                 .onFailure { installing = false; percent = -1; status = "Installation impossible." }

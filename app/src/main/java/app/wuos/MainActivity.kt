@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
                     // The two curtains held by the thumb: the drawers (raised from the home) and the panel (pulled from the top).
                     val curtainScope = rememberCoroutineScope()
                     val drawers = remember {
-                        app.wuos.ui.Curtain(curtainScope, opensDown = false, open = screen == Screen.Drawers) { open ->
+                        app.wuos.ui.Curtain(curtainScope, opensDown = false, open = screen == Screen.Drawers, stiffness = 700f) { open ->
                             if (!open) { query = ""; screen = Screen.Home } else if (screen != Screen.Drawers) screen = Screen.Drawers
                         }
                     }

@@ -34,6 +34,8 @@ class Curtain(
     /** The panel opens with the thumb going down; the drawers, going up. */
     private val opensDown: Boolean,
     open: Boolean,
+    /** How briskly it glides open or shut once let go (the drawers: quicker than the panel). */
+    private val stiffness: Float = Spring.StiffnessMediumLow,
     private val onLetGo: (open: Boolean) -> Unit,
 ) {
     var progress by mutableFloatStateOf(if (open) 1f else 0f); private set
@@ -79,7 +81,7 @@ class Curtain(
         job?.cancel()
         target = to
         job = scope.launch {
-            animate(progress, to, speed, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { p, _ ->
+            animate(progress, to, speed, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness)) { p, _ ->
                 progress = p.coerceIn(0f, 1f)
             }
         }

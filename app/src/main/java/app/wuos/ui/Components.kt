@@ -442,7 +442,7 @@ fun updatesInProgress(model: WuModel, own: String): String? {
     val now = when {
         stopped != null -> "${model.nameOf(stopped)} pas installée · Réessayer ?"
         model.unanswered != null -> "Fenêtre d'Android fermée · Rouvrir ?"
-        model.asking != null -> "Confirme dans la fenêtre d'Android"
+        model.asking != null -> "${model.nameOf(model.asking!!)} · ${model.askStep}"
         model.holding != null -> if (away) "En pause : reviens sur WuOS" else "Ouverture de la fenêtre d'Android…"
         p == null && model.settling -> if (away) "En pause : reviens sur WuOS" else "Android termine son analyse…"
         p == null -> "Mise à jour…"
