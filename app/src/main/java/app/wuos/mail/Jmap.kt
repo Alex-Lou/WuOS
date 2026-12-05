@@ -1,0 +1,265 @@
+package app.wuos.mail
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/** Someone in a mail: a name (may be empty) and an address. */
+data class Address(val name: String, val email: String) {
+    val shown: String get() = name.ifBlank { email }
+}
+
+/** A folder of the account; [role] « inbox », « sent », « drafts », « trash », « archive », « junk », or null for one made by hand. */
+data class Mailbox(val id: String, val name: String, val role: String?, val unread: Int, val total: Int)
+
+/** A mail in a list: enough to show its line. [at]: when it arrived (ISO, UTC). */
+data class MailLine(
+    val id: String, val subject: String, val from: Address?, val at: String, val preview: String,
+    val unread: Boolean, val flagged: Boolean, val mailboxIds: Set<String>,
+)
+
+/** A mail opened: who, to whom, its text (an HTML one comes as HTML, made readable by the screen). */
+data class Mail(
+    val id: String, val subject: String, val from: Address?, val to: List<Address>, val cc: List<Address>, val at: String,
+    val text: String, val html: Boolean, val messageId: String?, val references: List<String>, val mailboxIds: Set<String>,
+)
+
+/** Who sends: the account's identity (its address and name). */
+data class Identity(val id: String, val name: String, val email: String)
+
+/** Where the account's mail lives, once logged in (the JMAP session). */
+data class Session(val apiUrl: String, val accountId: String)
+
+/**
+ * The words WuMail says to the mail server (JMAP, RFC 8620 and 8621, what
+ * Stalwart speaks), and how it reads the answers. Without Android or the
+ * network: tested on its own (JmapTest).
+ */
+object Jmap {
+    val json = Json { ignoreUnknownKeys = true }
+
+    private const val MAIL = "urn:ietf:params:jmap:mail"
+    private val USING = listOf("urn:ietf:params:jmap:core", MAIL, "urn:ietf:params:jmap:submission")
+
+    /** The session: its API address and the mail account (null when the server has no mail account for us). */
+    fun session(body: String, base: String): Session? {
+        val o = json.parseToJsonElement(body).jsonObject
+        val api = o.str("apiUrl") ?: return null
+        val account = o["primaryAccounts"]?.jsonObject?.str(MAIL) ?: return null
+        // Always on the server logged in to (the password goes nowhere else): a path is put on it, and so is
+        // an address naming another host (a server knowing itself by an inside name, « https://vm/jmap/ »).
+        val path = Regex("""^https?://[^/]+""").replace(api, "")
+        return Session(base.trimEnd('/') + "/" + path.trimStart('/'), account)
+    }
+
+    /** One request with several method calls: each `[name, arguments, tag]`. */
+    fun request(vararg calls: Triple<String, JsonObject, String>): String = buildJsonObject {
+        putJsonArray("using") { USING.forEach { add(JsonPrimitive(it)) } }
+        putJsonArray("methodCalls") {
+            calls.forEach { (name, args, tag) -> add(buildJsonArray { add(JsonPrimitive(name)); add(args); add(JsonPrimitive(tag)) }) }
+        }
+    }.toString()
+
+    /** The answers, by tag. An « error » answer is thrown with its type. */
+    fun answers(body: String): Map<String, JsonObject> {
+        val out = mutableMapOf<String, JsonObject>()
+        json.parseToJsonElement(body).jsonObject["methodResponses"]!!.jsonArray.forEach { r ->
+            val (name, args, tag) = r.jsonArray.let { Triple(it[0].str()!!, it[1].jsonObject, it[2].str()!!) }
+            if (name == "error") throw MailError(args.str("type") ?: "error", args.str("description"))
+            out[tag] = args
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------ what is asked
+
+    fun mailboxes(account: String) = Triple("Mailbox/get", buildJsonObject {
+        put("accountId", account)
+        put("ids", JsonNull)
+        putJsonArray("properties") { listOf("id", "name", "role", "unreadEmails", "totalEmails").forEach { add(JsonPrimitive(it)) } }
+    }, "mb")
+
+    fun identities(account: String) = Triple("Identity/get", buildJsonObject { put("accountId", account); put("ids", JsonNull) }, "id")
+
+    /** An identity to send with, for an account that has none yet. */
+    fun newIdentity(account: String, name: String, email: String) = Triple("Identity/set", buildJsonObject {
+        put("accountId", account)
+        putJsonObject("create") { putJsonObject("me") { put("name", name); put("email", email) } }
+    }, "ni")
+
+    /** The id the server gave to what was created under [key] (« draft », « me »…). */
+    fun createdId(a: JsonObject?, key: String): String? = a?.get("created")?.jsonObjectOrNull()?.get(key)?.jsonObjectOrNull()?.str("id")
+
+    /** The newest mails of [mailbox] (or matching [search] in all of them), then their lines. */
+    fun list(account: String, mailbox: String?, search: String?, limit: Int = 60): Array<Triple<String, JsonObject, String>> = arrayOf(
+        Triple("Email/query", buildJsonObject {
+            put("accountId", account)
+            putJsonObject("filter") {
+                if (mailbox != null) put("inMailbox", mailbox)
+                if (!search.isNullOrBlank()) put("text", search)
+            }
+            putJsonArray("sort") { add(buildJsonObject { put("property", "receivedAt"); put("isAscending", false) }) }
+            put("limit", limit)
+            put("collapseThreads", false)
+        }, "q"),
+        Triple("Email/get", buildJsonObject {
+            put("accountId", account)
+            putJsonObject("#ids") { put("resultOf", "q"); put("name", "Email/query"); put("path", "/ids") }
+            putJsonArray("properties") {
+                listOf("id", "subject", "from", "receivedAt", "preview", "keywords", "mailboxIds").forEach { add(JsonPrimitive(it)) }
+            }
+        }, "l"),
+    )
+
+    fun open(account: String, id: String) = Triple("Email/get", buildJsonObject {
+        put("accountId", account)
+        putJsonArray("ids") { add(JsonPrimitive(id)) }
+        putJsonArray("properties") {
+            listOf("id", "subject", "from", "to", "cc", "receivedAt", "messageId", "references", "textBody", "htmlBody", "bodyValues", "mailboxIds")
+                .forEach { add(JsonPrimitive(it)) }
+        }
+        put("fetchTextBodyValues", true)
+        put("fetchHTMLBodyValues", true)
+        put("maxBodyValueBytes", 512_000)
+    }, "o")
+
+    /** Changes to mails: each id with the patch for it (« keywords/$seen »: true, « mailboxIds »: {…}). */
+    fun update(account: String, patches: Map<String, JsonObject>) = Triple("Email/set", buildJsonObject {
+        put("accountId", account)
+        putJsonObject("update") { patches.forEach { (id, p) -> put(id, p) } }
+    }, "u")
+
+    fun destroy(account: String, ids: List<String>) = Triple("Email/set", buildJsonObject {
+        put("accountId", account)
+        putJsonArray("destroy") { ids.forEach { add(JsonPrimitive(it)) } }
+    }, "d")
+
+    fun seen(on: Boolean) = buildJsonObject { put("keywords/\$seen", if (on) JsonPrimitive(true) else JsonNull) }
+    fun flagged(on: Boolean) = buildJsonObject { put("keywords/\$flagged", if (on) JsonPrimitive(true) else JsonNull) }
+    fun moveTo(mailbox: String) = buildJsonObject { putJsonObject("mailboxIds") { put(mailbox, true) } }
+
+    /**
+     * Sending: the mail written into Drafts, then handed to the server to send;
+     * once sent, it leaves Drafts for Sent. [replyTo]: the mail answered (its
+     * thread is kept).
+     */
+    fun send(
+        account: String, identity: Identity, to: List<Address>, cc: List<Address>, subject: String, text: String,
+        drafts: String, sent: String?, replyTo: Mail?,
+    ): Array<Triple<String, JsonObject, String>> {
+        fun addresses(list: List<Address>) = buildJsonArray {
+            list.forEach { a -> add(buildJsonObject { if (a.name.isNotBlank()) put("name", a.name); put("email", a.email) }) }
+        }
+        val mail = buildJsonObject {
+            putJsonObject("mailboxIds") { put(drafts, true) }
+            putJsonObject("keywords") { put("\$draft", true); put("\$seen", true) }
+            put("from", addresses(listOf(Address(identity.name, identity.email))))
+            put("to", addresses(to))
+            if (cc.isNotEmpty()) put("cc", addresses(cc))
+            put("subject", subject)
+            replyTo?.messageId?.let { id ->
+                putJsonArray("inReplyTo") { add(JsonPrimitive(id)) }
+                putJsonArray("references") { (replyTo.references + id).forEach { add(JsonPrimitive(it)) } }
+            }
+            putJsonObject("bodyValues") { putJsonObject("b") { put("value", text) } }
+            putJsonArray("textBody") { add(buildJsonObject { put("partId", "b"); put("type", "text/plain") }) }
+        }
+        return arrayOf(
+            Triple("Email/set", buildJsonObject { put("accountId", account); putJsonObject("create") { put("draft", mail) } }, "c"),
+            Triple("EmailSubmission/set", buildJsonObject {
+                put("accountId", account)
+                putJsonObject("create") { putJsonObject("s") { put("emailId", "#draft"); put("identityId", identity.id) } }
+                putJsonObject("onSuccessUpdateEmail") {
+                    putJsonObject("#s") {
+                        put("mailboxIds/$drafts", JsonNull)
+                        if (sent != null) put("mailboxIds/$sent", true)
+                        put("keywords/\$draft", JsonNull)
+                    }
+                }
+            }, "s"),
+        )
+    }
+
+    // ------------------------------------------------------------ what comes back
+
+    fun readMailboxes(a: JsonObject): List<Mailbox> = a.list().map { m ->
+        Mailbox(m.str("id")!!, m.str("name").orEmpty(), m.str("role"), m.int("unreadEmails"), m.int("totalEmails"))
+    }
+
+    fun readIdentities(a: JsonObject): List<Identity> = a.list().map { Identity(it.str("id")!!, it.str("name").orEmpty(), it.str("email").orEmpty()) }
+
+    fun readLines(a: JsonObject): List<MailLine> = a.list().map { m ->
+        val keywords = m["keywords"]?.jsonObjectOrNull()?.keys.orEmpty()
+        MailLine(
+            m.str("id")!!, m.str("subject").orEmpty(), addresses(m["from"]).firstOrNull(), m.str("receivedAt").orEmpty(),
+            m.str("preview").orEmpty(), unread = "\$seen" !in keywords, flagged = "\$flagged" in keywords,
+            mailboxIds = m["mailboxIds"]?.jsonObjectOrNull()?.keys.orEmpty(),
+        )
+    }
+
+    fun readMail(a: JsonObject): Mail? {
+        val m = a.list().firstOrNull() ?: return null
+        val values = m["bodyValues"]?.jsonObjectOrNull()
+        fun bodyOf(key: String): Pair<String, Boolean>? {
+            val parts = (m[key] as? JsonArray)?.map { it.jsonObject } ?: return null
+            if (parts.isEmpty()) return null
+            val text = parts.joinToString("\n") { p -> values?.get(p.str("partId"))?.jsonObjectOrNull()?.str("value").orEmpty() }
+            return text to parts.any { it.str("type") == "text/html" }
+        }
+        // The plain text when the mail has one, else its HTML.
+        val (text, html) = bodyOf("textBody")?.takeIf { it.first.isNotBlank() } ?: bodyOf("htmlBody") ?: ("" to false)
+        return Mail(
+            m.str("id")!!, m.str("subject").orEmpty(), addresses(m["from"]).firstOrNull(), addresses(m["to"]), addresses(m["cc"]),
+            m.str("receivedAt").orEmpty(), text, html,
+            (m["messageId"] as? JsonArray)?.firstOrNull()?.str(), (m["references"] as? JsonArray)?.mapNotNull { it.str() }.orEmpty(),
+            m["mailboxIds"]?.jsonObjectOrNull()?.keys.orEmpty(),
+        )
+    }
+
+    /** The errors of an Email/set or EmailSubmission/set answer (« notCreated », « notUpdated »…), as one sentence; null when none. */
+    fun setErrors(a: JsonObject?): String? {
+        a ?: return null
+        val errors = listOf("notCreated", "notUpdated", "notDestroyed").flatMap { k ->
+            a[k]?.jsonObjectOrNull()?.values?.map { e -> e.jsonObjectOrNull()?.let { it.str("description") ?: it.str("type") } ?: "erreur" }.orEmpty()
+        }
+        return errors.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /** « Paul <paul@x.fr>, anne@y.fr » → the addresses; null when one of them is not an address. */
+    fun parseAddresses(text: String): List<Address>? {
+        val out = text.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
+            val m = Regex("""^(.*?)\s*<([^<>\s]+@[^<>\s]+\.[^<>\s]+)>$""").find(part)
+            when {
+                m != null -> Address(m.groupValues[1].trim().trim('"'), m.groupValues[2])
+                Regex("""^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$""").matches(part) -> Address("", part)
+                else -> return null
+            }
+        }
+        return out
+    }
+
+    private fun addresses(e: JsonElement?): List<Address> = (e as? JsonArray)?.mapNotNull { x ->
+        x.jsonObjectOrNull()?.let { Address(it.str("name").orEmpty(), it.str("email") ?: return@mapNotNull null) }
+    }.orEmpty()
+
+    private fun JsonObject.list(): List<JsonObject> = (this["list"] as? JsonArray)?.map { it.jsonObject }.orEmpty()
+    private fun JsonObject.str(key: String): String? = this[key]?.str()
+    private fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: 0
+    private fun JsonElement.str(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+    private fun JsonElement.jsonObjectOrNull(): JsonObject? = this as? JsonObject
+}
+
+/** The server said no: [type] as JMAP names it (« unknownMethod », « forbidden »…). */
+class MailError(val type: String, description: String?) : Exception(description ?: type)

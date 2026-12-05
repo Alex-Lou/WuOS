@@ -160,9 +160,9 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
         }
         return
     }
-    if (pkg == Family.CALC) {
+    if (pkg == Family.CALC || pkg == Family.MAIL) {
         Box(Modifier.size(size).clip(iconShape)) {
-            Image(painterResource(R.drawable.ic_calc), contentDescription = null, modifier = Modifier.size(size))
+            Image(painterResource(if (pkg == Family.CALC) R.drawable.ic_calc else R.drawable.ic_mail), contentDescription = null, modifier = Modifier.size(size))
         }
         return
     }

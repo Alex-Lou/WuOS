@@ -1,0 +1,22 @@
+<!-- Mail: an envelope on a dark WuOS tile (WuMail, WuOS's own mail, shown as an app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M26,30 L82,30 A6,6 0 0 1 88,36 L88,74 A6,6 0 0 1 82,80 L26,80 A6,6 0 0 1 20,74 L20,36 A6,6 0 0 1 26,30 Z" />
+    <path
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M24,36 L54,58 L84,36" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M84,22 A9,9 0 1 1 84,40 A9,9 0 1 1 84,22 Z" />
+</vector>

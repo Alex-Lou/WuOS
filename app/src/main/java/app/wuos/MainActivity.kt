@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
 import app.wuos.ui.CalcScreen
+import app.wuos.ui.MailScreen
 import app.wuos.ui.QuickPanel
 import app.wuos.ui.SecurityLabyrinthScreen
 import app.wuos.ui.SecurityReportScreen
@@ -73,7 +74,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -197,6 +198,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.AGENDA -> screen = Screen.Agenda
                             WuModel.Want.REMOTE -> screen = Screen.Remote
                             WuModel.Want.CALC -> screen = Screen.Calc
+                            WuModel.Want.MAIL -> screen = Screen.Mail
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
@@ -300,6 +302,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.Agenda -> AgendaScreen(onBack = { screen = Screen.Home })
                                 Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
                                 Screen.Calc -> CalcScreen(onBack = { screen = Screen.Home })
+                                Screen.Mail -> MailScreen(onBack = { screen = Screen.Home })
                                 Screen.Contacts -> ContactsScreen(
                                     model.phone,
                                     onBack = { screen = Screen.Home },

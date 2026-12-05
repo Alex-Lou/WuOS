@@ -37,7 +37,7 @@ object Family {
     )
 
     /** WuOS's own apps shown among ours (same name and icon as in the other drawers): a tap opens them inside WuOS. */
-    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande", CALC to "Calculatrice")
+    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande", CALC to "Calculatrice", MAIL to "Mail")
 
     val packages: List<String> = apps.map { it.pkg }
 
@@ -65,8 +65,11 @@ object Family {
     /** Not an APK: WuOS's own calculator, opened inside WuOS. */
     const val CALC = "wuos.calc"
 
+    /** Not an APK: WuMail, WuOS's own mail (our server, memocat.fr), opened inside WuOS. */
+    const val MAIL = "wuos.mail"
+
     /** WuOS's own screens shown as apps: nothing to uninstall. */
-    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC)
+    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL)
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"
