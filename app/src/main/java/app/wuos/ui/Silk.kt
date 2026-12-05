@@ -2,6 +2,11 @@ package app.wuos.ui
 
 import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -60,8 +65,9 @@ import kotlin.math.sqrt
  */
 /**
  * How the drawers come and go: the silk sheet (on springs), or one of the
- * themes' passages, drawn straight from s: a jellyfish lifting them by its
- * arms, a sheet folding into an accordion, a black hole swallowing them.
+ * themes' passages, drawn straight from s: the drawers turning to spray
+ * under a jellyfish, a sheet folding into an accordion, a black hole
+ * swallowing them.
  */
 enum class Passage { SILK, JELLY, ORIGAMI, HOLE }
 
@@ -75,8 +81,10 @@ class Cloth {
     var jx = 0.5f; private set
     /** The passages' own light and shade at each point (the silk works them out from its folds). */
     private val lit = FloatArray(n); private val dim = FloatArray(n)
-    /** Where the jellyfish holds the top edge (px), for its drawing. */
-    var top = 0f; private set
+    /** The jellyfish's height (px), for its drawing: the spray starts under it. */
+    var jy = 0f; private set
+    /** The jellyfish's passage: how far each point has turned to spray (0 whole, 1 gone). */
+    val ee = FloatArray(n)
     /** Where each point lies on the open sheet (the drawers' picture is pinned there). */
     val rx = FloatArray(n); val ry = FloatArray(n)
     /** Where each point is now. */
@@ -210,18 +218,16 @@ class Cloth {
         val wave = sin(PI.toFloat() * s)
         when (kind) {
             Passage.JELLY -> {
-                // Held by four arms: the top edge hangs in scallops between them and gathers a little toward the jellyfish.
-                top = s * (h + 150f * q) + 7f * q * sin(time * 6f) * wave
+                // Nothing slides: the drawers stay where they are and turn to spray, from under the jellyfish
+                // outward; what is going lifts a hair (the grain itself is the shader's, see GRAIN).
+                jy = h * (0.2f - 0.06f * s)
                 val x0 = jx * w
                 for (k in 0 until n) {
-                    val ax = rx[k]; val ay = ry[k]; val f = ay / h; val near = (1f - f).pow(3)
-                    val sc = abs(sin(PI.toFloat() * ax / w * 4f))
-                    var x = x0 + (ax - x0) * (1f - 0.22f * wave * near)
-                    x += sin(f * 6f - time * 3f + ax / w) * 12f * q * wave * f
-                    tx[k] = x
-                    ty[k] = top + ay * (1f + 0.07f * wave) + sc * 22f * q * sqrt(wave) * (1f - f)
-                    lit[k] = 0.25f * wave * (1f - f) * sc
-                    dim[k] = 0.25f * wave * f
+                    val ax = rx[k]; val ay = ry[k]
+                    val e = gone(ax, ay, s); ee[k] = e
+                    tx[k] = ax + (ax - x0) / w * e * e * 10f * q
+                    ty[k] = ay - e * e * 12f * q
+                    lit[k] = 0f; dim[k] = 0f
                 }
             }
             Passage.ORIGAMI -> {
@@ -264,6 +270,16 @@ class Cloth {
             }
             Passage.SILK -> {}
         }
+    }
+
+    /**
+     * How far the point at [x], [y] has turned to spray for [s] (0..1): the
+     * front spreads from the jellyfish, ragged by a soft noise. The same sum
+     * as the shader's (GRAIN), so the specks fly off where the grain goes.
+     */
+    fun gone(x: Float, y: Float, s: Float): Float {
+        val d = hypot(x - jx * w, y - jy) / hypot(w, h) + 0.2f * valueNoise(x / w * 16f, y / h * 32f)
+        return ((s * 1.75f - d) * 2.2f).coerceIn(0f, 1f)
     }
 
     private inline fun corners(i: Int, j: Int, f: (Int) -> Unit) {
@@ -371,7 +387,8 @@ fun rememberSilk(curtain: Curtain, passage: Passage? = Passage.SILK): Silk {
 /**
  * The drawers ([content]) on [silk]: still, they are themselves; on the
  * move, their picture on the cloth, over [fill] (the sheet's own colour,
- * see-through).
+ * see-through). The jellyfish's passage: the whole turns to fine grain
+ * (Android 13 and later; before, a soft fade), with specks flying off.
  */
 @Composable
 fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -380,54 +397,76 @@ fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, cont
     val picturePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val plain = remember { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) } }
     val buf = remember { Buffers(cloth.n) }
+    val grain = remember { Grain() }
+    val spray = remember { Spray() }
     Box(
         modifier.fillMaxSize()
             .onSizeChanged { cloth.size(it.width.toFloat(), it.height.toFloat()) }
-            .drawBehind {
-                if (!silk.lively || !silk.draped) return@drawBehind
-                silk.frame // redrawn each frame of the motion
-                cloth.shade(buf.light, buf.dark)
-                for (k in 0 until cloth.n) { buf.verts[2 * k] = cloth.px[k]; buf.verts[2 * k + 1] = cloth.py[k] }
-                val f = fill()
-                val fa = (f.alpha * 255).toInt().coerceIn(0, 255)
-                for (k in 0 until cloth.n) {
-                    val d = 1f - buf.dark[k]
-                    buf.fill[k] = android.graphics.Color.argb(fa, (f.red * d * 255).toInt(), (f.green * d * 255).toInt(), (f.blue * d * 255).toInt())
-                    val g = (d * 255).toInt()
-                    buf.tone[k] = android.graphics.Color.argb(255, g, g, g)
-                    buf.shine[k] = (shineOf(cloth.kind) and 0xFFFFFF) or ((buf.light[k] * 255).toInt().coerceIn(0, 255) shl 24)
-                }
-                drawIntoCanvas { c ->
-                    val nc = c.nativeCanvas
-                    // The sheet's colour, then the drawers on it, then the light on the folds.
-                    nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.fill, 0, paint)
-                    // The picture gives way to the drawers themselves as they come in.
-                    picturePaint.alpha = ((1f - (if (cloth.closing) 0f else silk.live())) * 255).toInt().coerceIn(0, 255)
-                    silk.picture?.let { nc.drawBitmapMesh(it, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.tone, 0, picturePaint) }
-                    nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.shine, 0, paint)
-                }
-                // The passage's own creature or star, over the sheet.
+            .drawWithContent {
+                drawContent()
+                // The jellyfish and its specks, over the drawers (never grained).
+                if (!silk.lively || !silk.draped || cloth.kind != Passage.JELLY) { spray.clear(); return@drawWithContent }
+                silk.frame
                 val s = 1f - silk.curtain.progress
-                when (cloth.kind) {
-                    Passage.JELLY -> if (s > 0f && s < 1f) jelly(cloth, s)
-                    Passage.HOLE -> if (s > 0f) hole(cloth, s)
-                    else -> {}
-                }
+                spray.draw(this, cloth, s)
+                if (s > 0f && s < 1f) jelly(cloth, s)
             },
     ) {
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    if (!silk.lively) translationY = (1f - silk.curtain.progress) * size.height
-                    alpha = silk.live()
+                    val s = 1f - silk.curtain.progress
+                    silk.frame
+                    renderEffect = if (silk.lively && silk.draped && cloth.kind == Passage.JELLY && s > 0f && s < 1f)
+                        grain.effect(size.width, size.height, cloth.jx * size.width, cloth.jy, s, 1.4f * density) else null
                 }
-                .drawWithContent {
-                    // Kept as a picture for the cloth; shown as itself when still, while closing until pictured, and at the end of opening.
-                    silk.layer.record { this@drawWithContent.drawContent() }
-                    val opening = !cloth.closing && silk.curtain.progress > silk.liveFrom()
-                    if (!silk.lively || !silk.draped || (silk.picture == null && cloth.closing) || opening) drawLayer(silk.layer)
+                .drawBehind {
+                    if (!silk.lively || !silk.draped) return@drawBehind
+                    silk.frame // redrawn each frame of the motion
+                    // The jellyfish's drawers all gone (the last frame, before the grain is off): nothing left to draw.
+                    if (cloth.kind == Passage.JELLY && silk.curtain.progress <= 0f) return@drawBehind
+                    cloth.shade(buf.light, buf.dark)
+                    for (k in 0 until cloth.n) { buf.verts[2 * k] = cloth.px[k]; buf.verts[2 * k + 1] = cloth.py[k] }
+                    val f = fill()
+                    // No shader (before Android 13): the jellyfish's drawers fade softly where the spray goes.
+                    val soft = cloth.kind == Passage.JELLY && !grain.on
+                    for (k in 0 until cloth.n) {
+                        val d = 1f - buf.dark[k]
+                        val keep = if (soft) 1f - cloth.ee[k] else 1f
+                        val fa = (f.alpha * keep * 255).toInt().coerceIn(0, 255)
+                        buf.fill[k] = android.graphics.Color.argb(fa, (f.red * d * 255).toInt(), (f.green * d * 255).toInt(), (f.blue * d * 255).toInt())
+                        val g = (d * 255).toInt()
+                        buf.tone[k] = android.graphics.Color.argb((keep * 255).toInt(), g, g, g)
+                        buf.shine[k] = (shineOf(cloth.kind) and 0xFFFFFF) or ((buf.light[k] * keep * 255).toInt().coerceIn(0, 255) shl 24)
+                    }
+                    drawIntoCanvas { c ->
+                        val nc = c.nativeCanvas
+                        // The sheet's colour, then the drawers on it, then the light on the folds.
+                        nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.fill, 0, paint)
+                        // The picture gives way to the drawers themselves as they come in.
+                        picturePaint.alpha = ((1f - (if (cloth.closing) 0f else silk.live())) * 255).toInt().coerceIn(0, 255)
+                        silk.picture?.let { nc.drawBitmapMesh(it, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.tone, 0, picturePaint) }
+                        nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.shine, 0, paint)
+                    }
+                    // The black hole, over the sheet.
+                    val s = 1f - silk.curtain.progress
+                    if (cloth.kind == Passage.HOLE && s > 0f) hole(cloth, s)
                 },
-        ) { content() }
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        if (!silk.lively) translationY = (1f - silk.curtain.progress) * size.height
+                        alpha = silk.live()
+                    }
+                    .drawWithContent {
+                        // Kept as a picture for the cloth; shown as itself when still, while closing until pictured, and at the end of opening.
+                        silk.layer.record { this@drawWithContent.drawContent() }
+                        val opening = !cloth.closing && silk.curtain.progress > silk.liveFrom()
+                        if (!silk.lively || !silk.draped || (silk.picture == null && cloth.closing) || opening) drawLayer(silk.layer)
+                    },
+            ) { content() }
+        }
     }
 }
 
@@ -440,45 +479,193 @@ private fun shineOf(kind: Passage): Int = when (kind) {
 }
 
 /**
- * The jellyfish holding the drawers' top edge: a soft glowing bell that
- * pulses, four arms melting into the edge, fine threads under it. It fades
- * in as it lifts and out as it leaves; nothing in it is a hard line.
+ * The jellyfish over the drawers: a soft glowing bell that pulses, fine
+ * threads under it. It fades in while swelling a little, and fades out the
+ * same way; nothing in it is a hard line.
  */
 private fun DrawScope.jelly(c: Cloth, s: Float) {
-    val fade = smooth(0f, 0.14f, s) * (1f - smooth(0.8f, 1f, s))
-    if (fade <= 0f) return
-    val w = c.w; val q = w / 390f; val t = c.time; val x = c.jx * w; val top = c.top
-    val pulse = sin(t * 6f)
-    val bw = w * 0.3f * (1f + 0.07f * pulse); val bh = w * 0.2f * (1f - 0.08f * pulse); val by = top - w * 0.2f
-    val sea = Color(0xFFAAEBFF)
-    for (i in 0 until 4) {
-        val ax = (w * (i + 0.5f) / 4f).coerceIn(8f * q, w - 8f * q); val rim = x + (i - 1.5f) * bw * 0.32f
-        val arm = Path().apply {
-            moveTo(rim, by + 4f * q)
-            cubicTo(rim + sin(t * 3f + i) * 14f * q, by + (top - by) * 0.4f, ax + sin(t * 2.4f + i) * 10f * q, top - 30f * q, ax, top + 2f * q)
-        }
-        drawPath(arm, Brush.verticalGradient(0f to sea.copy(alpha = 0.16f), 0.7f to sea.copy(alpha = 0.08f), 1f to Color.Transparent, startY = by, endY = top), alpha = fade, style = Stroke(9f * q, cap = StrokeCap.Round))
-        drawPath(arm, Brush.verticalGradient(0f to Color(0x80D7F8FF), 0.75f to Color(0x38BEF0FF), 1f to Color(0x0ABEF0FF), startY = by, endY = top), alpha = fade, style = Stroke(1.6f * q, cap = StrokeCap.Round))
-    }
+    val f0 = smooth(0.02f, 0.3f, s) * (1f - smooth(0.62f, 0.96f, s))
+    if (f0 <= 0f) return
+    val fade = f0 * f0 * (3f - 2f * f0)
+    val w = c.w; val q = w / 390f; val t = c.time; val x = c.jx * w
+    val grow = 0.9f + 0.1f * smooth(0f, 0.35f, s)
+    val pulse = sin(t * 5f)
+    val bw = w * 0.26f * grow * (1f + 0.06f * pulse); val bh = w * 0.17f * grow * (1f - 0.07f * pulse); val by = c.jy + bh * 0.4f
     for (i in 0 until 7) {
-        val sx = x + (i - 3) * bw * 0.13f; val len = (52f + (i % 3) * 14f) * q; val sw = sin(t * 4f + i) * 6f * q
+        val sx = x + (i - 3) * bw * 0.13f; val len = (58f + (i % 3) * 16f) * q; val sw = sin(t * 3.4f + i) * 6f * q
         val thread = Path().apply { moveTo(sx, by + 2f * q); cubicTo(sx + sw, by + len * 0.35f, sx - sw, by + len * 0.7f, sx + sw * 0.5f, by + len) }
-        drawPath(thread, Brush.verticalGradient(listOf(Color(0x4DFFC8EB), Color.Transparent), startY = by, endY = by + len), alpha = fade, style = Stroke(1.2f * q, cap = StrokeCap.Round))
+        drawPath(thread, Brush.verticalGradient(listOf(Color(0x47FFCDEE), Color.Transparent), startY = by, endY = by + len), alpha = fade, style = Stroke(1.1f * q, cap = StrokeCap.Round))
     }
     val haloAt = Offset(x, by - bh * 0.3f)
-    drawCircle(Brush.radialGradient(listOf(Color(0x3896E6FF), Color.Transparent), haloAt, bw * 0.95f), bw * 0.95f, haloAt, alpha = fade)
+    drawCircle(Brush.radialGradient(listOf(Color(0x3396E6FF), Color.Transparent), haloAt, bw), bw, haloAt, alpha = fade)
     val bell = Path().apply {
         moveTo(x - bw / 2f, by)
         cubicTo(x - bw / 2f, by - bh * 1.3f, x + bw / 2f, by - bh * 1.3f, x + bw / 2f, by)
         for (i in 0 until 8) {
             val fx = x + bw / 2f - (i + 1) * bw / 8f
-            quadraticTo(fx + bw / 16f, by + (5f + 3f * sin(t * 6f + i)) * q, fx, by)
+            quadraticTo(fx + bw / 16f, by + (5f + 3f * sin(t * 5f + i)) * q, fx, by)
         }
     }
     val core = Offset(x, by - bh * 0.45f)
-    drawPath(bell, Brush.radialGradient(0f to Color(0xD9FFE4F8), 0.4f to Color(0x80AFE6FF), 0.85f to Color(0x246EBEF0), 1f to Color.Transparent, center = core, radius = bw * 0.62f), alpha = fade)
+    drawPath(bell, Brush.radialGradient(0f to Color(0xCCFFE6F8), 0.4f to Color(0x73AFE6FF), 0.85f to Color(0x1F6EBEF0), 1f to Color.Transparent, center = core, radius = bw * 0.62f), alpha = fade)
     val glint = Offset(x - bw * 0.1f, by - bh * 0.7f)
-    drawCircle(Brush.radialGradient(listOf(Color(0x59FFFFFF), Color.Transparent), glint, bw * 0.2f), bw * 0.2f, glint, alpha = fade)
+    drawCircle(Brush.radialGradient(listOf(Color(0x52FFFFFF), Color.Transparent), glint, bw * 0.2f), bw * 0.2f, glint, alpha = fade)
+}
+
+/**
+ * The specks of the jellyfish's passage, finer than a dot, faint, short-lived.
+ * Closing, they lift off the front and drift away; opening, they gather from
+ * just above and settle where the drawers come back. Faded out at both ends.
+ */
+private class Spray {
+    private val max = 320
+    private val x = FloatArray(max); private val y = FloatArray(max)
+    private val a = FloatArray(max); private val b = FloatArray(max)   // closing: speed; opening: the offset it comes from
+    private val tx = FloatArray(max); private val ty = FloatArray(max) // opening: where it lands
+    private val life = FloatArray(max); private val span = FloatArray(max); private val r = FloatArray(max)
+    private val out = BooleanArray(max)
+    private var count = 0
+    private var lastS = -1f
+    private var last = 0L
+    private val random = kotlin.random.Random(7)
+
+    fun clear() { count = 0; lastS = -1f; last = 0L }
+
+    fun draw(scope: DrawScope, c: Cloth, s: Float) {
+        val now = System.nanoTime()
+        val dt = if (last == 0L) 1 / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+        last = now
+        val ds = if (lastS < 0f) 0f else s - lastS
+        lastS = s
+        val u = c.w / 390f
+        if (s > 0f && s < 1f && abs(ds) > 1e-5f) {
+            val want = min(18, 2 + kotlin.math.ceil(abs(ds) * 1800f).toInt())
+            var made = 0; var tries = 0
+            while (made < want && tries < 120 && count < max) {
+                tries++
+                val k = random.nextInt(c.n)
+                if (c.ee[k] < 0.1f || c.ee[k] > 0.75f) continue
+                made++
+                val i = count++
+                val px = c.px[k] + (random.nextFloat() - 0.5f) * c.w / 20f
+                val py = c.py[k] + (random.nextFloat() - 0.5f) * c.h / 40f
+                out[i] = ds > 0f; life[i] = 0f; r[i] = (0.5f + random.nextFloat() * 0.8f) * u
+                if (out[i]) {
+                    x[i] = px; y[i] = py; a[i] = (random.nextFloat() - 0.5f) * 26f * u; b[i] = -(10f + random.nextFloat() * 34f) * u
+                    span[i] = 0.7f + random.nextFloat() * 0.9f
+                } else {
+                    tx[i] = px; ty[i] = py; a[i] = (random.nextFloat() - 0.5f) * 30f * u; b[i] = -(12f + random.nextFloat() * 26f) * u
+                    span[i] = 0.35f + random.nextFloat() * 0.35f
+                }
+            }
+        }
+        // Gone at both ends: nothing flying once the drawers are all gone or all back.
+        val ends = smooth(0f, 0.08f, s) * (1f - smooth(0.9f, 1f, s))
+        var i = 0
+        while (i < count) {
+            life[i] += dt
+            if (life[i] > span[i]) { count--; copy(count, i); continue }
+            val k = life[i] / span[i]
+            val px: Float; val py: Float
+            if (out[i]) {
+                a[i] *= 1f - 1.6f * dt; b[i] *= 1f - 1.2f * dt
+                a[i] += sin(life[i] * 5f + i) * 8f * u * dt
+                x[i] += a[i] * dt; y[i] += b[i] * dt
+                px = x[i]; py = y[i]
+            } else {
+                val e = 1f - (1f - k) * (1f - k) * (1f - k)
+                px = tx[i] + a[i] * (1f - e); py = ty[i] + b[i] * (1f - e)
+            }
+            val alpha = sin(PI.toFloat() * k) * (if (out[i]) 0.45f else 0.35f) * ends
+            val rad = r[i] * if (out[i]) 1f - k * 0.5f else 0.6f + 0.4f * k
+            scope.drawCircle(SPECK, rad, Offset(px, py), alpha = alpha, blendMode = BlendMode.Plus)
+            i++
+        }
+    }
+
+    private fun copy(from: Int, to: Int) {
+        x[to] = x[from]; y[to] = y[from]; a[to] = a[from]; b[to] = b[from]; tx[to] = tx[from]; ty[to] = ty[from]
+        life[to] = life[from]; span[to] = span[from]; r[to] = r[from]; out[to] = out[from]
+    }
+}
+
+private val SPECK = Color(0xFFC8F0FF)
+
+/**
+ * The jellyfish's grain (Android 13 and later): each speck of the drawers
+ * goes once the spray's front (the same sum as [Cloth.gone]) passes its own
+ * random threshold, with a faint glow on those about to go. Built once; if it
+ * fails, [on] is false and the drawers fade softly instead.
+ */
+private class Grain {
+    private val shader: Any? = if (Build.VERSION.SDK_INT >= 33) runCatching { make() }.getOrNull() else null
+    val on: Boolean get() = shader != null
+
+    fun effect(w: Float, h: Float, ox: Float, oy: Float, s: Float, size: Float): androidx.compose.ui.graphics.RenderEffect? =
+        if (Build.VERSION.SDK_INT >= 33 && shader != null) runCatching { build(w, h, ox, oy, s, size) }.getOrNull() else null
+
+    @RequiresApi(33)
+    private fun make(): Any = RuntimeShader(GRAIN)
+
+    @RequiresApi(33)
+    private fun build(w: Float, h: Float, ox: Float, oy: Float, s: Float, size: Float): androidx.compose.ui.graphics.RenderEffect {
+        val sh = shader as RuntimeShader
+        sh.setFloatUniform("size", w, h)
+        sh.setFloatUniform("origin", ox, oy)
+        sh.setFloatUniform("s", s)
+        sh.setFloatUniform("grain", size)
+        return android.graphics.RenderEffect.createRuntimeShaderEffect(sh, "content").asComposeRenderEffect()
+    }
+}
+
+private const val GRAIN = """
+uniform shader content;
+uniform float2 size;
+uniform float2 origin;
+uniform float s;
+uniform float grain;
+float hs(float2 p) {
+    float3 q = fract(float3(p.x, p.y, p.x) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+float vn(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);
+}
+half4 main(float2 p) {
+    float4 c = float4(content.eval(p));
+    float d = length(p - origin) / length(size) + 0.2 * vn(p / size * float2(16.0, 32.0));
+    float v = clamp((s * 1.75 - d) * 2.2, 0.0, 1.0) * 1.2;
+    if (v < 0.002) return half4(c);
+    float n = hs(floor(p / grain));
+    float k = 1.0 - smoothstep(n - 0.1, n + 0.1, v);
+    float ed = 1.0 - smoothstep(0.0, 0.14, abs(n - v));
+    float3 rgb = c.rgb + float3(0.75, 0.95, 1.0) * c.a * ed * 0.3 * k;
+    return half4(float4(rgb * k, c.a * k));
+}
+"""
+
+/** The same hash as the shader's (GRAIN), so the cloth and the grain agree. */
+private fun hash(x: Float, y: Float): Float {
+    var a = fract(x * 0.1031f); var b = fract(y * 0.1031f); var c = fract(x * 0.1031f)
+    val d = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f)
+    a += d; b += d; c += d
+    return fract((a + b) * c)
+}
+
+private fun fract(v: Float) = v - kotlin.math.floor(v)
+
+/** A soft noise (0..1), the shader's vn. */
+private fun valueNoise(x: Float, y: Float): Float {
+    val ix = kotlin.math.floor(x); val iy = kotlin.math.floor(y)
+    var fx = x - ix; var fy = y - iy
+    fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy)
+    val top = hash(ix, iy) + (hash(ix + 1f, iy) - hash(ix, iy)) * fx
+    val bottom = hash(ix, iy + 1f) + (hash(ix + 1f, iy + 1f) - hash(ix, iy + 1f)) * fx
+    return top + (bottom - top) * fy
 }
 
 /** The black hole under the thumb: a dark eye in a turning ring of light, growing as it swallows, gone once all is in. */

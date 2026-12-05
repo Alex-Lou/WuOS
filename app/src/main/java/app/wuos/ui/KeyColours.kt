@@ -1,5 +1,7 @@
 package app.wuos.ui
 
+import app.wuos.keyboard.keyboardBackground
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -135,7 +137,7 @@ internal fun CustomKeysEditor(custom: CustomKeys, onChange: (CustomKeys) -> Unit
 /** A small keyboard: four rows of keys on its background. */
 @Composable
 internal fun KeysPreview(look: KeyLook, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 132.dp) {
-    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(if (height < 80.dp) 8.dp else 14.dp)).background(look.fill)) {
+    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(if (height < 80.dp) 8.dp else 14.dp)).drawBehind { keyboardBackground(look) }) {
         val gap = (if (height < 80.dp) 2.dp else 4.dp).toPx()
         val rowH = (size.height - gap * 5) / 4
         val r = CornerRadius(5.dp.toPx())

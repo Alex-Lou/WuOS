@@ -7,7 +7,8 @@ import kotlinx.serialization.Serializable
 
 /** The keyboard's style, always drawn in a theme's colours. */
 enum class KeyboardStyle(val label: String) {
-    MATCHED("Assorti"), TINTED("Teinté"), GRADIENT("Dégradé"), NEON("Néon"), PASTEL("Pastel"), CONTRAST("Contraste fort"), PAWS("Patounes"), CUSTOM("Sur mesure"),
+    MATCHED("Assorti"), TINTED("Teinté"), GRADIENT("Dégradé"), NEON("Néon"), PASTEL("Pastel"), CONTRAST("Contraste fort"), PAWS("Patounes"),
+    WOLF("Loup"), CYBER("Cyber"), GLASS("Verre"), CARBON("Carbone"), CUSTOM("Sur mesure"),
 }
 
 /** Which way the « Sur mesure » background goes from its first colour to its second. */

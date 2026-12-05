@@ -46,6 +46,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -173,13 +178,13 @@ private class Popup(val choices: List<String>, val left: Float, val top: Float, 
     var selected by mutableStateOf(1)
 }
 
-/** A drop where a finger touched: it spreads and fades (the "wet bubble"). */
-private class Drop(val x: Float, val y: Float, val start: Long)
+/** A drop where a finger touched: it spreads and fades (the "wet bubble"); [key] the key it fell on (the styles' own effects). */
+private class Drop(val x: Float, val y: Float, val start: Long, val key: Keys.Placed? = null)
 
 @Composable
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
-    val bg = keyLook(state.style, custom = state.custom).fill
-    Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
+    val look = keyLook(state.style, custom = state.custom)
+    Column(Modifier.fillMaxWidth().drawBehind { keyboardBackground(look) }.navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
         val proposal = state.proposal
         val clips = state.clips
         when {
@@ -267,6 +272,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         }
     }
 
+    val look = keyLook(state.style, custom = state.custom)
+
     // Two layers: the keys (redrawn only when a key changes), and above them what moves
     // (the drops, the big letter, the accents), redrawn each frame on its own, so typing stays light.
     Box(
@@ -300,7 +307,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                     val hit = Keys.hit(placed, pos.x, pos.y, lift)
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t
-                                    drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000)
+                                    drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)
                                     if (hit != null) pressed += hit
                                     when (hit?.key?.kind) {
                                         Kind.DELETE -> {
@@ -410,17 +417,18 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         Canvas(Modifier.matchParentSize()) {
         val gx = GAP_X.toPx()
         val gy = GAP_Y.toPx()
-        val r = CornerRadius(RADIUS.toPx())
-        val look = keyLook(state.style, custom = state.custom)
+        val r = CornerRadius((look.corner?.dp ?: RADIUS).toPx())
         val keyFill = look.key
         val specialFill = look.special
         for (k in placed) {
             val key = k.key
             val isPressed = k in pressed
             val action = key.kind == Kind.ENTER && state.enterIsAction
+            // Lit: in the action colour (Entrée when it sends, or always in the styles that light it).
+            val lit = action || (key.kind == Kind.ENTER && look.enterLit)
             val shiftOn = key.kind == Kind.SHIFT && state.shift != KeyboardState.Shift.OFF
             var fill = when {
-                action -> look.action
+                lit -> look.action
                 shiftOn && state.shift == KeyboardState.Shift.LOCK -> Wu.teal
                 shiftOn -> look.text
                 key.kind == Kind.CHAR || key.kind == Kind.SPACE -> keyFill
@@ -434,22 +442,27 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             // Patounes: the letter keys are round bubbles with a paw in them.
             val paw = look.pad != null && key.kind == Kind.CHAR
             val kr = if (paw) CornerRadius(minOf(sz.width, sz.height) * 0.42f) else r
-            glassKey(tl, sz, kr, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
+            glassKey(tl, sz, kr, fill, glossy = lit || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
             if (paw) pawPrint(tl, sz, if (isPressed) Wu.teal else look.pad!!)
-            // Touched: a ring of the theme's colour round the key, so the finger sees which one it is on.
-            if (isPressed) drawRoundRect(Wu.teal, tl, sz, kr, style = Stroke(2.dp.toPx()))
             if (action && look.actionGradient && !isPressed) {
                 drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
             }
-            // Néon: a lit outline, brighter on the action key.
-            look.glow?.let { g ->
-                val px = 1.dp.toPx()
-                drawRoundRect(g.copy(alpha = 0.22f), tl - Offset(px, px), Size(sz.width + 2 * px, sz.height + 2 * px), r, style = Stroke(3 * px))
-                drawRoundRect(g.copy(alpha = if (action) 1f else 0.75f), tl, sz, r, style = Stroke(1.3f * px))
+            // Néon, Cyber: a lit outline (the letters' colour, the other keys', Entrée's), with or without its halo.
+            val edge = when {
+                lit -> look.glowLit
+                key.kind == Kind.CHAR || key.kind == Kind.SPACE -> look.glow
+                else -> look.glow2 ?: look.glow
             }
+            edge?.let { g ->
+                val px = 1.dp.toPx()
+                if (look.halo) drawPath(keyPath(tl - Offset(px, px), Size(sz.width + 2 * px, sz.height + 2 * px), kr, look.cut), g.copy(alpha = 0.22f), style = Stroke(3 * px))
+                drawPath(keyPath(tl, sz, kr, look.cut), g.copy(alpha = if (lit) 1f else g.alpha * 0.75f), style = Stroke(if (look.halo) 1.3f * px else px))
+            }
+            // Touched: a ring round the key (the style's colour, else the theme's), so the finger sees which one it is on.
+            if (isPressed) drawPath(keyPath(tl, sz, kr, look.cut), look.ring ?: Wu.teal, style = Stroke(2.dp.toPx()))
 
             val color = when {
-                action -> look.actionText
+                lit -> look.actionText
                 shiftOn && state.shift == KeyboardState.Shift.LOCK -> Wu.onTeal
                 shiftOn -> look.key
                 key.kind == Kind.SPACE -> look.text.copy(alpha = 0.7f)
@@ -471,17 +484,31 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 else -> 15.sp
             }
             val weight = if (look.bold) FontWeight.Bold else FontWeight.Medium
-            var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize))
+            // Néon: the letters glow like their tube.
+            val shine = if (look.inkGlow && !lit) edge?.let { Shadow(it, Offset.Zero, 7.dp.toPx()) } else null
+            var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize, shadow = shine))
             // Too wide for its key (a W, "Envoyer"): a little smaller, just enough.
-            val room = sz.width - 6.dp.toPx()
+            val room = sz.width - 6.dp.toPx() - if (key.kind == Kind.SPACE && look.howl) 22.dp.toPx() else 0f
             if (text.size.width > room) {
-                text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize * (room / text.size.width)))
+                text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize * (room / text.size.width), shadow = shine))
             }
             // The ↵ is drawn, not written: the font's own arrow is tiny.
             if (label == "↵") {
                 enterArrow(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 22.dp.toPx(), color, 2.4.dp.toPx())
             } else if (key.kind == Kind.EMOJI) {
-                catFace(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 24.dp.toPx(), color, 1.9.dp.toPx())
+                val c = Offset(tl.x + sz.width / 2, tl.y + sz.height / 2)
+                when (look.face) {
+                    Face.CAT -> catFace(c, 24.dp.toPx(), color, 1.9.dp.toPx())
+                    else -> themeFace(look.face, c, 24.dp.toPx(), color, look.ring ?: Wu.teal, 1.7.dp.toPx())
+                }
+            } else if (key.kind == Kind.SPACE && look.howl) {
+                // Loup: a small wolf howling beside « espace ».
+                val wh = 16.dp.toPx()
+                val ww = wh * 34f / 40f
+                val gap = 6.dp.toPx()
+                val left = tl.x + (sz.width - (ww + gap + text.size.width)) / 2
+                howl(Offset(left, tl.y + (sz.height - wh) / 2), wh, color.copy(alpha = 0.8f))
+                drawText(text, topLeft = Offset(left + ww + gap, tl.y + (sz.height - text.size.height) / 2))
             } else {
                 // On a paw, the letter sits on the big pad, a little below the middle.
                 val down = if (paw) sz.height * 0.13f else 0f
@@ -499,7 +526,12 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         val gx = GAP_X.toPx()
         val gy = GAP_Y.toPx()
         val r = CornerRadius(RADIUS.toPx())
-        for (d in drops) drawDrop(d, now)
+        for (d in drops) {
+            val k = d.key
+            if (look.tap == Tap.DROP || k == null) drawDrop(d, now)
+            else tapEffect(look, d, now, Offset(k.left + gx, k.top + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
+                CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer)
+        }
 
         // The key under each finger, big, above it (letters and signs only).
         if (popup == null) for (k in pressed) if (k.key.kind == Kind.CHAR) {
@@ -567,14 +599,16 @@ private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Colo
     val light = look?.light ?: Wu.palette.light
     // Néon and Contraste: flat keys, no glass.
     if (look != null && !look.glass) {
-        drawRoundRect(fill, tl, sz, r)
-        if (pressed) drawRoundRect(Color.White.copy(alpha = 0.12f), tl, sz, r)
+        val shape = keyPath(tl, sz, r, look.cut)
+        drawPath(shape, fill)
+        if (pressed) drawPath(shape, Color.White.copy(alpha = 0.12f))
         return
     }
     val px = 1.dp.toPx()
     // Shadow: two soft layers (a blur would cost each frame).
     val shadow = if (glossy) fill.copy(alpha = if (light) 0.28f else 0.4f) else Color.Black.copy(alpha = if (light) 0.10f else 0.28f)
-    if (!pressed) {
+    // See-through keys (Verre): no shadow, it would show through them.
+    if (!pressed && look?.scene != Scene.GLASS) {
         drawRoundRect(shadow.copy(alpha = shadow.alpha * 0.45f), tl + Offset(0f, 3.5f * px), sz, r)
         drawRoundRect(shadow, tl + Offset(0f, 1.5f * px), sz, r)
     }
@@ -735,6 +769,145 @@ private fun DrawScope.catFace(center: Offset, w: Float, color: Color, stroke: Fl
     drawPath(tongue, Wu.teal)
 }
 
+/**
+ * The emoji key of the other styles, drawn on a 24 grid (as in the mockup):
+ * a little wolf (Loup), a visored helmet (Cyber), a neon smile (Néon), a
+ * crystal (Verre), a lightning bolt (Carbone). [accent] fills the visor.
+ */
+private fun DrawScope.themeFace(face: Face, center: Offset, w: Float, color: Color, accent: Color, stroke: Float) {
+    val k = w / 24f
+    fun o(x: Float, y: Float) = Offset(center.x + (x - 12f) * k, center.y + (y - 12f) * k)
+    val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    fun path(vararg pts: Float, closed: Boolean = false) = Path().apply {
+        moveTo(o(pts[0], pts[1]).x, o(pts[0], pts[1]).y)
+        var i = 2
+        while (i < pts.size) { val p = o(pts[i], pts[i + 1]); lineTo(p.x, p.y); i += 2 }
+        if (closed) close()
+    }
+    when (face) {
+        Face.WOLF -> {
+            val head = Path().apply {
+                val a = o(5f, 3.5f); moveTo(a.x, a.y)
+                o(9f, 8.2f).let { lineTo(it.x, it.y) }
+                val q1 = o(12f, 7.2f); val e1 = o(15f, 8.2f); quadraticTo(q1.x, q1.y, e1.x, e1.y)
+                o(19f, 3.5f).let { lineTo(it.x, it.y) }
+                val q2 = o(20.2f, 8f); val e2 = o(19.6f, 11f); quadraticTo(q2.x, q2.y, e2.x, e2.y)
+                for ((x, y) in listOf(21.2f to 13.8f, 16.4f to 15.6f, 13.3f to 20.3f)) o(x, y).let { lineTo(it.x, it.y) }
+                val q3 = o(12f, 21.2f); val e3 = o(10.7f, 20.3f); quadraticTo(q3.x, q3.y, e3.x, e3.y)
+                for ((x, y) in listOf(7.6f to 15.6f, 2.8f to 13.8f, 4.4f to 11f)) o(x, y).let { lineTo(it.x, it.y) }
+                val q4 = o(3.8f, 8f); quadraticTo(q4.x, q4.y, a.x, a.y)
+                close()
+            }
+            drawPath(head, color, style = line)
+            for (p in listOf(path(6.3f, 6.2f, 7.7f, 8.6f), path(17.7f, 6.2f, 16.3f, 8.6f), path(8.2f, 11.4f, 10.3f, 12.3f), path(15.8f, 11.4f, 13.7f, 12.3f)))
+                drawPath(p, color, style = line)
+            drawPath(path(11f, 17.4f, 13f, 17.4f, 12f, 18.6f, closed = true), color)
+        }
+        Face.VISOR -> {
+            drawPath(path(12f, 4f, 12f, 1.8f), color, style = line)
+            drawPath(path(6.5f, 4f, 17.5f, 4f, 20.5f, 7f, 20.5f, 16.5f, 17.5f, 19.5f, 6.5f, 19.5f, 3.5f, 16.5f, 3.5f, 7f, closed = true), color, style = line)
+            drawRoundRect(accent, o(5.5f, 8.6f), Size(13f * k, 3.8f * k), CornerRadius(0.6f * k))
+            drawPath(path(9.5f, 16f, 14.5f, 16f), color, style = line)
+        }
+        Face.SMILE -> {
+            drawCircle(color, 8.6f * k, center, style = line)
+            drawPath(path(8.8f, 9.6f, 8.8f, 11f), color, style = line)
+            drawPath(path(15.2f, 9.6f, 15.2f, 11f), color, style = line)
+            val a = o(8f, 14.2f); val q = o(12f, 17.8f); val e = o(16f, 14.2f)
+            drawPath(Path().apply { moveTo(a.x, a.y); quadraticTo(q.x, q.y, e.x, e.y) }, color, style = line)
+        }
+        Face.GEM -> {
+            drawPath(path(7f, 4f, 17f, 4f, 21f, 9f, 12f, 20f, 3f, 9f, closed = true), color, style = line)
+            drawPath(path(3f, 9f, 21f, 9f), color, style = line)
+            drawPath(path(9.5f, 4f, 8f, 9f, 12f, 20f, 16f, 9f, 14.5f, 4f), color, style = line)
+        }
+        Face.BOLT -> {
+            drawCircle(color, 9f * k, center, style = line)
+            drawPath(path(13.2f, 5.5f, 8.2f, 12.6f, 11.8f, 12.6f, 10.8f, 18.5f, 15.8f, 11.3f, 12.2f, 11.3f, closed = true), color)
+        }
+        Face.CAT -> {}
+    }
+}
+
+/** Loup's space bar: a wolf sitting, howling, [h] high from [tl] (drawn on a 34 × 40 grid). */
+private fun DrawScope.howl(tl: Offset, h: Float, color: Color) {
+    val k = h / 40f
+    fun o(x: Float, y: Float) = Offset(tl.x + x * k, tl.y + y * k)
+    val p = Path().apply {
+        val a = o(4f, 40f); moveTo(a.x, a.y)
+        val q = o(1f, 34f); val e = o(8f, 33f); quadraticTo(q.x, q.y, e.x, e.y)
+        o(10f, 26f).let { lineTo(it.x, it.y) }
+        val q2 = o(12f, 18f); val e2 = o(18f, 15f); quadraticTo(q2.x, q2.y, e2.x, e2.y)
+        for ((x, y) in listOf(22f to 8f, 23f to 3.5f, 25.5f to 7.5f, 32.5f to 1.5f, 31f to 5.5f, 27f to 10.5f, 25.5f to 14.5f, 24.5f to 22f, 26.5f to 30f, 26f to 40f, 22.5f to 40f, 21.5f to 33f, 17.5f to 33.5f, 16f to 40f))
+            o(x, y).let { lineTo(it.x, it.y) }
+        close()
+    }
+    drawPath(p, color)
+}
+
+/**
+ * What a touch does in the styles that have their own effect, over the
+ * [DROP_MS] the drop would last, on the key at [tl] [sz]:
+ * Loup a burst of moonlight, Cyber a flash and the letter split in cyan and
+ * magenta, Néon the tube flaring then flickering, Verre a stripe of light
+ * across, Carbone an orange light under the key.
+ */
+private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, sz: Size, r: CornerRadius, label: String, measurer: TextMeasurer) {
+    val p = ((now - d.start).coerceAtLeast(0L) / DROP_MS.toFloat()).coerceIn(0f, 1f)
+    val ease = 1f - (1f - p) * (1f - p) * (1f - p)
+    val fade = 1f - p
+    val c = Offset(tl.x + sz.width / 2, tl.y + sz.height / 2)
+    val tint = look.ring ?: Wu.teal
+    when (look.tap) {
+        Tap.MOON -> {
+            val rad = maxOf(sz.width, sz.height) * (0.35f + 0.6f * ease)
+            drawCircle(Brush.radialGradient(0f to Color.White.copy(alpha = 0.5f * fade), 0.45f to tint.copy(alpha = 0.18f * fade), 1f to Color.Transparent, center = c, radius = rad), rad, c)
+        }
+        Tap.GLITCH -> {
+            if (p > 0.65f) return
+            val shape = keyPath(tl, sz, r, true)
+            drawPath(shape, tint.copy(alpha = 0.22f * fade))
+            if (d.key?.key?.kind == Kind.CHAR) {
+                val shift = 2.dp.toPx() * if ((p * 9).toInt() % 2 == 0) 1f else -1f
+                for ((dx, col) in listOf(shift to Color(0xFFFF2BD6), -shift to CYBER_CYAN)) {
+                    val t = measurer.measure(label, TextStyle(color = col.copy(alpha = 0.8f * fade), fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 23.sp))
+                    drawText(t, topLeft = Offset(c.x - t.size.width / 2 + dx, c.y - t.size.height / 2))
+                }
+            }
+        }
+        Tap.FLARE -> {
+            // Bright, a dip and a flicker, then back to the tube's own light.
+            val flick = when { p < 0.35f -> 1f; p < 0.45f -> 0.25f; p < 0.55f -> 0.8f; else -> fade }
+            val g = (if (d.key?.key?.kind == Kind.CHAR || d.key?.key?.kind == Kind.SPACE) look.glow else look.glow2) ?: tint
+            val px = 1.dp.toPx()
+            drawRoundRect(Color.White.copy(alpha = 0.10f * flick), tl, sz, r)
+            drawRoundRect(g.copy(alpha = 0.35f * flick), tl - Offset(3 * px, 3 * px), Size(sz.width + 6 * px, sz.height + 6 * px), r, style = Stroke(5 * px))
+            drawRoundRect(g.copy(alpha = flick), tl, sz, r, style = Stroke(2 * px))
+        }
+        Tap.SHEEN -> {
+            val x = tl.x - sz.width + 2 * sz.width * ease
+            clipPath(keyPath(tl, sz, r, false)) {
+                drawRect(
+                    Brush.linearGradient(
+                        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.6f * fade), 1f to Color.Transparent,
+                        start = Offset(x - sz.width * 0.3f, tl.y), end = Offset(x + sz.width * 0.3f, tl.y + sz.height * 0.4f),
+                    ),
+                    tl, sz,
+                )
+            }
+        }
+        Tap.LED -> {
+            val bw = sz.width * 0.64f
+            val bh = 3.dp.toPx()
+            val bar = Offset(tl.x + (sz.width - bw) / 2, tl.y + sz.height - bh - 3.dp.toPx())
+            val gc = Offset(c.x, bar.y + bh / 2)
+            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = 0.4f * fade), Color.Transparent), gc, bw * 0.6f), bw * 0.6f, gc)
+            drawRoundRect(tint.copy(alpha = fade), bar, Size(bw, bh), CornerRadius(bh / 2))
+        }
+        Tap.DROP -> drawDrop(d, now)
+    }
+}
+
 private fun DrawScope.enterArrow(center: Offset, w: Float, color: Color, stroke: Float) {
     val h = w * 0.7f
     val right = center.x + w / 2
@@ -775,7 +948,87 @@ internal class KeyLook(
     val bgBrush: Brush? = null,
     /** « Patounes »: each letter key a paw in its bubble, the letter on the big pad; [pad] the toes' colour. */
     val pad: Color? = null,
+    /** The outline of the other keys (⇧ ⌫ 123…), else [glow]; [glowLit] the lit Entrée's. */
+    val glow2: Color? = null,
+    val glowLit: Color? = glow,
+    /** The outline has its soft halo (Cyber: a clean line only). */
+    val halo: Boolean = true,
+    /** Corners cut instead of rounded (Cyber). */
+    val cut: Boolean = false,
+    /** The keys' corners, in dp, else the pebbles' [RADIUS]. */
+    val corner: Float? = null,
+    /** The ring round the touched key, else the theme's. */
+    val ring: Color? = null,
+    /** The letters lit like tubes (Néon). */
+    val inkGlow: Boolean = false,
+    /** Entrée always in the action colour, not only when it sends. */
+    val enterLit: Boolean = false,
+    /** What is drawn on the background, what a touch does, the face of the emoji key. */
+    val scene: Scene? = null,
+    val tap: Tap = Tap.DROP,
+    val face: Face = Face.CAT,
+    /** Loup: a howling wolf beside « espace ». */
+    val howl: Boolean = false,
+    /** Verre: the colours seen through the glass (the theme's two, and a pink). */
+    val blobs: List<Color>? = null,
 )
+
+private val NEON_PINK = Color(0xFFFF3EA5)
+private val NEON_CYAN = Color(0xFF00E5FF)
+private val CYBER_CYAN = Color(0xFF00F0FF)
+private val CARBON_ORANGE = Color(0xFFFF6A13)
+
+/** The keyboard's background: its colour or gradient, then its scene (the moon's light, a grid, the weave…). */
+internal fun DrawScope.keyboardBackground(look: KeyLook) {
+    drawRect(look.fill)
+    val w = size.width
+    val h = size.height
+    when (look.scene) {
+        Scene.MOON -> {
+            val c = Offset(w * 0.88f, -h * 0.12f)
+            drawCircle(Brush.radialGradient(listOf((look.ring ?: Color.White).copy(alpha = 0.2f), Color.Transparent), c, w * 0.7f), w * 0.7f, c)
+        }
+        Scene.GRID -> {
+            // Fine lines every 14 dp, both ways: two repeated gradients, no loop of lines.
+            val step = 14.dp.toPx()
+            val f = 1f / step
+            val line = CYBER_CYAN.copy(alpha = 0.06f)
+            drawRect(Brush.horizontalGradient(0f to line, f to line, f to Color.Transparent, 1f to Color.Transparent, startX = 0f, endX = step, tileMode = TileMode.Repeated))
+            drawRect(Brush.verticalGradient(0f to line, f to line, f to Color.Transparent, 1f to Color.Transparent, startY = 0f, endY = step, tileMode = TileMode.Repeated))
+        }
+        Scene.WALL -> {
+            val a = Offset(w * 0.2f, 0f)
+            val b = Offset(w, h)
+            drawCircle(Brush.radialGradient(listOf(NEON_PINK.copy(alpha = 0.10f), Color.Transparent), a, w * 0.7f), w * 0.7f, a)
+            drawCircle(Brush.radialGradient(listOf(NEON_CYAN.copy(alpha = 0.08f), Color.Transparent), b, w * 0.7f), w * 0.7f, b)
+        }
+        Scene.GLASS -> look.blobs?.let { colours ->
+            val at = listOf(Offset(w * 0.15f, h * 0.3f), Offset(w * 0.85f, h * 0.2f), Offset(w * 0.6f, h * 0.95f))
+            colours.zip(at).forEach { (c, o) -> drawCircle(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), o, w * 0.45f), w * 0.45f, o) }
+        }
+        Scene.WEAVE -> {
+            // Carbon: two crossing diagonal stripes make the small checks of the weave.
+            val s = 6.dp.toPx()
+            val dark = Color(0xFF16181B)
+            drawRect(Brush.linearGradient(0f to dark, 0.5f to dark, 0.5f to Color.Transparent, 1f to Color.Transparent, start = Offset.Zero, end = Offset(s, s), tileMode = TileMode.Repeated), alpha = 0.6f)
+            drawRect(Brush.linearGradient(0f to dark, 0.5f to dark, 0.5f to Color.Transparent, 1f to Color.Transparent, start = Offset.Zero, end = Offset(s, -s), tileMode = TileMode.Repeated), alpha = 0.6f)
+        }
+        null -> {}
+    }
+}
+
+/** A key's outline: rounded, or with its corners cut (Cyber). */
+private fun keyPath(tl: Offset, sz: Size, r: CornerRadius, cut: Boolean): Path = Path().apply {
+    if (cut) {
+        val c = minOf(r.x, sz.width / 3, sz.height / 3)
+        moveTo(tl.x + c, tl.y); lineTo(tl.x + sz.width, tl.y); lineTo(tl.x + sz.width, tl.y + sz.height - c)
+        lineTo(tl.x + sz.width - c, tl.y + sz.height); lineTo(tl.x, tl.y + sz.height); lineTo(tl.x, tl.y + c); close()
+    } else addRoundRect(androidx.compose.ui.geometry.RoundRect(tl.x, tl.y, tl.x + sz.width, tl.y + sz.height, r))
+}
+
+internal enum class Scene { MOON, GRID, WALL, GLASS, WEAVE }
+internal enum class Tap { DROP, MOON, GLITCH, FLARE, SHEEN, LED }
+internal enum class Face { CAT, WOLF, VISOR, SMILE, GEM, BOLT }
 
 /** The keyboard's background: its gradient, or its colour. */
 internal val KeyLook.fill: Brush get() = bgBrush ?: SolidColor(bg)
@@ -820,11 +1073,43 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
             special = lerp(p.surface, p.accent2, if (light) 0.22f else 0.26f), action = p.accent, actionGradient = true,
             text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
         )
+        // Tubes on a black wall: pink letters, cyan for the rest.
         KeyboardStyle.NEON -> KeyLook(
-            bg = Color(0xFF050507), key = Color(0xFF0D0D12), special = Color(0xFF0D0D12),
-            action = p.accent.copy(alpha = 0.30f).compositeOver(Color(0xFF0D0D12)), actionGradient = false,
-            text = lerp(p.accent, Color.White, 0.55f), specialText = p.accent2, actionText = lerp(p.accent, Color.White, 0.7f),
-            light = false, glass = false, glow = p.accent,
+            bg = Color(0xFF050507), key = Color(0xFF0B0A10), special = Color(0xFF0B0A10),
+            action = Color(0xFF071A20), actionGradient = false,
+            text = Color(0xFFFFD1EA), specialText = Color(0xFFBFF6FF), actionText = Color(0xFFBFF6FF),
+            light = false, glass = false, glow = NEON_PINK, glow2 = NEON_CYAN, glowLit = NEON_CYAN,
+            corner = 13f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.SMILE,
+        )
+        // A winter night: the touched key catches the moonlight (a little of the theme's colour in it).
+        KeyboardStyle.WOLF -> {
+            val moon = lerp(Color(0xFFC9D8FF), p.accent, 0.25f)
+            KeyLook(
+                bg = Color(0xFF0D1422), key = Color(0xFF1A2640), special = Color(0xFF223250), action = moon, actionGradient = false,
+                text = Color(0xFFDFE8FF), specialText = Color(0xFFB6C6EC), actionText = Color(0xFF0D1730), light = false,
+                bgBrush = Brush.verticalGradient(listOf(Color(0xFF111A2C), Color(0xFF080C15))),
+                corner = 13f, ring = moon, enterLit = true, scene = Scene.MOON, tap = Tap.MOON, face = Face.WOLF, howl = true,
+            )
+        }
+        // Cut corners on a cyan grid; the touched letter glitches.
+        KeyboardStyle.CYBER -> KeyLook(
+            bg = Color(0xFF06080C), key = Color(0xFF0D1620), special = Color(0xFF0D1620), action = Color(0xFFF5E600), actionGradient = false,
+            text = Color(0xFFC9FBFF), specialText = Color(0xFFFF8AE9), actionText = Color(0xFF0A0A00), light = false, glass = false,
+            glow = Color(0x7300F0FF), glow2 = Color(0x8CFF2BD6), glowLit = null, halo = false, cut = true,
+            ring = CYBER_CYAN, enterLit = true, scene = Scene.GRID, tap = Tap.GLITCH, face = Face.VISOR,
+        )
+        // Frosted glass over the theme's colours; a stripe of light runs across the touched key.
+        KeyboardStyle.GLASS -> KeyLook(
+            bg = Color(0xFF1A1C2E), key = Color.White.copy(alpha = 0.18f), special = Color.White.copy(alpha = 0.09f),
+            action = Color.White.copy(alpha = 0.72f), actionGradient = false,
+            text = Color.White, specialText = Color.White, actionText = Color(0xFF2A2550), light = false,
+            blobs = listOf(p.accent, p.accent2, Color(0xFFFF5C8A)), corner = 14f, ring = Color.White, enterLit = true, scene = Scene.GLASS, tap = Tap.SHEEN, face = Face.GEM,
+        )
+        // Weave and graphite; an orange light glows under the touched key.
+        KeyboardStyle.CARBON -> KeyLook(
+            bg = Color(0xFF1F2226), key = Color(0xFF2D3035), special = Color(0xFF23262A), action = CARBON_ORANGE, actionGradient = false,
+            text = Color(0xFFEEF1F4), specialText = Color(0xFFC7CCD3), actionText = Color(0xFF1A0D00), light = false,
+            corner = 9f, ring = CARBON_ORANGE, enterLit = true, scene = Scene.WEAVE, tap = Tap.LED, face = Face.BOLT,
         )
         KeyboardStyle.PASTEL -> {
             val ink = lerp(p.accent, Color.Black, 0.72f)

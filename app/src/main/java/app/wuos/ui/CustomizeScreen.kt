@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import app.wuos.keyboard.keyboardBackground
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1004,7 +1005,7 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
 /** A style in small: three keys and the action key, on the keyboard's background. */
 @Composable
 private fun MiniKeys(look: app.wuos.keyboard.KeyLook) {
-    Canvas(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(look.fill)) {
+    Canvas(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).drawBehind { keyboardBackground(look) }) {
         val w = size.width * 0.88f / 4.36f
         val h = size.height * 0.55f
         val top = (size.height - h) / 2
