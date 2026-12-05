@@ -62,6 +62,16 @@ object ClaudeBubble {
 
     const val LOGIN = "https://claude.ai/login"
 
+    /** The cookie claude.ai keeps the session in. */
+    const val SESSION = "sessionKey"
+
+    /** The cookies' names only (never their values): what the journal may say. */
+    fun cookieNames(header: String?): List<String> =
+        header.orEmpty().split(';').mapNotNull { it.substringBefore('=').trim().takeIf(String::isNotEmpty) }
+
+    /** claude.ai's session is there (in the cookies WebView holds for claude.ai). */
+    fun hasSession(header: String?): Boolean = SESSION in cookieNames(header)
+
     /** Signed in: back on a claude.ai page that is no sign-in step. */
     fun signedIn(scheme: String?, host: String?, path: String?): Boolean =
         scheme == "https" && host != null && isClaude(host) && !signIn(scheme, host, path) && !path.orEmpty().startsWith("/api/")

@@ -193,10 +193,30 @@ class SignInActivity : ComponentActivity() {
         runCatching { (p.parent as? ViewGroup)?.removeView(p); p.destroy() }
     }
 
+    private var told = false
+
+    /**
+     * On a claude.ai page again: closed only once claude.ai's session is
+     * really kept (its cookie); a page seen too early (still signing in)
+     * leaves the screen as it is. What it saw goes to WuOS's journal.
+     */
     private fun check(url: String?) {
         val u = url?.let(Uri::parse) ?: return
-        if (ClaudeBubble.signedIn(u.scheme, u.host, u.path)) end(true)
+        if (!ClaudeBubble.signedIn(u.scheme, u.host, u.path)) return
+        val cookies = runCatching { CookieManager.getInstance().getCookie("https://claude.ai") }.getOrNull()
+        if (ClaudeBubble.hasSession(cookies)) {
+            journal("connectée (${u.path})")
+            end(true)
+        } else if (!told) {
+            told = true
+            journal("page ${u.path} sans session encore ; cookies : ${ClaudeBubble.cookieNames(cookies).joinToString()}")
+            // Never stuck here: once on claude.ai for 8 s, the bubble takes over all the same
+            // (and says so if the session did not hold — no loop, it never relaunches by itself).
+            window.decorView.postDelayed({ if (!ended) { journal("fermée sans session vue"); end(true) } }, 8_000)
+        }
     }
+
+    private fun journal(text: String) = runCatching { app.wuos.dash.Journal.info(this, "Bulle Claude", text) }
 
     /** Closes, and tells the bubble (signed in or not): its small window takes over. */
     private fun end(ok: Boolean) {

@@ -358,6 +358,10 @@ class BubbleService : Service() {
     private var signingIn = false
     /** The page waits to be loaded again until the small window opens (never behind the user's back). */
     private var reloadOnOpen = false
+    /** When the sign-in screen last closed signed in. */
+    private var signedInAt = 0L
+    /** Why the small window shows no conversation (a sign-in that did not hold), or null. */
+    private var lost by mutableStateOf<String?>(null)
 
     private fun toSignIn(u: Uri) {
         later {
@@ -365,6 +369,14 @@ class BubbleService : Service() {
             // Only while the small window is open, i.e. asked for: a page loading on its
             // own (after « Annuler ») never brings the sign-in screen back by itself.
             if (!open) { reloadOnOpen = true; return@later }
+            // Just signed in, and claude.ai asks again: no loop. The small window says so.
+            if (System.currentTimeMillis() - signedInAt < 30_000) {
+                val names = ClaudeBubble.cookieNames(runCatching { CookieManager.getInstance().getCookie("https://claude.ai") }.getOrNull())
+                runCatching { app.wuos.dash.Journal.warn(this, "Bulle Claude", "connexion pas gardée ; cookies : ${names.joinToString()}") }
+                lost = "La connexion n'a pas été gardée par la bulle. « Réessayer » relance la connexion, « Ouvrir en grand » ouvre Claude." +
+                    "\n\n(cookies vus : ${names.joinToString().ifEmpty { "aucun" }})"
+                return@later
+            }
             signingIn = true
             hideMini()
             outside(Intent(this, SignInActivity::class.java).setData(u))
@@ -375,6 +387,8 @@ class BubbleService : Service() {
     private fun signedIn(ok: Boolean) {
         signingIn = false
         if (ok) {
+            signedInAt = System.currentTimeMillis()
+            lost = null
             reloadOnOpen = false
             web?.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
             if (!hidden) showMini()
@@ -419,6 +433,16 @@ class BubbleService : Service() {
                 HeadButton("Réduire") { hideMini() }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
+            val why = lost
+            if (why != null) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(why, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp)
+                    Row(Modifier.padding(top = 12.dp)) {
+                        HeadButton("Réessayer") { lost = null; signedInAt = 0L; web?.loadUrl(ClaudeBubble.LOGIN) }
+                    }
+                }
+                return@Column
+            }
             val page = if (webBroken) null else webView()
             if (page == null) {
                 Text("claude.ai ne peut pas s'afficher ici pour l'instant. « Ouvrir en grand » ouvre la conversation.",

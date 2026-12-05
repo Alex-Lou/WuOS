@@ -42,4 +42,12 @@ class ClaudeBubbleTest {
         assertFalse(ClaudeBubble.signedIn("https", "claude.ai", "/api/auth/callback"))
         assertFalse(ClaudeBubble.signedIn("https", "accounts.google.com", "/"))
     }
+
+    @Test
+    fun theSessionIsTheSessionKeyCookie() {
+        assertTrue(ClaudeBubble.hasSession("a=1; sessionKey=sk-xyz; b=2"))
+        assertFalse(ClaudeBubble.hasSession("a=1; activitySessionId=2"))
+        assertFalse(ClaudeBubble.hasSession(null))
+        assertTrue(ClaudeBubble.cookieNames("a=1; sessionKey=secret").none { it.contains("secret") })
+    }
 }
