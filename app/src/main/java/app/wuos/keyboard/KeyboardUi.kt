@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.graphics.luminance
@@ -225,16 +227,27 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
     var lastDown by remember { mutableStateOf(Triple(0L, 0f, 0f)) }
     val pressed = remember { mutableStateListOf<Keys.Placed>() }
     val drops = remember { mutableStateListOf<Drop>() }
+    // The style's particles (petals, arcs, sparks…), over the keys; [lookState] read by the touches and each frame.
+    val sparks = remember { Sparks() }
+    val lookState = rememberUpdatedState(keyLook(state.style, custom = state.custom))
+    val context = LocalContext.current
+    // Android's « animations off »: no particles at all.
+    val motion = remember { if (android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) 0f else 1f }
+    val u = density.density
     var popup by remember { mutableStateOf<Popup?>(null) }
     var now by remember { mutableLongStateOf(0L) }
     var lastShift by remember { mutableLongStateOf(0L) }
 
-    // The drops' animation: a frame at a time while any is still spreading.
+    // The drops' and particles' animation: a frame at a time while any is still moving (then nothing runs).
     LaunchedEffect(Unit) {
         snapshotFlow { drops.size }.collect {
-            while (drops.isNotEmpty()) withFrameMillis { t ->
+            var last = 0L
+            while (drops.isNotEmpty() || sparks.alive || sparks.driftUntil > now) withFrameMillis { t ->
+                val frames = if (last == 0L) 1f else ((t - last) / 16.67f).coerceIn(0f, 3f)
+                last = t
                 now = t
                 drops.removeAll { t - it.start > DROP_MS }
+                sparks.step(frames, lookState.value.drift, size.width.toFloat(), size.height.toFloat(), state.particles.strength * motion, u, t)
             }
         }
     }
@@ -286,7 +299,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         }
     }
 
-    val look = keyLook(state.style, custom = state.custom)
+    val look = lookState.value
 
     // Two layers: the keys (redrawn only when a key changes), and above them what moves
     // (the drops, the big letter, the accents), redrawn each frame on its own, so typing stays light.
@@ -326,6 +339,13 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                     }
                                     touches[c.id] = t
                                     drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)
+                                    if (hit != null) {
+                                        val lk = lookState.value
+                                        val inset = (GAP_X - lk.grow.dp).toPx()
+                                        val near = if (lk.fx == Fx.BOLT) Sparks.neighbours(placed.filter { it.key.kind == Kind.CHAR }.map { Offset(it.centerX, it.centerY) }, hit.centerX, hit.centerY, hit.width) else emptyList()
+                                        sparks.burst(lk.fx, lk.spark ?: lk.ring ?: Wu.teal, hit.centerX, hit.centerY, hit.width - 2 * inset, hit.height - 2 * inset,
+                                            size.width.toFloat(), near, state.particles.strength * motion, u, System.nanoTime() / 1_000_000)
+                                    }
                                     if (hit != null) pressed += hit
                                     when (hit?.key?.kind) {
                                         Kind.DELETE -> {
@@ -549,12 +569,15 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         // « Aucune »: no effect at all; the others paler as they go down (« Forte »: as drawn).
         val q = state.particles.strength
         val strength = 0.55f + 0.45f * q
+        if (now < 0L) return@Canvas // read each frame: the particles move even when no drop is left
         if (q > 0f) for (d in drops) {
             val k = d.key
             if (look.tap == Tap.DROP || k == null) drawDrop(d, now, strength)
             else tapEffect(look, d, now, Offset(k.left + gx, k.top + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
                 CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer, strength)
         }
+
+        sparks.draw(this, measurer, u)
 
         // The key under each finger, big, above it (letters and signs only).
         if (popup == null) for (k in pressed) if (k.key.kind == Kind.CHAR) {
@@ -852,6 +875,32 @@ private fun DrawScope.themeFace(face: Face, center: Offset, w: Float, color: Col
             drawCircle(color, 9f * k, center, style = line)
             drawPath(path(13.2f, 5.5f, 8.2f, 12.6f, 11.8f, 12.6f, 10.8f, 18.5f, 15.8f, 11.3f, 12.2f, 11.3f, closed = true), color)
         }
+        // Pétale: a cherry blossom, five petals round a full heart.
+        Face.FLOWER -> {
+            for (i in 0 until 5) rotate(i * 72f, center) {
+                drawOval(color, o(10.2f, 2.8f), Size(3.6f * k, 7.4f * k), style = line)
+            }
+            drawCircle(color, 1.7f * k, center)
+        }
+        // Nacre: a scallop shell, its ribs from the hinge.
+        Face.SHELL -> {
+            val shell = Path().apply {
+                val h = o(12f, 20.5f); moveTo(h.x, h.y)
+                o(3.6f, 9.4f).let { lineTo(it.x, it.y) }
+                val q1 = o(4.2f, 4.6f); val e1 = o(12f, 3.6f); quadraticTo(q1.x, q1.y, e1.x, e1.y)
+                val q2 = o(19.8f, 4.6f); val e2 = o(20.4f, 9.4f); quadraticTo(q2.x, q2.y, e2.x, e2.y)
+                close()
+            }
+            drawPath(shell, color, style = line)
+            for ((x, y) in listOf(8f to 4.4f, 6.7f to 5.6f, 16f to 4.4f, 17.3f to 5.6f, 12f to 3.6f)) drawPath(path(12f, 20.5f, x, y), color, style = Stroke(stroke * 0.7f, cap = StrokeCap.Round))
+        }
+        // Prune & or: a crescent moon and a small gold star.
+        Face.CRESCENT -> {
+            val moon = Path().apply { addOval(androidx.compose.ui.geometry.Rect(o(11f, 13f), 8f * k)) }
+            val bite = Path().apply { addOval(androidx.compose.ui.geometry.Rect(o(15.5f, 9f), 6.6f * k)) }
+            drawPath(Path().apply { op(moon, bite, androidx.compose.ui.graphics.PathOperation.Difference) }, color, style = line)
+            drawPath(path(18.5f, 2.6f, 19.2f, 4.4f, 21f, 5.1f, 19.2f, 5.8f, 18.5f, 7.6f, 17.8f, 5.8f, 16f, 5.1f, 17.8f, 4.4f, closed = true), accent)
+        }
         Face.CAT -> {}
     }
 }
@@ -1001,6 +1050,10 @@ internal class KeyLook(
     val blobs: List<Color>? = null,
     /** How much bigger each key is drawn on each side, in dp (taken from the gap; where it is touched never changes). */
     val grow: Float = 0f,
+    /** What a touch throws out of its key ([Sparks]), in [spark] (else [ring], else the theme's); what drifts by while typing. */
+    val fx: Fx = Fx.NONE,
+    val spark: Color? = null,
+    val drift: Drift? = null,
 )
 
 private val NEON_PINK = Color(0xFFFF3EA5)
@@ -1036,6 +1089,11 @@ internal fun DrawScope.keyboardBackground(look: KeyLook) {
             val at = listOf(Offset(w * 0.15f, h * 0.3f), Offset(w * 0.85f, h * 0.2f), Offset(w * 0.6f, h * 0.95f))
             colours.zip(at).forEach { (c, o) -> drawCircle(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), o, w * 0.45f), w * 0.45f, o) }
         }
+        // Pétale, Nacre, Prune & or: soft lights in the corners (a pink sky, mother-of-pearl, a gold glow).
+        Scene.BLOOM -> look.blobs?.let { colours ->
+            val at = listOf(Offset(w, 0f), Offset(0f, h), Offset(w * 0.6f, h * 1.05f))
+            colours.zip(at).forEach { (c, o) -> drawCircle(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), o, w * 0.6f), w * 0.6f, o) }
+        }
         Scene.WEAVE -> {
             // Carbon: two crossing diagonal stripes make the small checks of the weave.
             val s = 6.dp.toPx()
@@ -1056,9 +1114,9 @@ private fun keyPath(tl: Offset, sz: Size, r: CornerRadius, cut: Boolean): Path =
     } else addRoundRect(androidx.compose.ui.geometry.RoundRect(tl.x, tl.y, tl.x + sz.width, tl.y + sz.height, r))
 }
 
-internal enum class Scene { MOON, GRID, WALL, GLASS, WEAVE }
+internal enum class Scene { MOON, GRID, WALL, GLASS, WEAVE, BLOOM }
 internal enum class Tap { DROP, MOON, GLITCH, FLARE, SHEEN, LED }
-internal enum class Face { CAT, WOLF, VISOR, SMILE, GEM, BOLT }
+internal enum class Face { CAT, WOLF, VISOR, SMILE, GEM, BOLT, FLOWER, SHELL, CRESCENT }
 
 /** The keyboard's background: its gradient, or its colour. */
 internal val KeyLook.fill: Brush get() = bgBrush ?: SolidColor(bg)
@@ -1078,7 +1136,7 @@ internal fun customLook(c: CustomKeys): KeyLook {
     return KeyLook(
         bg = lerp(top, bottom, 0.5f), key = key, special = special, action = action, actionGradient = false,
         text = inkOn(key), specialText = inkOn(special), actionText = inkOn(action),
-        light = lerp(top, bottom, 0.5f).luminance() > 0.45f, bgBrush = brush,
+        light = lerp(top, bottom, 0.5f).luminance() > 0.45f, bgBrush = brush, fx = Fx.RIPPLE, spark = action,
     )
 }
 
@@ -1092,16 +1150,19 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
             bg = lerp(p.bg, p.surface, 0.55f), key = matchedKey,
             special = lerp(p.surface, p.text, if (light) 0.1f else 0.02f), action = p.accent, actionGradient = false,
             text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+            fx = Fx.RIPPLE, spark = p.accent,
         )
         KeyboardStyle.TINTED -> KeyLook(
             bg = lerp(lerp(p.bg, p.surface, 0.55f), p.accent, 0.08f), key = lerp(matchedKey, p.accent, if (light) 0.10f else 0.16f),
             special = lerp(p.surface, p.accent, if (light) 0.30f else 0.34f), action = p.accent, actionGradient = false,
             text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+            fx = Fx.INK, spark = p.accent,
         )
         KeyboardStyle.GRADIENT -> KeyLook(
             bg = lerp(p.bg, p.surface, 0.55f), key = matchedKey,
             special = lerp(p.surface, p.accent2, if (light) 0.22f else 0.26f), action = p.accent, actionGradient = true,
             text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+            fx = Fx.COMET,
         )
         // Tubes on a black wall: pink letters, cyan for the rest.
         KeyboardStyle.NEON -> KeyLook(
@@ -1110,7 +1171,7 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
             action = Color(0xFF0A2229), actionGradient = false,
             text = Color(0xFFFFD1EA), specialText = Color(0xFFBFF6FF), actionText = Color(0xFFBFF6FF),
             light = false, glass = false, glow = NEON_PINK, glow2 = NEON_CYAN, glowLit = NEON_CYAN,
-            corner = 16f, grow = 1f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.SMILE,
+            corner = 16f, grow = 1f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.SMILE, fx = Fx.BOLT,
         )
         // A winter night: the touched key catches the moonlight (a little of the theme's colour in it).
         KeyboardStyle.WOLF -> {
@@ -1119,7 +1180,7 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
                 bg = Color(0xFF0D1422), key = Color(0xFF1A2640), special = Color(0xFF223250), action = moon, actionGradient = false,
                 text = Color(0xFFDFE8FF), specialText = Color(0xFFB6C6EC), actionText = Color(0xFF0D1730), light = false,
                 bgBrush = Brush.verticalGradient(listOf(Color(0xFF111A2C), Color(0xFF080C15))),
-                corner = 13f, ring = moon, enterLit = true, scene = Scene.MOON, tap = Tap.MOON, face = Face.WOLF, howl = true,
+                corner = 13f, ring = moon, enterLit = true, scene = Scene.MOON, tap = Tap.MOON, face = Face.WOLF, howl = true, fx = Fx.FROST, drift = Drift.SNOW,
             )
         }
         // Cut corners on a cyan grid; the touched letter glitches.
@@ -1127,27 +1188,49 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
             bg = Color(0xFF06080C), key = Color(0xFF0D1620), special = Color(0xFF0D1620), action = Color(0xFFF5E600), actionGradient = false,
             text = Color(0xFFC9FBFF), specialText = Color(0xFFFF8AE9), actionText = Color(0xFF0A0A00), light = false, glass = false,
             glow = Color(0x7300F0FF), glow2 = Color(0x8CFF2BD6), glowLit = null, halo = false, cut = true,
-            ring = CYBER_CYAN, enterLit = true, scene = Scene.GRID, tap = Tap.GLITCH, face = Face.VISOR,
+            ring = CYBER_CYAN, enterLit = true, scene = Scene.GRID, tap = Tap.GLITCH, face = Face.VISOR, fx = Fx.GLITCH, drift = Drift.RAIN,
         )
         // Frosted glass over the theme's colours; a stripe of light runs across the touched key.
         KeyboardStyle.GLASS -> KeyLook(
             bg = Color(0xFF1A1C2E), key = Color.White.copy(alpha = 0.18f), special = Color.White.copy(alpha = 0.09f),
             action = Color.White.copy(alpha = 0.72f), actionGradient = false,
             text = Color.White, specialText = Color.White, actionText = Color(0xFF2A2550), light = false,
-            blobs = listOf(p.accent, p.accent2, Color(0xFFFF5C8A)), corner = 14f, ring = Color.White, enterLit = true, scene = Scene.GLASS, tap = Tap.SHEEN, face = Face.GEM,
+            blobs = listOf(p.accent, p.accent2, Color(0xFFFF5C8A)), corner = 14f, ring = Color.White, enterLit = true, scene = Scene.GLASS, tap = Tap.SHEEN, face = Face.GEM, fx = Fx.PRISM,
         )
         // Weave and graphite; an orange light glows under the touched key.
         KeyboardStyle.CARBON -> KeyLook(
             bg = Color(0xFF1F2226), key = Color(0xFF2D3035), special = Color(0xFF23262A), action = CARBON_ORANGE, actionGradient = false,
             text = Color(0xFFEEF1F4), specialText = Color(0xFFC7CCD3), actionText = Color(0xFF1A0D00), light = false,
-            corner = 9f, ring = CARBON_ORANGE, enterLit = true, scene = Scene.WEAVE, tap = Tap.LED, face = Face.BOLT,
+            corner = 9f, ring = CARBON_ORANGE, enterLit = true, scene = Scene.WEAVE, tap = Tap.LED, face = Face.BOLT, fx = Fx.GRIND,
+        )
+        // A spring morning: white pebbles on pink, cherry petals at each touch.
+        KeyboardStyle.PETAL -> KeyLook(
+            bg = Color(0xFFFFF6F3), key = Color.White, special = Color(0xFFFBE4E8), action = Color(0xFFE46F8E), actionGradient = false,
+            text = Color(0xFF7A4A58), specialText = Color(0xFFA1707D), actionText = Color.White, light = true,
+            blobs = listOf(Color(0xFFFFD6DF), Color(0xFFFFE6D8)), corner = 18f, ring = Color(0xFFE46F8E), enterLit = true,
+            scene = Scene.BLOOM, face = Face.FLOWER, fx = Fx.PETALS, drift = Drift.PETALS,
+        )
+        // Mother-of-pearl: pearly keys, iridescent bubbles rising.
+        KeyboardStyle.PEARL -> KeyLook(
+            bg = Color(0xFFF1EEF8), key = Color(0xFFFBF8FF), special = Color(0xFFE6E4F3), action = Color(0xFFCDBCF2), actionGradient = false,
+            text = Color(0xFF4F4866), specialText = Color(0xFF6B6390), actionText = Color(0xFF3E3560), light = true,
+            blobs = listOf(Color(0xFFF3DCF3), Color(0xFFD6EAFC), Color(0xFFD8F5E8)), corner = 20f, ring = Color(0xFF8B6FD6), enterLit = true,
+            scene = Scene.BLOOM, face = Face.SHELL, fx = Fx.PEARLS, spark = Color(0xFF8B6FD6), drift = Drift.BUBBLES,
+        )
+        // Plum velvet, gold lines; gold dust spirals up from the key.
+        KeyboardStyle.PLUM -> KeyLook(
+            bg = Color(0xFF2E1733), key = Color(0xFF4A2948), special = Color(0xFF3B2039), action = Color(0xFFDDB57E), actionGradient = false,
+            text = Color(0xFFF5E7D3), specialText = Color(0xFFDCC6AD), actionText = Color(0xFF3A1F3A), light = false,
+            bgBrush = Brush.verticalGradient(listOf(Color(0xFF3D2040), Color(0xFF22102A))), blobs = listOf(Color(0x33D6AA78)),
+            glow = Color(0x73DCB57E), halo = false, corner = 16f, ring = Color(0xFFE6C48C), enterLit = true,
+            scene = Scene.BLOOM, face = Face.CRESCENT, fx = Fx.GOLD,
         )
         KeyboardStyle.PASTEL -> {
             val ink = lerp(p.accent, Color.Black, 0.72f)
             KeyLook(
                 bg = lerp(p.accent, Color.White, 0.88f), key = lerp(p.accent, Color.White, 0.80f),
                 special = lerp(p.accent2, Color.White, 0.62f), action = lerp(p.accent, Color.White, 0.35f), actionGradient = false,
-                text = ink, specialText = ink, actionText = ink, light = true,
+                text = ink, specialText = ink, actionText = ink, light = true, fx = Fx.CONFETTI,
             )
         }
         KeyboardStyle.PAWS -> KeyLook(
@@ -1160,7 +1243,7 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
             bg = Color.Black, key = Color(0xFF1C1C1C), special = Color(0xFF3A3A3A),
             action = app.wuos.ui.readableOn(p.accent, Color.Black, false), actionGradient = false,
             text = Color.White, specialText = Color.White, actionText = Color.Black,
-            light = false, glass = false, bold = true,
+            light = false, glass = false, bold = true, fx = Fx.STAMP, spark = app.wuos.ui.readableOn(p.accent, Color.Black, false),
         )
     }
 }
