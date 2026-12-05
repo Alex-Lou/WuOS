@@ -33,6 +33,8 @@ data class Prefs(
     val wuIcons: Boolean = false,
     /** The screen turns off: WuOS comes back in front (not during a call), so waking up shows it. */
     val backOnWake: Boolean = true,
+    /** The Claude bubble over every app ([app.wuos.bubble.ClaudeBubble]); Android asks once to allow it. */
+    val claudeBubble: Boolean = false,
     /** WuOS Clavier's light French corrector (accents, cedillas, apostrophes: [app.wuos.keyboard.Corrector]). */
     val keyboardCorrect: Boolean = false,
     /** Personnaliser: the font of the text (titles, names, words). */

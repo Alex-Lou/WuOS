@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
             Installed.start(applicationContext, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName))
         }
         if (isFinishing) return
+        app.wuos.bubble.ClaudeBubble.sync(this, model.prefs.claudeBubble)
         // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
         app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.

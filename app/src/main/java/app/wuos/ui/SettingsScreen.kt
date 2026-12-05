@@ -97,6 +97,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                 Line("Applications : place, utilisation, autorisations", onClick = onApps)
                 WuosFirst(model, onBecomeHome, at("home"))
                 KeyboardSettings(model, at("keyboard"))
+                ClaudeBubbleSettings(model, at("claude"))
                 at("phone").let { f ->
                     Category(WuIcons.phone, "Téléphone et messages", if (prefs.wuPhone) "Ceux de WuOS" else "Ceux du téléphone", f.open, f.toggle) {
                         Toggle("Utiliser Téléphone et Messages de WuOS", prefs.wuPhone) { set(prefs.copy(wuPhone = it)) }
@@ -208,6 +209,29 @@ private fun CustomizeLink(onClick: () -> Unit) {
             Text("Personnaliser", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Thème, police, couleurs, formes des apps", color = Wu.onTeal.copy(alpha = 0.8f), fontFamily = Fonts.body, fontSize = 13.sp)
         }
+    }
+}
+
+/** The Claude bubble: on or off; Android asks once to let WuOS show over the other apps. */
+@Composable
+private fun ClaudeBubbleSettings(model: WuModel, fold: Fold) {
+    val context = LocalContext.current
+    val prefs = model.prefs
+    var showOver by remember { mutableStateOf(Device.canShowOver(context)) }
+    LifecycleResumeEffect(Unit) {
+        showOver = Device.canShowOver(context)
+        onPauseOrDispose { }
+    }
+    val on = prefs.claudeBubble
+    Category(WuIcons.bubble, "Bulle Claude", if (on && showOver) "Par-dessus tes applis" else "Éteinte", fold.open, fold.toggle) {
+        Toggle("Bulle Claude par-dessus les applis", on) { want ->
+            model.updatePrefs(prefs.copy(claudeBubble = want))
+            if (want && !Device.canShowOver(context)) Installed.start(context, Device.showOverSettings(context))
+            else app.wuos.bubble.ClaudeBubble.sync(context, want)
+        }
+        if (on && !showOver) Line("Donner la permission à WuOS", color = Wu.teal) { Installed.start(context, Device.showOverSettings(context)) }
+        if (on && showOver) Line("Réafficher la bulle", color = Wu.text2) { app.wuos.bubble.ClaudeBubble.show(context) }
+        Note("Un point rouge quand Claude t'écrit. Touche-la pour lire et répondre sans quitter ton appli ; appui long : son menu ; glisse-la sur ✕ pour la fermer.")
     }
 }
 
