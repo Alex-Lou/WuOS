@@ -28,6 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import app.wuos.ui.curtainTouch
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.LocalLook
@@ -285,6 +290,27 @@ class MainActivity : ComponentActivity() {
 
                     LiveScene(model.prefs.liveScene, running = screen == Screen.Home, Modifier.fillMaxSize())
 
+                    // The two curtains held by the thumb: the drawers (raised from the home) and the panel (pulled from the top).
+                    val curtainScope = rememberCoroutineScope()
+                    val drawers = remember {
+                        app.wuos.ui.Curtain(curtainScope, opensDown = false, open = screen == Screen.Drawers) { open ->
+                            if (!open) { query = ""; screen = Screen.Home } else if (screen != Screen.Drawers) screen = Screen.Drawers
+                        }
+                    }
+                    val panel = remember { app.wuos.ui.Curtain(curtainScope, opensDown = true, open = false) { panelOpen = it } }
+                    val homeCurtains = remember { app.wuos.ui.HomeCurtains(drawers, panel) }
+                    LaunchedEffect(screen) {
+                        when {
+                            screen == Screen.Drawers -> drawers.settle(true)
+                            screen == Screen.Home -> drawers.settle(false) // also when an app is carried out: it glides down as before
+                            else -> drawers.snap(false) // another screen: at once
+                        }
+                    }
+                    LaunchedEffect(panelOpen) { panel.settle(panelOpen) }
+                    val drawersShown by remember { derivedStateOf { drawers.progress > 0f } }
+                    val homeCovered by remember { derivedStateOf { drawers.progress >= 1f && !drawers.held } }
+                    val panelShown by remember { derivedStateOf { panel.progress > 0f } }
+
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
                     // Personnaliser's text size: every text grows, the icons stay as they are.
                     val density = LocalDensity.current
@@ -294,12 +320,16 @@ class MainActivity : ComponentActivity() {
                         LocalLook provides model.prefs, LocalDensity provides scaled,
                     ) {
                       Box(
-                          Modifier.fillMaxSize().carryHost(carry) { pkg, at ->
+                          Modifier.fillMaxSize()
+                              .onSizeChanged { drawers.height = it.height * 0.4f; panel.height = it.height * 0.5f }
+                              .curtainTouch(drawers, panel)
+                              .carryHost(carry) { pkg, at ->
                               drop(model, carry, pkg, at, onStore = { sheet = Sheet.Store(it) })?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                           },
                       ) {
                         AnimatedContent(
-                            targetState = screen,
+                            // The drawers are a curtain over the home (below), not a screen of their own here.
+                            targetState = if (screen == Screen.Drawers) Screen.Home else screen,
                             transitionSpec = {
                                 if (targetState != Screen.Home) {
                                     (slideInVertically { it / 3 } + fadeIn()) togetherWith fadeOut()
@@ -310,7 +340,8 @@ class MainActivity : ComponentActivity() {
                             label = "screen",
                         ) { current ->
                             when (current) {
-                                Screen.Home -> HomeScreen(
+                                Screen.Home, Screen.Drawers -> if (!homeCovered) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - drawers.progress }) {
+                                  HomeScreen(
                                     model,
                                     onOpenDrawers = { query = ""; screen = Screen.Drawers },
                                     onSettings = { query = ""; screen = Screen.Settings },
@@ -320,13 +351,9 @@ class MainActivity : ComponentActivity() {
                                     onLater = { later = true },
                                     onSecurity = { query = ""; securityFrom = Screen.Home; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
                                     onPullDown = { panelOpen = true },
-                                )
-                                Screen.Drawers -> DrawersScreen(
-                                    model, query, { query = it },
-                                    onClose = { query = ""; screen = Screen.Home },
-                                    onAppMenu = { sheet = Sheet.App(it) },
-                                    onEditDrawer = { sheet = Sheet.Drawer(it) },
-                                )
+                                    curtains = homeCurtains,
+                                  )
+                                }
                                 Screen.Settings -> SettingsScreen(
                                     model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome,
                                     onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
@@ -361,6 +388,22 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // Raised over the home as far as the thumb holds it.
+                        if (drawersShown || screen == Screen.Drawers) Box(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                translationY = (1f - drawers.progress) * drawers.height
+                                alpha = drawers.progress
+                            },
+                        ) {
+                            DrawersScreen(
+                                model, query, { query = it },
+                                onClose = { query = ""; screen = Screen.Home },
+                                onAppMenu = { sheet = Sheet.App(it) },
+                                onEditDrawer = { sheet = Sheet.Drawer(it) },
+                                curtain = drawers,
+                            )
+                        }
+
                         CarriedTile(carry)
                       }
 
@@ -372,7 +415,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         BackHandler(enabled = panelOpen) { panelOpen = false }
-                        if (panelOpen) QuickPanel(
+                        if (panelOpen || panelShown) QuickPanel(
                             onClose = { panelOpen = false },
                             onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
                             bubble = model.prefs.claudeBubble,
@@ -383,6 +426,7 @@ class MainActivity : ComponentActivity() {
                                 if (!Device.canShowOver(context)) Installed.start(context, Device.showOverSettings(context))
                                 else app.wuos.bubble.ClaudeBubble.show(context)
                             },
+                            curtain = panel,
                         )
                     }
                 }

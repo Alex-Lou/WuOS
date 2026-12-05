@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -69,22 +70,28 @@ import java.time.format.DateTimeFormatter
  * and the phone's notifications once « accès aux notifications » is granted.
  */
 @Composable
-fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean, onBubble: () -> Unit) {
+fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean, onBubble: () -> Unit, curtain: Curtain) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { Torch.init(context) }
     // Re-checked each time the panel opens (the user may have just granted access).
     var granted by remember { mutableStateOf(notificationAccessGranted(context)) }
     LaunchedEffect(Unit) { granted = notificationAccessGranted(context) }
 
-    Box(Modifier.fillMaxSize()) {
+    // A curtain: up anywhere closes it (once the list is at its end), following the thumb both ways.
+    // Drawn over the home's root: it watches its own touches, so the panel is never left half-way.
+    Box(Modifier.fillMaxSize().curtainTouch(curtain).verticalThumb(curtain) { curtain.drag(it) }) {
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
+            Modifier.fillMaxSize().graphicsLayer { alpha = curtain.progress }.background(Color.Black.copy(alpha = 0.5f))
                 .clickable(onClickLabel = "Fermer le panneau", role = Role.Button, indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClose() },
         )
         Column(
-            Modifier.fillMaxWidth().statusBarsPadding()
+            Modifier.fillMaxWidth()
+                .onSizeChanged { curtain.height = it.height.toFloat() }
+                .graphicsLayer { translationY = -(1f - curtain.progress) * size.height }
+                .statusBarsPadding()
                 .clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
                 .background(Wu.elev1)
+                .nestedScroll(curtain.nested)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
                 .verticalScroll(rememberScrollState()),
         ) {

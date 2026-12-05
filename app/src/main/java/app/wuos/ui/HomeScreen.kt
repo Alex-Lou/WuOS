@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -109,6 +109,7 @@ fun HomeScreen(
     onLater: () -> Unit = {},
     onSecurity: () -> Unit = {},
     onPullDown: () -> Unit = {},
+    curtains: HomeCurtains? = null,
 ) {
     val context = LocalContext.current
     // The discreet cross to leave WuOS, for a few seconds after a double tap at the top right.
@@ -131,14 +132,8 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .pointerInput(Unit) {
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
-                    onVerticalDrag = { _, dy -> total += dy },
-                    onDragEnd = { if (total < -60.dp.toPx()) onOpenDrawers() else if (total > 60.dp.toPx()) onPullDown() },
-                )
-            }
+            // Up raises the drawers, down pulls the panel, following the thumb both ways (from anywhere, past the list's ends).
+            .then(if (curtains == null) Modifier else Modifier.nestedScroll(curtains.nested).verticalThumb(curtains) { curtains.move(it) })
             // A double tap on the background: the camera; at the top right, the cross to leave WuOS.
             .pointerInput(Unit) {
                 detectTapGestures(onDoubleTap = { at ->

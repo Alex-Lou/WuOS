@@ -1,12 +1,6 @@
 package app.wuos.ui
 
-import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.geometry.Offset
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -96,37 +90,19 @@ fun DrawersScreen(
     onClose: () -> Unit,
     onAppMenu: (String) -> Unit,
     onEditDrawer: (String?) -> Unit,
+    curtain: Curtain,
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(OURS) }
     var all by rememberSaveable { mutableStateOf(false) }
-    val density = LocalDensity.current
-    // Swiped down, the list already at its top (or on the title): back to the home, as a swipe up opened it.
-    val closeBy = remember(density) { with(density) { 90.dp.toPx() } }
-    val pull = remember(onClose) {
-        object : NestedScrollConnection {
-            var down = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) down = if (available.y > 0f) down + available.y else 0f
-                return Offset.Zero
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (down > closeBy) onClose()
-                down = 0f
-                return Velocity.Zero
-            }
-        }
-    }
     val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
     val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
 
     val rows = drawerFronts(model, shelves, rest)
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().nestedScroll(pull)
-            .pointerInput(onClose) {
-                var total = 0f
-                detectVerticalDragGestures(onDragStart = { total = 0f }, onVerticalDrag = { _, dy -> total += dy }, onDragEnd = { if (total > closeBy) onClose() })
-            },
+        // A curtain: down anywhere closes it (once the list is at its top), following the thumb both ways.
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().nestedScroll(curtain.nested)
+            .verticalThumb(curtain) { curtain.drag(it) },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (all) "Toutes les apps" else "Tiroirs", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
