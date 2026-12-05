@@ -78,7 +78,7 @@ object Maze {
     data class Part(val text: String, val bold: Boolean = false)
 
     fun sentence(e: Event): List<Part> {
-        val account = e.account ?: "?"
+        val account = e.account?.let(::shownName) ?: "?"
         val detail = e.detail.orEmpty()
         fun p(t: String) = Part(t)
         fun b(t: String) = Part(t, bold = true)
@@ -89,7 +89,7 @@ object Maze {
             "UNKNOWN_USER" -> listOf(p("🕵️ Quelqu'un a tenté le nom « ${e.username ?: "?"} » → "), b("refusé"), p(" au mot de passe"))
             "LOGIN_FAILED" -> listOf(p("🔑 Mauvais mot de passe pour "), b(account), p(" → refusé"))
             "PASSWORD_CHANGE_FAILED" -> listOf(p("🔑 Changement de mot de passe "), b("refusé"), p(" pour $account"))
-            "LOCKED" -> listOf(p("🔒 Compte « ${e.username ?: account} » "), b("verrouillé"), p(" : trop d'essais"))
+            "LOCKED" -> listOf(p("🔒 Compte « ${e.username?.let(::shownName) ?: account} » "), b("verrouillé"), p(" : trop d'essais"))
             "LOGIN_OK" -> buildList {
                 add(p("💚 ")); add(b(account)); add(p(" est entré" + (e.device?.let { " · $it" } ?: "")))
                 e.location?.takeIf { it.isNotBlank() }?.let { add(p(" · 📍 $it")) }

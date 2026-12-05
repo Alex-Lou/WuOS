@@ -191,3 +191,6 @@ data class EntryRequest(
 
 @Serializable
 data class DevicesView(val manager: Boolean = false, val requests: List<EntryRequest> = emptyList())
+
+/** A name of the server shown on screen: « Ilya » (the account's name on the server, kept there) is shown « Cybwu ». */
+fun shownName(name: String): String = if (name.equals("Ilya", ignoreCase = true)) "Cybwu" else name

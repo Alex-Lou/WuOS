@@ -37,7 +37,7 @@ object Family {
     )
 
     /** WuOS's own apps shown among ours (same name and icon as in the other drawers): a tap opens them inside WuOS. */
-    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages")
+    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande")
 
     val packages: List<String> = apps.map { it.pkg }
 

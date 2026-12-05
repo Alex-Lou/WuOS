@@ -64,6 +64,7 @@ object Corrector {
      * address, a #tag), or [kept] (the word put back with ⌫ just before).
      */
     fun fixLast(before: CharSequence, kept: String? = null): Fix? {
+        elided(before)?.let { if (it.word.lowercase() != kept) return it }
         val word = before.takeLastWhile { it.isLetter() }.toString()
         if (word.length < 2) return null
         val previous = before.getOrNull(before.length - word.length - 1)
@@ -72,6 +73,26 @@ object Corrector {
         if (lower == kept) return null
         val target = words[lower] ?: return null
         return Fix(word, shapedLike(target, word))
+    }
+
+    /** The letters that lose their vowel before a vowel: « t en » is t'en. A lone one of these is never a word. */
+    private val ELIDING = setOf("c", "d", "j", "l", "m", "n", "s", "t", "qu")
+
+    /**
+     * « t en » → t'en, « j ai » → j'ai, « c etait » → c'était: a lone [ELIDING]
+     * then a word that starts with a vowel or h (that word also fixed by the list).
+     */
+    private fun elided(before: CharSequence): Fix? {
+        val word = before.takeLastWhile { it.isLetter() }.toString()
+        if (word.isEmpty() || word[0].lowercaseChar() !in "aeiouyhàâéèêîôû") return null
+        val rest = before.dropLast(word.length)
+        if (!rest.endsWith(" ")) return null
+        val head = rest.dropLast(1).takeLastWhile { it.isLetter() }.toString()
+        if (head.lowercase() !in ELIDING) return null
+        val previous = before.getOrNull(rest.length - 2 - head.length)
+        if (previous != null && !previous.isWhitespace() && previous !in BEFORE) return null
+        val fixed = words[word.lowercase()]?.let { shapedLike(it, word) } ?: word
+        return Fix("$head $word", "$head'$fixed")
     }
 
     /** « Ca » → « Ça », « CA » → « ÇA »: the capitals of what was typed. */

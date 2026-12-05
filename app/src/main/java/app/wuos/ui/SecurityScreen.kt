@@ -204,7 +204,7 @@ private fun SignIn(store: SecurityStore) {
         // This phone not trusted yet: one yes from a trusted device, once, and it stays trusted.
         store.awaitingYes?.let { a ->
             Text(
-                "Premier passage de ce téléphone : en attente d'un oui" + (a.approver?.let { " de $it" } ?: " (MemoCat, sur un appareil de confiance)") +
+                "Premier passage de ce téléphone : en attente d'un oui" + (a.approver?.let { " de ${app.wuos.security.shownName(it)}" } ?: " (MemoCat, sur un appareil de confiance)") +
                     (a.code?.let { ". Numéro à vérifier : $it" } ?: "") + ". Une fois accordé, il ne sera plus demandé.",
                 color = Amber, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp),
             )
@@ -277,7 +277,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}, onOp
         item { DbIpCredit(Modifier.padding(top = 18.dp)) }
         item {
             Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Connecté : ${store.username.orEmpty()}", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("Connecté : ${app.wuos.security.shownName(store.username.orEmpty())}", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { store.signOut() }) { Text("Se déconnecter", color = Wu.text2, fontFamily = Fonts.body) }
             }
         }
@@ -326,7 +326,7 @@ fun SuccessesList(events: List<Event>, now: Instant, zone: ZoneId) {
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Wu.line))
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("💚 " + (e.account ?: e.username ?: "?"), color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text("💚 " + app.wuos.security.shownName(e.account ?: e.username ?: "?"), color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         Text(Feed.ago(e.at, now, zone), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
                     }
                     e.device?.let { Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp) }
@@ -544,8 +544,8 @@ private fun EventRow(e: Event, now: Instant, zone: ZoneId, fresh: Boolean) {
                 Text(Feed.ago(e.at, now, zone), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
             }
             val who = listOfNotNull(
-                e.username?.let { "« $it »" },
-                e.account?.let { "compte $it" },
+                e.username?.let { "« ${app.wuos.security.shownName(it)} »" },
+                e.account?.let { "compte ${app.wuos.security.shownName(it)}" },
                 Feed.resultName(e.result),
             ).joinToString(" · ")
             Text(who, color = color, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -686,7 +686,7 @@ fun EntryRequestCard(store: SecurityStore, r: app.wuos.security.EntryRequest, no
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            (r.account.ifBlank { "Quelqu'un" }) + " veut entrer", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Black, fontSize = 24.sp,
+            (app.wuos.security.shownName(r.account).ifBlank { "Quelqu'un" }) + " veut entrer", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Black, fontSize = 24.sp,
             modifier = Modifier.semantics { heading() },
         )
         if (r.label.isNotBlank()) Text(r.label, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp)
