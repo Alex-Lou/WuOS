@@ -497,6 +497,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val choice = KeyboardChoice.load(this)
         applyLook(choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null) } ?: prefs)
         state.style = choice.style
+        state.custom = choice.custom
         takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard

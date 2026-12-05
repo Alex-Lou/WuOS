@@ -45,6 +45,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -130,6 +132,7 @@ class KeyboardState {
     var globe by mutableStateOf(false)
     /** The style chosen in Personnaliser, or with ☺ held down (in the theme's colours). */
     var style by mutableStateOf(KeyboardStyle.MATCHED)
+    var custom by mutableStateOf(CustomKeys())
     /** The last copies (3 at most, newest first), offered to paste until pasted or ✕. */
     var clips by mutableStateOf<List<ClipItem>>(emptyList())
     /** A word shown a moment on the space bar (the new style's name). */
@@ -175,7 +178,7 @@ private class Drop(val x: Float, val y: Float, val start: Long)
 
 @Composable
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
-    val bg = keyLook(state.style).bg
+    val bg = keyLook(state.style, custom = state.custom).fill
     Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
         val proposal = state.proposal
         val clips = state.clips
@@ -404,7 +407,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         val gx = GAP_X.toPx()
         val gy = GAP_Y.toPx()
         val r = CornerRadius(RADIUS.toPx())
-        val look = keyLook(state.style)
+        val look = keyLook(state.style, custom = state.custom)
         val keyFill = look.key
         val specialFill = look.special
         for (k in placed) {
@@ -737,13 +740,38 @@ internal class KeyLook(
     val bg: Color, val key: Color, val special: Color, val action: Color, val actionGradient: Boolean,
     val text: Color, val specialText: Color, val actionText: Color,
     val light: Boolean, val glass: Boolean = true, val glow: Color? = null, val bold: Boolean = false,
+    /** A background of two colours (« Sur mesure »), else [bg] alone. */
+    val bgBrush: Brush? = null,
 )
 
+/** The keyboard's background: its gradient, or its colour. */
+internal val KeyLook.fill: Brush get() = bgBrush ?: SolidColor(bg)
+
+/** Black or white letters, whichever reads better on [c]. */
+private fun inkOn(c: Color) = if (c.luminance() > 0.45f) Color(0xFF111111) else Color.White
+
+/** The « Sur mesure » style: its own colours, no theme. */
+internal fun customLook(c: CustomKeys): KeyLook {
+    val top = Color(c.top.toInt()); val bottom = Color(c.bottom.toInt())
+    val key = Color(c.key.toInt()); val special = Color(c.special.toInt()); val action = Color(c.action.toInt())
+    val brush = when (c.way) {
+        GradientWay.DOWN -> Brush.verticalGradient(listOf(top, bottom))
+        GradientWay.ACROSS -> Brush.horizontalGradient(listOf(top, bottom))
+        GradientWay.DIAGONAL -> Brush.linearGradient(listOf(top, bottom), start = Offset.Zero, end = Offset.Infinite)
+    }
+    return KeyLook(
+        bg = lerp(top, bottom, 0.5f), key = key, special = special, action = action, actionGradient = false,
+        text = inkOn(key), specialText = inkOn(special), actionText = inkOn(action),
+        light = lerp(top, bottom, 0.5f).luminance() > 0.45f, bgBrush = brush,
+    )
+}
+
 /** The six styles, each in the colours of the theme chosen in WuOS. */
-internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette): KeyLook {
+internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, custom: CustomKeys = CustomKeys()): KeyLook {
     val light = p.light
     val matchedKey = lerp(p.surface, p.text, if (light) 0f else 0.07f)
     return when (style) {
+        KeyboardStyle.CUSTOM -> customLook(custom)
         KeyboardStyle.MATCHED -> KeyLook(
             bg = lerp(p.bg, p.surface, 0.55f), key = matchedKey,
             special = lerp(p.surface, p.text, if (light) 0.1f else 0.02f), action = p.accent, actionGradient = false,

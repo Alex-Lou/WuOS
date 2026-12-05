@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wuos.keyboard.fill
 import app.wuos.home.Prefs
 import app.wuos.apps.BubbleShapes
 import androidx.compose.ui.graphics.asComposePath
@@ -921,12 +922,15 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · $colours", open, onToggle) {
         MonoLabel("Style", Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
         IconDropdown(app.wuos.keyboard.KeyboardStyle.entries.map { it to it.label }, choice.style, { set(choice.copy(style = it)) }) { st ->
-            MiniKeys(app.wuos.keyboard.keyLook(st, palette))
+            MiniKeys(app.wuos.keyboard.keyLook(st, palette, choice.custom))
         }
-        Toggle("Mêmes couleurs que WuOS", choice.theme == null) { same ->
+        if (choice.style == app.wuos.keyboard.KeyboardStyle.CUSTOM) {
+            MonoLabel("Couleurs", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+            CustomKeysEditor(choice.custom) { set(choice.copy(custom = it)) }
+        } else Toggle("Mêmes couleurs que WuOS", choice.theme == null) { same ->
             set(choice.copy(theme = if (same) null else prefs.theme))
         }
-        if (choice.theme != null) {
+        if (choice.style != app.wuos.keyboard.KeyboardStyle.CUSTOM && choice.theme != null) {
             IconDropdown(themeNames, choice.theme, { set(choice.copy(theme = it)) }) { t ->
                 MiniKeys(app.wuos.keyboard.keyLook(choice.style, prefs.copy(theme = t, accent = null, accent2 = null).palette()))
             }
@@ -938,7 +942,7 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
 /** A style in small: three keys and the action key, on the keyboard's background. */
 @Composable
 private fun MiniKeys(look: app.wuos.keyboard.KeyLook) {
-    Canvas(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(look.bg)) {
+    Canvas(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(look.fill)) {
         val w = size.width * 0.88f / 4.36f
         val h = size.height * 0.55f
         val top = (size.height - h) / 2
