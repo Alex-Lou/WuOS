@@ -166,6 +166,7 @@ class MailStore(context: Context) {
                 Jmap.createdId(answers["c"], "draft")?.let { runCatching { c.call(Jmap.destroy(s.accountId, listOf(it))) } }
                 throw MailError("send", error)
             }
+            true // Sent: work{} must not end on null, or a mail sent is reported as not sent.
         } ?: run { error = problem ?: "Non envoyé" }
         return error
     }
