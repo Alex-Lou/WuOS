@@ -1,5 +1,6 @@
 package app.wuos.mail
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,14 +18,17 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /** Someone in a mail: a name (may be empty) and an address. */
+@Serializable
 data class Address(val name: String, val email: String) {
     val shown: String get() = name.ifBlank { email }
 }
 
 /** A folder of the account; [role] « inbox », « sent », « drafts », « trash », « archive », « junk », or null for one made by hand. */
+@Serializable
 data class Mailbox(val id: String, val name: String, val role: String?, val unread: Int, val total: Int)
 
 /** A mail in a list: enough to show its line. [at]: when it arrived (ISO, UTC). */
+@Serializable
 data class MailLine(
     val id: String, val subject: String, val from: Address?, val at: String, val preview: String,
     val unread: Boolean, val flagged: Boolean, val mailboxIds: Set<String>,

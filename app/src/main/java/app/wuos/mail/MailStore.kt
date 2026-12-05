@@ -43,6 +43,18 @@ class MailStore(context: Context) {
     private var lastSweep = 0L
     /** The last move, to undo it: each mail with the folders it was in. */
     private var undoable: Map<String, Set<String>> = emptyMap()
+    /** What was last read, kept on the phone: shown at once on opening, before the server answers. */
+    private val cacheFile = java.io.File(app.filesDir, "mail_cache.json")
+    private var cache: MailCache? = null
+
+    init {
+        cache = MailCache.decode(runCatching { cacheFile.takeIf { it.exists() }?.readText() }.getOrNull(), email)
+        cache?.let { c ->
+            mailboxes = c.mailboxes
+            current = mailboxes.firstOrNull { it.id == c.current } ?: mailboxes.firstOrNull { it.role == "inbox" }
+            lines = current?.let { c.lines[it.id] }.orEmpty()
+        }
+    }
 
     fun role(role: String) = mailboxes.firstOrNull { it.role == role }
     /** Whether [who] is this account (one's own mails, in Envoyés or a conversation). */
@@ -73,6 +85,8 @@ class MailStore(context: Context) {
         MailWatch.stop(app)
         account.login = null
         client = null
+        cache = null
+        cacheFile.delete()
         email = null
         mailboxes = emptyList(); lines = emptyList(); current = null; opened = null; identity = null
     }
@@ -85,7 +99,11 @@ class MailStore(context: Context) {
         loadLines()
     }
 
-    suspend fun show(mailbox: Mailbox) { current = mailbox; search = ""; work { loadLines() } }
+    suspend fun show(mailbox: Mailbox) {
+        current = mailbox; search = ""
+        cache?.lines?.get(mailbox.id)?.let { lines = it }
+        work { loadLines() }
+    }
 
     suspend fun find(text: String) { search = text; work { loadLines() } }
 
@@ -281,6 +299,7 @@ class MailStore(context: Context) {
         // Favoris: not a folder on the server, the mails with a star (seen across folders).
         mailboxes = (read + Mailbox(FAV, "Favoris", "flagged", 0, 0)).sortedWith(compareBy({ order(it.role) }, { it.name.lowercase() }))
         current = current?.let { cur -> mailboxes.firstOrNull { it.id == cur.id } }
+        keep()
     }
 
     private fun loadLines() {
@@ -292,6 +311,18 @@ class MailStore(context: Context) {
             .let { l -> if (fav) l.filter { it.mailboxIds.none { b -> b in out } } else l }
         // Seen in the list: no notification for them afterwards.
         MailWatch.saw(app, lines.filter { it.unread }.map { it.id })
+        keep()
+    }
+
+    /** Writes what is shown to the phone (not a search: that is not a folder's list). Called off the main thread. */
+    private fun keep() {
+        val address = email ?: return
+        val box = current?.id
+        val old = cache?.takeIf { it.email.equals(address, ignoreCase = true) } ?: MailCache(address)
+        val kept = if (box != null && search.isBlank()) old.lines + (box to lines) else old.lines
+        val c = MailCache(address, mailboxes, box, kept.filterKeys { id -> mailboxes.any { it.id == id } })
+        cache = c
+        runCatching { cacheFile.writeText(c.encode()) }
     }
 
     /** Runs [block] off the main thread; its result, or null with [problem] said in words. */
