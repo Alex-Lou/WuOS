@@ -30,6 +30,9 @@ class MailStore(context: Context) {
     var lines by mutableStateOf<List<MailLine>>(emptyList())
         private set
     var opened by mutableStateOf<Mail?>(null)
+    /** The conversation of the mail opened: what was written with the same person, oldest first (empty until read). */
+    var thread by mutableStateOf<List<Mail>>(emptyList())
+        private set
     var search by mutableStateOf("")
     var busy by mutableStateOf(false)
         private set
@@ -120,6 +123,27 @@ class MailStore(context: Context) {
         }
     }
 
+    /** Who a mail's conversation is with: its sender, or for one's own, the first it went to. */
+    fun personOf(m: Mail): Address? = if (isMe(m.from)) m.to.firstOrNull() else m.from
+
+    /** The conversation of [mail] (not what is in the bin or junk); what was unread in it becomes read. */
+    suspend fun loadThread(mail: Mail) = work {
+        val who = personOf(mail) ?: return@work
+        val c = client!!
+        val s = c.session()
+        val out = setOfNotNull(role("trash")?.id, role("junk")?.id)
+        val mails = Jmap.readMails(c.call(*Jmap.conversation(s.accountId, who.email)).getValue("cg"))
+            .filter { m -> m.id == mail.id || m.mailboxIds.none { it in out } }
+        if (opened?.id != mail.id) return@work // Left meanwhile.
+        thread = mails
+        val unread = mails.filter { it.unread && it.id != mail.id }.map { it.id }
+        if (unread.isNotEmpty()) {
+            c.call(Jmap.update(s.accountId, unread.associateWith { Jmap.seen(true) }))
+            lines = lines.map { if (it.id in unread) it.copy(unread = false) else it }
+            loadFolders()
+        }
+    }
+
     /** A mail by its id (from its notification); it becomes read. */
     suspend fun openById(id: String) = work {
         val c = client!!
@@ -196,10 +220,13 @@ class MailStore(context: Context) {
     /** Moves [ids] to [to] (undoable with [undo]); out of the list shown. */
     suspend fun move(ids: Collection<String>, to: Mailbox) = work {
         val c = client!!
-        val before = lines.filter { it.id in ids }.associate { it.id to it.mailboxIds }
+        // Where they were, to undo: from the list, else from the conversation or the mail opened.
+        val before = (thread + listOfNotNull(opened)).filter { it.id in ids }.associate { it.id to it.mailboxIds } +
+            lines.filter { it.id in ids }.associate { it.id to it.mailboxIds }
         Jmap.setErrors(c.call(Jmap.update(c.session().accountId, ids.associateWith { Jmap.moveTo(to.id) })).values.firstOrNull())?.let { throw MailError("set", it) }
         undoable = before
         if (current?.id != to.id) lines = lines.filter { it.id !in ids }
+        if (to.role == "trash" || to.role == "junk") thread = thread.filter { it.id !in ids }
         if (opened?.id in ids) opened = null
         loadFolders()
     } != null
@@ -217,6 +244,7 @@ class MailStore(context: Context) {
         val c = client!!
         c.call(Jmap.update(c.session().accountId, ids.associateWith { Jmap.flagged(on) }))
         lines = lines.map { if (it.id in ids) it.copy(flagged = on) else it }
+        thread = thread.map { if (it.id in ids) it.copy(flagged = on) else it }
         if (current?.id == FAV && !on) lines = lines.filter { it.id !in ids }
     }
 
@@ -232,6 +260,7 @@ class MailStore(context: Context) {
         val c = client!!
         Jmap.setErrors(c.call(Jmap.destroy(c.session().accountId, ids.toList())).values.firstOrNull())?.let { throw MailError("set", it) }
         lines = lines.filter { it.id !in ids }
+        thread = thread.filter { it.id !in ids }
         if (opened?.id in ids) opened = null
         loadFolders()
     } != null

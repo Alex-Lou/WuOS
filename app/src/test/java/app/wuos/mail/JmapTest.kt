@@ -89,4 +89,11 @@ class JmapTest {
         assertEquals("<p><b>Ok</b></p>", rich["bodyValues"]!!.jsonObject["h"]!!.jsonObject["value"]!!.jsonPrimitive.content)
         assertEquals("b", rich["textBody"]!!.jsonArray[0].jsonObject["partId"]!!.jsonPrimitive.content)
     }
+
+    @Test fun aConversationIsEverythingFromOrToThePerson() {
+        val q = Jmap.conversation("a1", "anya@memocat.fr")[0].second["filter"]!!.jsonObject
+        assertEquals("OR", q["operator"]!!.jsonPrimitive.content)
+        val keys = q["conditions"]!!.jsonArray.map { it.jsonObject.keys.single() to it.jsonObject.values.single().jsonPrimitive.content }
+        assertEquals(listOf("from" to "anya@memocat.fr", "to" to "anya@memocat.fr"), keys)
+    }
 }

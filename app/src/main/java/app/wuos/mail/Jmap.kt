@@ -38,6 +38,7 @@ data class MailLine(
 data class Mail(
     val id: String, val subject: String, val from: Address?, val to: List<Address>, val cc: List<Address>, val at: String,
     val text: String, val html: Boolean, val messageId: String?, val references: List<String>, val mailboxIds: Set<String>,
+    val unread: Boolean = false, val flagged: Boolean = false,
 )
 
 /** Who sends: the account's identity (its address and name). */
@@ -158,14 +159,43 @@ object Jmap {
     fun open(account: String, id: String) = Triple("Email/get", buildJsonObject {
         put("accountId", account)
         putJsonArray("ids") { add(JsonPrimitive(id)) }
+        whole()
+    }, "o")
+
+    /**
+     * Everything written between this account and [email] (sent by them, or
+     * to them), the newest [limit], whole: a conversation shown as letters.
+     */
+    fun conversation(account: String, email: String, limit: Int = 30): Array<Triple<String, JsonObject, String>> = arrayOf(
+        Triple("Email/query", buildJsonObject {
+            put("accountId", account)
+            putJsonObject("filter") {
+                put("operator", "OR")
+                putJsonArray("conditions") {
+                    add(buildJsonObject { put("from", email) })
+                    add(buildJsonObject { put("to", email) })
+                }
+            }
+            putJsonArray("sort") { add(buildJsonObject { put("property", "receivedAt"); put("isAscending", false) }) }
+            put("limit", limit)
+        }, "cq"),
+        Triple("Email/get", buildJsonObject {
+            put("accountId", account)
+            putJsonObject("#ids") { put("resultOf", "cq"); put("name", "Email/query"); put("path", "/ids") }
+            whole()
+        }, "cg"),
+    )
+
+    /** What a mail opened needs: who, to whom, its text (plain and HTML), its thread, its folders, read or not. */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.whole() {
         putJsonArray("properties") {
-            listOf("id", "subject", "from", "to", "cc", "receivedAt", "messageId", "references", "textBody", "htmlBody", "bodyValues", "mailboxIds")
+            listOf("id", "subject", "from", "to", "cc", "receivedAt", "messageId", "references", "textBody", "htmlBody", "bodyValues", "mailboxIds", "keywords")
                 .forEach { add(JsonPrimitive(it)) }
         }
         put("fetchTextBodyValues", true)
         put("fetchHTMLBodyValues", true)
         put("maxBodyValueBytes", 512_000)
-    }, "o")
+    }
 
     /** Changes to mails: each id with the patch for it (« keywords/$seen »: true, « mailboxIds »: {…}). */
     fun update(account: String, patches: Map<String, JsonObject>) = Triple("Email/set", buildJsonObject {
@@ -248,8 +278,12 @@ object Jmap {
         )
     }
 
-    fun readMail(a: JsonObject): Mail? {
-        val m = a.list().firstOrNull() ?: return null
+    fun readMail(a: JsonObject): Mail? = readMails(a).firstOrNull()
+
+    /** The mails of an Email/get, oldest first. */
+    fun readMails(a: JsonObject): List<Mail> = a.list().map(::mailOf).sortedBy { it.at }
+
+    private fun mailOf(m: JsonObject): Mail {
         val values = m["bodyValues"]?.jsonObjectOrNull()
         fun bodyOf(key: String): Pair<String, Boolean>? {
             val parts = (m[key] as? JsonArray)?.map { it.jsonObject } ?: return null
@@ -264,6 +298,8 @@ object Jmap {
             m.str("receivedAt").orEmpty(), text, html,
             (m["messageId"] as? JsonArray)?.firstOrNull()?.str(), (m["references"] as? JsonArray)?.mapNotNull { it.str() }.orEmpty(),
             m["mailboxIds"]?.jsonObjectOrNull()?.keys.orEmpty(),
+            unread = m["keywords"]?.jsonObjectOrNull()?.let { "\$seen" !in it.keys } ?: false,
+            flagged = m["keywords"]?.jsonObjectOrNull()?.let { "\$flagged" in it.keys } ?: false,
         )
     }
 
