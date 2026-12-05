@@ -189,10 +189,10 @@ private fun mailPalette(os: Palette, mode: MailLook.Mode): Palette {
         MailLook.Mode.OS -> os
         MailLook.Mode.DARK -> Palettes.made(0xFF111214, null, argb(os.accent), argb(os.accent2))
         // Soft, never a glaring white: a grey page, cards only a little lighter.
-        MailLook.Mode.LIGHT -> Palettes.made(0xFFDCDDE2, null, argb(os.accent), argb(os.accent2)).let { p ->
+        MailLook.Mode.LIGHT -> Palettes.made(0xFFCDCED4, null, argb(os.accent), argb(os.accent2)).let { p ->
             p.copy(
-                elev1 = androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.10f), elev2 = androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.18f),
-                surface = androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.14f),
+                elev1 = androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.07f), elev2 = androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.12f),
+                surface = androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.09f),
             )
         }
     }
