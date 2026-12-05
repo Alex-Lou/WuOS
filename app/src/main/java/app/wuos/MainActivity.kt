@@ -55,6 +55,7 @@ import app.wuos.apps.Family
 import app.wuos.apps.Installed
 import app.wuos.home.FAVORITES_MAX
 import app.wuos.system.Device
+import app.wuos.system.Safety
 import app.wuos.ui.Carry
 import app.wuos.ui.CarriedTile
 import app.wuos.ui.LocalCarry
@@ -107,11 +108,20 @@ class MainActivity : ComponentActivity() {
     /** In front or not (an installer's or a scan's window over WuOS): the updates wait for it. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        model.front.value = hasFocus
+        if (!rescue) model.front.value = hasFocus
+    }
+
+    /** WuOS crashed twice in a few minutes ([Safety]): only the rescue screen, and Home opens Android's. */
+    private var rescue = false
+
+    private fun androidHome() {
+        val other = Safety.otherHome(this)
+        if (other == null || runCatching { startActivity(other) }.isFailure) Installed.start(this, Device.homeSettings)
     }
 
     override fun onResume() {
         super.onResume()
+        if (rescue) return
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
         // the Home button then only brings this app back, and Android doesn't treat it as
         // going home (videos can't shrink into their little floating window). Start again as
@@ -142,6 +152,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startedAsHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+        // A newer build: a fresh start, out of rescue.
+        Safety.newBuild(this, BuildConfig.BUILD_NUMBER)
+        rescue = Safety.inRescue(this)
+        if (rescue) {
+            app.wuos.bubble.ClaudeBubble.sync(this, false)
+            if (startedAsHome) androidHome()
+            setContent {
+                app.wuos.ui.RescueScreen(
+                    onAndroidHome = { androidHome() },
+                    onHomeSettings = { Installed.start(this, Device.homeSettings) },
+                    onRestart = { Safety.clear(this); recreate() },
+                )
+            }
+            return
+        }
         intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         intent?.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
         if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
@@ -363,6 +388,7 @@ class MainActivity : ComponentActivity() {
     /** The Home button, while WuOS is the home screen. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (rescue) { if (intent.hasCategory(Intent.CATEGORY_HOME)) androidHome(); return }
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         intent.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }

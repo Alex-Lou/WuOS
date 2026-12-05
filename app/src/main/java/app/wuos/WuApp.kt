@@ -10,6 +10,8 @@ class WuApp : Application() {
         super.onCreate()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            // First the safety net (extras off, rescue after two crashes), then the journal.
+            runCatching { app.wuos.system.Safety.crashed(this) }
             runCatching { Journal.error(this, "Plantage", "${thread.name} : " + Log.getStackTraceString(error).take(1500)) }
             previous?.uncaughtException(thread, error)
         }

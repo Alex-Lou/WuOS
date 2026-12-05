@@ -119,7 +119,8 @@ class BubbleService : Service() {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else startForeground(NOTE, notification())
         }.isSuccess
-        if (!shown || !android.provider.Settings.canDrawOverlays(this)) { stopSelf(); return }
+        // Restarted by Android after a crash of WuOS: it stays off ([app.wuos.system.Safety]).
+        if (!shown || !android.provider.Settings.canDrawOverlays(this) || app.wuos.system.Safety.bubblePaused(this)) { stopSelf(); return }
         ClaudeBubble.running = true
         owner.start()
         addBubble()

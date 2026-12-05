@@ -37,7 +37,8 @@ object ClaudeBubble {
     /** Bubble wanted and allowed: started if not there; not wanted: stopped. */
     fun sync(context: Context, on: Boolean) {
         val i = Intent(context, BubbleService::class.java)
-        if (on && Settings.canDrawOverlays(context)) {
+        // Switched off by a crash of WuOS, until switched on again in Réglages.
+        if (on && Settings.canDrawOverlays(context) && !app.wuos.system.Safety.bubblePaused(context)) {
             if (!running) runCatching { context.startForegroundService(i) }
         } else if (running) runCatching { context.stopService(i) }
     }
