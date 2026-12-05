@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.alpha
@@ -68,7 +72,12 @@ import java.time.ZoneId
 import app.wuos.home.Upcoming
 import app.wuos.system.Agenda
 import java.time.LocalDateTime
+import app.wuos.home.DOCK_MAX
 import app.wuos.home.FAVORITES_MAX
+import app.wuos.home.FREE_COLUMNS
+import app.wuos.home.dropOnFree
+import app.wuos.home.rest
+import app.wuos.home.shelves
 import app.wuos.home.Prefs
 import app.wuos.home.dismissFresh
 import app.wuos.home.drawerOf
@@ -200,12 +209,18 @@ fun HomeScreen(
         }
         SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onOpenDrawers)
 
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
+        val scroll = rememberScrollState()
+        val edges = remember { ScrollEdges() }
+        AutoScroll(scroll, edges)
+        Column(Modifier.weight(1f).onGloballyPositioned { edges.rect = it.boundsInRoot() }.verticalScroll(scroll).padding(horizontal = 16.dp).padding(top = 12.dp)) {
             if (onBecomeHome != null) BecomeHome(onBecomeHome, onLater)
             FreshApp(model, onAppMenu)
             Widgets(model, resumed, onSecurity)
             Favorites(model, onAppMenu)
             if (model.prefs.showFrequent) Frequent(model, onAppMenu)
+            FreeZone(model, onAppMenu)
+            Categories(model, onAppMenu)
+            Spacer(Modifier.height(12.dp))
         }
         val carry = LocalCarry.current
         val carrying = carry.active
@@ -269,12 +284,14 @@ private fun FreshApp(model: WuModel, onAppMenu: (String) -> Unit) {
                 }
             }
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Favourites full: on the home all the same, in the free zone.
                 val favFull = layout.favorites.size >= FAVORITES_MAX && pkg !in layout.favorites
-                FreshChoice("Favoris", Modifier.weight(1f), enabled = !favFull) {
-                    model.update(dismissFresh(dropOnFavorites(model.layout, pkg, model.layout.favorites.size), pkg))
+                FreshChoice(if (favFull) "Accueil" else "Favoris", Modifier.weight(1f)) {
+                    val l = model.layout
+                    model.update(dismissFresh(if (favFull) dropOnFree(l, pkg, null) else dropOnFavorites(l, pkg, l.favorites.size), pkg))
                 }
                 FreshChoice("Barre du bas", Modifier.weight(1.3f)) {
-                    model.update(dismissFresh(dropOnDock(model.layout, pkg, model.layout.dock.size, model.prefs.dockSize), pkg))
+                    model.update(dismissFresh(dropOnDock(model.layout, pkg, model.layout.dock.size, DOCK_MAX), pkg))
                 }
                 FreshChoice("Ranger…", Modifier.weight(1f)) { done(); onAppMenu(pkg) }
                 FreshChoice("OK", Modifier.weight(0.7f), accent = true) { done() }
@@ -595,7 +612,176 @@ private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
     ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
 }
 
-/** The apps always at hand (4 or 5). Long-press and slide to reorder, long-press alone for the menu. */
+/** Where the home's scrolling part is on screen (not a state: read while carrying only). */
+private class ScrollEdges { var rect: androidx.compose.ui.geometry.Rect? = null }
+
+/**
+ * While an app is carried, the finger held near the top or the bottom of
+ * the home scrolls it, so the free zone and the categories below can be
+ * reached (the finger is the carry's then, it cannot scroll by itself).
+ */
+@Composable
+private fun AutoScroll(scroll: androidx.compose.foundation.ScrollState, edges: ScrollEdges) {
+    val carry = LocalCarry.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(carry.active) {
+        if (!carry.active) return@LaunchedEffect
+        val edge = with(density) { 64.dp.toPx() }
+        val fastest = with(density) { 14.dp.toPx() }
+        while (carry.active) {
+            androidx.compose.runtime.withFrameNanos { }
+            val r = edges.rect ?: continue
+            val y = carry.pointer.y
+            val by = when {
+                y > r.bottom - edge && y < r.bottom -> fastest * (1f - (r.bottom - y) / edge)
+                y < r.top + edge && y > r.top -> -fastest * (1f - (y - r.top) / edge)
+                else -> 0f
+            }
+            if (by != 0f) scroll.scrollBy(by)
+        }
+    }
+}
+
+/**
+ * The home's free zone: an app stays in the cell it was put in, the empty
+ * cells too, and there is always an empty row under the last one. Long-press
+ * and slide carries an app (to another cell, or anywhere else).
+ */
+@Composable
+private fun FreeZone(model: WuModel, onAppMenu: (String) -> Unit) {
+    val context = LocalContext.current
+    val carry = LocalCarry.current
+    val hand = carryFrom(Zone.FREE)
+    val free = model.layout.free
+    val byPkg = remember(model.apps) { model.apps.associateBy { it.pkg } }
+    val apps = remember(free, byPkg) { free.mapNotNull { p -> p?.let(byPkg::get) } }
+    val cells = (free.size / FREE_COLUMNS + 1) * FREE_COLUMNS
+    val tile = LocalTileSizes.current.tile
+    MonoLabel("Zone libre", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
+    if (apps.isEmpty() && !carry.active) {
+        Text(
+            "Glisse une app ici : elle reste à la place où tu la poses.",
+            color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+        )
+    }
+    val shape = RoundedCornerShape(18.dp)
+    val target = if (carry.active && carry.zoneAt(carry.pointer) == Zone.FREE) carry.freeCellAt(carry.pointer) else null
+    Box(Modifier.fillMaxWidth().dropZone(Zone.FREE, shape).padding(vertical = 6.dp)) {
+        ReorderTiles(
+            apps, key = { it.pkg }, label = { it.label },
+            onOpen = { model.open(context, it.pkg) },
+            onMenu = { onAppMenu(it.pkg) },
+            onReorder = null, // A slide carries it: to another cell, or elsewhere.
+            onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
+            register = carry.cells.getOrPut(Zone.FREE) { mutableMapOf() },
+            arrange = { list, cell ->
+                val shown = list.associateBy { it.pkg }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    (0 until cells).chunked(FREE_COLUMNS).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            row.forEach { i ->
+                                val app = free.getOrNull(i)?.let { shown[it] }
+                                Box(
+                                    Modifier.width(tile).onGloballyPositioned { carry.freeCells[i] = it }
+                                        .then(if (i == target) Modifier.background(Wu.teal.copy(alpha = 0.16f), RoundedCornerShape(12.dp)) else Modifier),
+                                    contentAlignment = Alignment.TopCenter,
+                                ) {
+                                    if (app != null) cell(app) else TileFace("", dashed = true) { Box(Modifier.size(LocalTileSizes.current.icon)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
+    }
+}
+
+/**
+ * Every drawer at the bottom of the home, as cards (four of its icons,
+ * its name, how many): a touch opens it under the cards, one at a time.
+ * An app let go on a card is put away in it (off the home).
+ */
+@Composable
+private fun Categories(model: WuModel, onAppMenu: (String) -> Unit) {
+    val carry = LocalCarry.current
+    val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
+    val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
+    val fronts = drawerFronts(model, shelves, rest)
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    fun appsOf(id: String): List<String> = when (id) {
+        OURS -> model.ours.map { it.pkg }.filter { model.isInstalled(it) }
+        REST -> rest.map { it.pkg }
+        else -> shelves.firstOrNull { it.drawer.id == id }?.apps.orEmpty().map { it.pkg }
+    }
+    MonoLabel("Catégories", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
+    val over = if (carry.active && carry.zoneAt(carry.pointer) == Zone.SHELF) carry.shelfAt(carry.pointer) else null
+    Column(
+        Modifier.fillMaxWidth().onGloballyPositioned { carry.zones[Zone.SHELF] = it },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        fronts.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { f ->
+                    val shape = RoundedCornerShape(18.dp)
+                    val lit = open == f.id || over == f.id
+                    Column(
+                        Modifier.weight(1f).clip(shape).background(Wu.front)
+                            .border(if (over == f.id) 2.dp else 1.dp, if (lit) f.color else Wu.line, shape)
+                            // A place to put an app away (not « Applications »: ours stay there).
+                            .then(if (f.id != OURS) Modifier.onGloballyPositioned { carry.shelves[f.id] = it } else Modifier)
+                            .clickable(onClickLabel = if (open == f.id) "Fermer ${f.name}" else "Ouvrir ${f.name}", role = Role.Button) {
+                                open = if (open == f.id) null else f.id
+                            }
+                            .padding(10.dp),
+                    ) {
+                        val first = appsOf(f.id).take(4)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            (0 until 4).chunked(2).forEach { r ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    r.forEach { j ->
+                                        val p = first.getOrNull(j)
+                                        if (p != null) AppIcon(p, 22.dp, badge = false)
+                                        else Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(Wu.elev2))
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(f.color))
+                            Text(f.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).weight(1f))
+                            Text(f.count.toString(), color = Wu.muted, fontFamily = Fonts.digits, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        val o = fronts.firstOrNull { it.id == open }
+        if (o != null) {
+            val shape = RoundedCornerShape(18.dp)
+            Column(Modifier.fillMaxWidth().clip(shape).background(Wu.front).border(1.dp, o.color.copy(alpha = 0.45f), shape).padding(12.dp)) {
+                Text(o.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+                when (o.id) {
+                    OURS -> OurApps(model, onAppMenu)
+                    REST -> AppsGrid(model, rest, onAppMenu)
+                    else -> AppsGrid(
+                        model, shelves.firstOrNull { it.drawer.id == o.id }?.apps.orEmpty(), onAppMenu,
+                        empty = "Vide pour l'instant : glisse une app sur sa carte pour la ranger ici.",
+                        onReorder = { model.update(app.wuos.home.reorderDrawer(model.layout, o.id, it)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The apps always at hand: the dock grows with what is put in it, up to
+ * [DOCK_MAX]; at its fullest, icons alone (the names would be cut).
+ * Long-press and slide to reorder, long-press alone for the menu.
+ */
 @Composable
 private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
@@ -617,7 +803,8 @@ private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
         return
     }
     // A full dock: the tile under the carried app steps back (they will swap).
-    val full = model.layout.dock.size >= model.prefs.dockSize && carry.pkg !in model.layout.dock
+    val full = model.layout.dock.size >= DOCK_MAX && carry.pkg !in model.layout.dock
+    val bare = apps.size >= DOCK_MAX
     val target = if (carry.active && full && carry.zoneAt(carry.pointer) == Zone.DOCK) carry.nearest(Zone.DOCK, model.layout.dock, carry.pointer) else null
     ReorderTiles(
         apps, key = { it.pkg }, label = { it.label },
@@ -635,14 +822,14 @@ private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
         },
     ) { app ->
         val bump = app.pkg == target
-        TileFace(
-            app.label,
-            Modifier.graphicsLayer {
-                val s = if (bump) 0.84f else 1f
-                scaleX = s; scaleY = s
-                alpha = if (bump) 0.3f else if (carry.pkg == app.pkg) 0f else 1f
-            },
-        ) { AppIcon(app.pkg) }
+        val look = Modifier.graphicsLayer {
+            val s = if (bump) 0.84f else 1f
+            scaleX = s; scaleY = s
+            alpha = if (bump) 0.3f else if (carry.pkg == app.pkg) 0f else 1f
+        }
+        // Full: a little smaller, without names (TalkBack still says them).
+        if (bare) Box(look.padding(vertical = 8.dp)) { AppIcon(app.pkg, LocalTileSizes.current.icon * 0.88f) }
+        else TileFace(app.label, look) { AppIcon(app.pkg) }
     }
 }
 

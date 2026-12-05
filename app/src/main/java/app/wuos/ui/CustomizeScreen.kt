@@ -177,12 +177,6 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Toggle("Grandes icônes", prefs.bigIcons) { set(prefs.copy(bigIcons = it)) }
                 Toggle("Dessins des apps aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
-                Toggle("5 apps dans la barre du bas", prefs.dockSize == 5) { five ->
-                    val size = if (five) 5 else 4
-                    set(prefs.copy(dockSize = size))
-                    // A smaller dock: the apps beyond it leave the dock (they stay in their drawer).
-                    if (model.layout.dock.size > size) model.update(model.layout.copy(dock = model.layout.dock.take(size)))
-                }
             }
 
             KeyboardCategory(prefs, open == "keyboard") { toggle("keyboard") }

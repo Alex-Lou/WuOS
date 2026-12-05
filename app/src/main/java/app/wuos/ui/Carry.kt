@@ -18,20 +18,24 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.wuos.home.DOCK_MAX
 import app.wuos.home.dropOnDock
 import app.wuos.home.dropOnFavorites
+import app.wuos.home.dropOnFree
 import app.wuos.home.forgetUse
+import app.wuos.home.moveApp
 import app.wuos.home.offHome
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * The places of the home an app can be dropped on: the favourites, the
- * dock, and the two pockets shown while carrying (« Ranger », back to a
- * drawer; « Retirer », off the home). [FREQUENT] is only where an app can
- * be taken from (« Souvent utilisées »).
+ * dock, the free zone (a cell of it), the categories at the bottom (one
+ * of them: put away there), and the two pockets shown while carrying
+ * (« Ranger », back to a drawer; « Retirer », off the home). [FREQUENT] is
+ * only where an app can be taken from (« Souvent utilisées »).
  */
-enum class Zone { FAVORITES, DOCK, STORE, REMOVE, FREQUENT }
+enum class Zone { FAVORITES, DOCK, STORE, REMOVE, FREQUENT, FREE, SHELF }
 
 /**
  * An app carried from one place to another: out of a drawer, the
@@ -58,6 +62,12 @@ class Carry {
     /** The zones and their tiles, as laid out on screen (set by the home). */
     val zones = mutableMapOf<Zone, LayoutCoordinates>()
     val cells = mutableMapOf<Zone, MutableMap<String, LayoutCoordinates>>()
+
+    /** The free zone's cells, empty ones too, by their index. */
+    val freeCells = mutableMapOf<Int, LayoutCoordinates>()
+
+    /** The categories' cards at the bottom of the home, by drawer id. */
+    val shelves = mutableMapOf<String, LayoutCoordinates>()
 
     val active get() = pkg != null
 
@@ -94,6 +104,16 @@ class Carry {
     /** The tile of [zone] nearest to [at], left to right (the dock is one row). */
     fun nearest(zone: Zone, order: List<String>, at: Offset): String? =
         placed(zone, order).minByOrNull { (_, r) -> abs(r.center.x - at.x) }?.first
+
+    /** The free zone's cell under [at], else the nearest one. */
+    fun freeCellAt(at: Offset): Int? {
+        val shown = freeCells.mapNotNull { (i, c) -> rectOf(c)?.let { i to it } }
+        return (shown.firstOrNull { (_, r) -> r.contains(at) } ?: shown.minByOrNull { (_, r) -> (r.center - at).getDistanceSquared() })?.first
+    }
+
+    /** The category card under [at] (a little margin). */
+    fun shelfAt(at: Offset): String? =
+        shelves.entries.firstOrNull { (_, c) -> rectOf(c)?.inflate(6f)?.contains(at) == true }?.key
 }
 
 val LocalCarry = staticCompositionLocalOf { Carry() }
@@ -124,22 +144,27 @@ fun Modifier.carryHost(carry: Carry, onDrop: (pkg: String, at: Offset) -> Unit):
 /**
  * The carried app [pkg] is let go at [at]: on the favourites, before the
  * tile it is dropped before; on the dock, in its place (a full dock
- * swaps). On « Ranger »: off the home, then [onStore] asks which drawer.
- * On « Retirer »: off the home, or for one of « Souvent utilisées », not
- * suggested there any more. Anywhere else on the home: at the end of the
- * favourites (one taken from the home and let go elsewhere stays where it
- * was). False when the favourites are full and refused it.
+ * swaps); in the free zone, in the cell under the finger. On a category:
+ * off the home, put away in it. On « Ranger »: off the home, then
+ * [onStore] asks which drawer. On « Retirer »: off the home, or for one of
+ * « Souvent utilisées », not suggested there any more. Anywhere else on
+ * the home: at the end of the favourites (one taken from the home and let
+ * go elsewhere stays where it was). Full favourites never refuse it: it
+ * goes in the free zone. Gives what to tell, if anything.
  */
-fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset, onStore: (String) -> Unit = {}): Boolean {
+fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset, onStore: (String) -> Unit = {}): String? {
     val layout = model.layout
+    // Favourites full: in the free zone instead (an app let go always lands).
+    fun favoritesOrFree(index: Int): String? {
+        val next = dropOnFavorites(layout, pkg, index)
+        if (next !== layout || pkg in layout.favorites) { model.update(next); return null }
+        model.update(dropOnFree(layout, pkg, null))
+        return "Favoris pleins : posée dans la zone libre"
+    }
     when (carry.zoneAt(at)) {
-        Zone.FAVORITES -> {
-            val next = dropOnFavorites(layout, pkg, carry.insertIndex(Zone.FAVORITES, layout.favorites, at))
-            if (next === layout && pkg !in layout.favorites) return false
-            model.update(next)
-        }
+        Zone.FAVORITES -> return favoritesOrFree(carry.insertIndex(Zone.FAVORITES, layout.favorites, at))
         Zone.DOCK -> {
-            val size = model.prefs.dockSize
+            val size = DOCK_MAX
             val full = layout.dock.size >= size && pkg !in layout.dock
             val index = if (full) {
                 layout.dock.indexOf(carry.nearest(Zone.DOCK, layout.dock, at)).coerceAtLeast(0)
@@ -154,14 +179,21 @@ fun drop(model: WuModel, carry: Carry, pkg: String, at: Offset, onStore: (String
         }
         Zone.REMOVE -> model.update(if (carry.from == Zone.FREQUENT) forgetUse(layout, pkg) else offHome(layout, pkg))
         Zone.FREQUENT -> {} // Never a place to drop on.
+        Zone.FREE -> model.update(dropOnFree(layout, pkg, carry.freeCellAt(at)))
+        Zone.SHELF -> {
+            val id = carry.shelfAt(at) ?: return null
+            // Ours have their own drawer (« Applications »): never put in another one.
+            if (pkg in model.ourPackages) return "Nos apps restent dans Applications"
+            val drawer = layout.drawers.firstOrNull { it.id == id }
+            model.update(moveApp(forgetUse(offHome(layout, pkg), pkg), pkg, drawer?.id))
+            return "Rangée dans " + (drawer?.name ?: "Tout le reste")
+        }
         null -> {
-            if (carry.from == Zone.FAVORITES || carry.from == Zone.FREQUENT) return true
-            val next = dropOnFavorites(layout, pkg, layout.favorites.size)
-            if (next === layout && pkg !in layout.favorites) return false
-            model.update(next)
+            if (carry.from == Zone.FAVORITES || carry.from == Zone.FREQUENT || carry.from == Zone.FREE) return null
+            return favoritesOrFree(layout.favorites.size)
         }
     }
-    return true
+    return null
 }
 
 /** The carried tile, under the finger, a little bigger. */

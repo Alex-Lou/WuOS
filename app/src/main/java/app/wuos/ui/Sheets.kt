@@ -53,6 +53,7 @@ import app.wuos.home.editDrawer
 import app.wuos.home.moveApp
 import app.wuos.home.shiftDrawer
 import app.wuos.home.toggleDock
+import app.wuos.home.DOCK_MAX
 import app.wuos.home.toggleFavorite
 import app.wuos.home.toggleHidden
 
@@ -164,7 +165,7 @@ fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> U
             ) { model.install(context, pkg); onDismiss() }
         }
         val inDock = pkg in layout.dock
-        val dockSize = model.prefs.dockSize
+        val dockSize = DOCK_MAX
         Action(
             when {
                 inDock -> "Retirer du dock"

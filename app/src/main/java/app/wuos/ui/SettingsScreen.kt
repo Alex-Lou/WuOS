@@ -373,7 +373,7 @@ private fun Tidying(model: WuModel, fold: Fold) {
         if (confirm == RESORT) {
             Note("Les tiroirs sont refaits d'après le type de chaque app. Barre du bas, Favoris et apps masquées ne bougent pas.")
             Line("Oui, tout ranger à nouveau", color = Wu.danger) {
-                model.update(resort(model.layout, model.apps, model.ourPackages, model.prefs.dockSize))
+                model.update(resort(model.layout, model.apps, model.ourPackages, app.wuos.home.DOCK_START))
                 confirm = null
             }
             Line("Annuler", color = Wu.text2) { confirm = null }

@@ -219,16 +219,61 @@ class LayoutTest {
     }
 
     @Test fun theCameraJoinsTheDockOnce() {
-        val full4 = Layout(dock = listOf("a", "b", "c", "d"), favorites = listOf("cam", "x"))
-        val (l1, size1) = dockCamera(full4, "cam", 4)
+        val four = Layout(dock = listOf("a", "b", "c", "d"), favorites = listOf("cam", "x"), free = listOf(null, "cam"))
+        val l1 = dockCamera(four, "cam")
         assertEquals(listOf("a", "b", "c", "d", "cam"), l1.dock)
         assertEquals(listOf("x"), l1.favorites)
-        assertEquals(5, size1)
-        val roomy = Layout(dock = listOf("a", "b"))
-        assertEquals(listOf("a", "b", "cam") to 4, dockCamera(roomy, "cam", 4).let { it.first.dock to it.second })
-        val full5 = Layout(dock = listOf("a", "b", "c", "d", "e"))
-        assertEquals(full5 to 5, dockCamera(full5, "cam", 5))
-        assertEquals(l1 to 5, dockCamera(l1, "cam", 5))
+        assertEquals(emptyList<String?>(), l1.free)
+        assertSame(l1, dockCamera(l1, "cam"))
+        val full = Layout(dock = (1..DOCK_MAX).map { "d$it" })
+        assertSame(full, dockCamera(full, "cam"))
+    }
+
+    @Test fun freeZoneKeepsTheHoles() {
+        // Into an empty cell: there; past the end: grows, empty cells kept between.
+        var l = dropOnFree(Layout(), "a", 2)
+        assertEquals(listOf(null, null, "a"), l.free)
+        l = dropOnFree(l, "b", null)
+        assertEquals(listOf("b", null, "a"), l.free)
+        // No further than one row past the last cell.
+        assertEquals(listOf("b", null, "a", null, null, null, "c"), dropOnFree(l, "c", 99).free)
+        // Moved inside: its old cell empties; onto another app: they swap.
+        assertEquals(listOf(null, null, "a", null, "b"), dropOnFree(l, "b", 4).free)
+        assertEquals(listOf("a", null, "b"), dropOnFree(l, "b", 2).free)
+        // Empty cells at the end are not kept.
+        assertEquals(listOf("b"), offHome(l, "a").free)
+    }
+
+    @Test fun freeZoneTakesFromTheRestOfTheHome() {
+        val l = Layout(favorites = listOf("f", "g"), dock = listOf("d"), free = listOf("x"))
+        val fromFav = dropOnFree(l, "f", 1)
+        assertEquals(listOf("g"), fromFav.favorites)
+        assertEquals(listOf("x", "f"), fromFav.free)
+        // From the dock onto an app: that app goes to the first empty cell.
+        val fromDock = dropOnFree(l, "d", 0)
+        assertEquals(emptyList<String>(), fromDock.dock)
+        assertEquals(listOf("d", "x"), fromDock.free)
+        // Back to the favourites or the dock: out of the free zone.
+        assertEquals(emptyList<String?>(), dropOnFavorites(l, "x", 0).free)
+        assertEquals(emptyList<String?>(), dropOnDock(l, "x", 0, DOCK_MAX).free)
+        assertEquals(emptyList<String?>(), toggleFavorite(l, "x").free)
+    }
+
+    @Test fun aFullDockSwapsWithTheFreeZone() {
+        val dock = (1..DOCK_MAX).map { "d$it" }
+        // From the free zone: the replaced app takes its cell.
+        val l = dropOnDock(Layout(dock = dock, free = listOf(null, "x")), "x", 0, DOCK_MAX)
+        assertEquals(listOf("x") + dock.drop(1), l.dock)
+        assertEquals(listOf(null, "d1"), l.free)
+        // From a drawer, favourites full: the replaced app goes in the free zone, never off the home.
+        val full = Layout(dock = dock, favorites = (1..FAVORITES_MAX).map { "f$it" })
+        assertEquals(listOf("d2"), dropOnDock(full, "new", 1, DOCK_MAX).free)
+    }
+
+    @Test fun freeAppsAreNotSuggestedAsFrequent() {
+        val apps = listOf(AppInfo("a", "A"), AppInfo("b", "B"))
+        val l = Layout(uses = mapOf("a" to 3, "b" to 2), free = listOf("a"))
+        assertEquals(listOf("b"), frequent(l, apps, 8).map { it.pkg })
     }
 
     @Test fun offTheHomeAnAppLeavesFavouritesAndDockOnly() {

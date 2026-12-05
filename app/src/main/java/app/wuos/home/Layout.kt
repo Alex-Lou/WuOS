@@ -40,6 +40,8 @@ data class Drawer(val id: String, val name: String, val color: Int, val apps: Li
  * [uses]: how many times each app was opened from WuOS.
  * [favorites]: the apps you pinned on the home, in your order.
  * [fresh]: apps installed since, not yet looked at ("Nouvelle app" card).
+ * [free]: the home's free zone, cell by cell, [FREE_COLUMNS] a row; null:
+ * an empty cell (an app stays where it was put, the holes too).
  */
 @Serializable
 data class Layout(
@@ -50,10 +52,18 @@ data class Layout(
     val uses: Map<String, Int> = emptyMap(),
     val favorites: List<String> = emptyList(),
     val fresh: List<String> = emptyList(),
+    val free: List<String?> = emptyList(),
 )
 
 /** At most two rows of favourites on the home. */
 const val FAVORITES_MAX = 8
+
+/** The dock grows with what is put in it, up to this; it starts with [DOCK_START]. */
+const val DOCK_MAX = 6
+const val DOCK_START = 4
+
+/** The free zone's rows: as wide as the favourites' grid. */
+const val FREE_COLUMNS = 4
 
 /** A drawer ready to show: its installed, visible apps, in its order. */
 data class Shelf(val drawer: Drawer, val apps: List<AppInfo>)
@@ -149,14 +159,12 @@ fun placeNew(
 
 /**
  * The camera joins the dock, once (the shortcuts' bar is gone): at the
- * end if there is room, else the dock grows to 5; a dock of 5 already full
- * stays as it is. It leaves the favourites. Gives the layout and the dock's size.
+ * end if there is room; a full dock stays as it is. It leaves the
+ * favourites and the free zone.
  */
-fun dockCamera(layout: Layout, camera: String, dockSize: Int): Pair<Layout, Int> {
-    if (camera in layout.dock) return layout to dockSize
-    val size = if (layout.dock.size < dockSize) dockSize else Prefs.DOCK_SIZES.max()
-    if (layout.dock.size >= size) return layout to dockSize
-    return layout.copy(dock = layout.dock + camera, favorites = layout.favorites - camera) to size
+fun dockCamera(layout: Layout, camera: String): Layout {
+    if (camera in layout.dock || layout.dock.size >= DOCK_MAX) return layout
+    return layout.copy(dock = layout.dock + camera, favorites = layout.favorites - camera, free = layout.free.without(camera))
 }
 
 /** Starts the sorting afresh (drawers rebuilt from the suggestions); dock, hidden apps and uses are kept. */
@@ -188,7 +196,7 @@ fun rest(layout: Layout, installed: List<AppInfo>, ours: List<String>): List<App
  */
 fun frequent(layout: Layout, installed: List<AppInfo>, count: Int): List<AppInfo> =
     installed.filter {
-        (layout.uses[it.pkg] ?: 0) > 0 && it.pkg !in layout.hidden && it.pkg !in layout.favorites && it.pkg !in layout.dock
+        (layout.uses[it.pkg] ?: 0) > 0 && it.pkg !in layout.hidden && it.pkg !in layout.favorites && it.pkg !in layout.dock && it.pkg !in layout.free
     }
         .sortedWith(compareByDescending<AppInfo> { layout.uses[it.pkg] }.thenBy { sortKey(it.label) })
         .take(count)
@@ -228,20 +236,21 @@ fun favorites(layout: Layout, installed: List<AppInfo>): List<AppInfo> {
 fun toggleFavorite(layout: Layout, pkg: String): Layout = when {
     pkg in layout.favorites -> layout.copy(favorites = layout.favorites - pkg)
     layout.favorites.size >= FAVORITES_MAX -> layout
-    else -> layout.copy(favorites = layout.favorites + pkg)
+    else -> layout.copy(favorites = layout.favorites + pkg, free = layout.free.without(pkg))
 }
 
 /** The favourites' new order, as dragged on screen. */
 fun reorderFavorites(layout: Layout, shown: List<String>): Layout =
     layout.copy(favorites = shown + (layout.favorites - shown.toSet()))
 
-/** The dock's new order, as dragged on screen. */
-/** Off the home: out of the favourites and the dock (it stays in its drawer). */
-fun offHome(layout: Layout, pkg: String): Layout = layout.copy(favorites = layout.favorites - pkg, dock = layout.dock - pkg)
+/** Off the home: out of the favourites, the dock and the free zone (it stays in its drawer). */
+fun offHome(layout: Layout, pkg: String): Layout =
+    layout.copy(favorites = layout.favorites - pkg, dock = layout.dock - pkg, free = layout.free.without(pkg))
 
 /** Not suggested in « Souvent utilisées » any more: its count starts again from zero. */
 fun forgetUse(layout: Layout, pkg: String): Layout = layout.copy(uses = layout.uses - pkg)
 
+/** The dock's new order, as dragged on screen. */
 fun reorderDock(layout: Layout, shown: List<String>): Layout = layout.copy(dock = shown + (layout.dock - shown.toSet()))
 
 /** The "Nouvelle app" card was answered (or the app is gone). */
@@ -256,15 +265,16 @@ fun dropOnFavorites(layout: Layout, pkg: String, index: Int): Layout {
     val others = layout.favorites - pkg
     if (pkg !in layout.favorites && others.size >= FAVORITES_MAX) return layout
     val favorites = others.toMutableList().apply { add(index.coerceIn(0, size), pkg) }
-    return layout.copy(favorites = favorites, dock = layout.dock - pkg)
+    return layout.copy(favorites = favorites, dock = layout.dock - pkg, free = layout.free.without(pkg))
 }
 
 /**
  * [pkg] dropped on the dock at [index]. Already there: it moves. Room
  * left: it goes in at [index]. Full: it takes the place of the app at
- * [index], which goes to the favourites (in [pkg]'s old place if [pkg]
- * was a favourite: they swap; else at the end, if there is room). The app
- * leaves the favourites when it joins the dock.
+ * [index], which goes where [pkg] was (they swap, in the favourites or
+ * the free zone); from a drawer, at the end of the favourites if there is
+ * room, else in the free zone: it never leaves the home. The app leaves
+ * the favourites and the free zone when it joins the dock.
  */
 fun dropOnDock(layout: Layout, pkg: String, index: Int, dockSize: Int): Layout {
     val dock = layout.dock
@@ -273,21 +283,50 @@ fun dropOnDock(layout: Layout, pkg: String, index: Int, dockSize: Int): Layout {
         return layout.copy(dock = others.toMutableList().apply { add(index.coerceIn(0, size), pkg) })
     }
     if (dock.size < dockSize) {
-        return layout.copy(dock = dock.toMutableList().apply { add(index.coerceIn(0, size), pkg) }, favorites = layout.favorites - pkg)
+        return layout.copy(
+            dock = dock.toMutableList().apply { add(index.coerceIn(0, size), pkg) },
+            favorites = layout.favorites - pkg, free = layout.free.without(pkg),
+        )
     }
     if (dock.isEmpty()) return layout
     val at = index.coerceIn(0, dock.size - 1)
     val replaced = dock[at]
     val newDock = dock.toMutableList().apply { this[at] = pkg }
     val favIndex = layout.favorites.indexOf(pkg)
-    val favorites = when {
-        favIndex >= 0 -> layout.favorites.toMutableList().apply { this[favIndex] = replaced }
-        replaced in layout.favorites -> layout.favorites
-        layout.favorites.size < FAVORITES_MAX -> layout.favorites + replaced
-        else -> layout.favorites
+    val freeIndex = layout.free.indexOf(pkg)
+    return when {
+        favIndex >= 0 -> layout.copy(dock = newDock, favorites = layout.favorites.toMutableList().apply { this[favIndex] = replaced })
+        freeIndex >= 0 -> layout.copy(dock = newDock, free = layout.free.toMutableList().apply { this[freeIndex] = replaced })
+        layout.favorites.size < FAVORITES_MAX -> layout.copy(dock = newDock, favorites = layout.favorites + replaced)
+        else -> dropOnFree(layout.copy(dock = newDock), replaced, null)
     }
-    return layout.copy(dock = newDock, favorites = favorites)
 }
+
+/**
+ * [pkg] put in the free zone at [cell] (null: the first empty cell),
+ * taken from wherever it was on the home. An app already in that cell
+ * swaps with it: it goes to [pkg]'s old cell, or the first empty one.
+ * Empty cells at the end are not kept (the home always shows a free row).
+ */
+fun dropOnFree(layout: Layout, pkg: String, cell: Int?): Layout {
+    val old = layout.free.indexOf(pkg)
+    val free = layout.free.map { if (it == pkg) null else it }.toMutableList()
+    fun firstEmpty() = free.indexOf(null).let { if (it < 0) free.size else it }
+    fun put(i: Int, p: String) {
+        while (free.size <= i) free.add(null)
+        free[i] = p
+    }
+    // At most one row past the last one (where the home shows its empty row).
+    val at = (cell ?: firstEmpty()).coerceIn(0, free.size + FREE_COLUMNS - 1)
+    val there = free.getOrNull(at)
+    put(at, pkg)
+    if (there != null) put(if (old >= 0) old else firstEmpty(), there)
+    return layout.copy(favorites = layout.favorites - pkg, dock = layout.dock - pkg, free = free.dropLastWhile { it == null })
+}
+
+/** The free zone without [pkg] (its cell left empty), and no empty cells at its end. */
+private fun List<String?>.without(pkg: String): List<String?> =
+    if (pkg !in this) this else map { if (it == pkg) null else it }.dropLastWhile { it == null }
 
 /** The drawer holding [pkg], if any. */
 fun drawerOf(layout: Layout, pkg: String): Drawer? = layout.drawers.firstOrNull { pkg in it.apps }
@@ -315,7 +354,7 @@ fun shiftDrawer(layout: Layout, id: String, by: Int): Layout {
 fun toggleDock(layout: Layout, pkg: String, dockSize: Int): Layout = when {
     pkg in layout.dock -> layout.copy(dock = layout.dock - pkg)
     layout.dock.size >= dockSize -> layout
-    else -> layout.copy(dock = layout.dock + pkg)
+    else -> layout.copy(dock = layout.dock + pkg, free = layout.free.without(pkg))
 }
 
 /** Apps whose name matches [query], accents and case aside; names that start with it first. */

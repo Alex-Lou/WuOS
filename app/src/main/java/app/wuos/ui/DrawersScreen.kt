@@ -66,17 +66,18 @@ import app.wuos.apps.FamilyApp
 import app.wuos.apps.Installed
 import app.wuos.apps.Web
 import app.wuos.home.AppInfo
+import app.wuos.home.Shelf
 import app.wuos.home.search
 import app.wuos.home.reorderDrawer
 import app.wuos.home.rest
 import app.wuos.home.everything
 import app.wuos.home.shelves
 
-private const val OURS = "ours"
-private const val REST = "rest"
+internal const val OURS = "ours"
+internal const val REST = "rest"
 
 /** One drawer front of the commode, whatever its kind. */
-private data class Front(val id: String, val name: String, val color: Color, val count: Int, val editable: Boolean)
+internal data class Front(val id: String, val name: String, val color: Color, val count: Int, val editable: Boolean)
 
 /**
  * All the apps, in the commode: "Applications", the drawers, then "Tout le
@@ -118,11 +119,7 @@ fun DrawersScreen(
     val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
     val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
 
-    val rows = buildList {
-        add(Front(OURS, "Applications", Wu.teal, model.ours.count { model.isInstalled(it.pkg) }, editable = false))
-        shelves.forEach { add(Front(it.drawer.id, it.drawer.name, Wu.drawerColor(it.drawer.color), it.apps.size, editable = true)) }
-        add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
-    }
+    val rows = drawerFronts(model, shelves, rest)
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().nestedScroll(pull)
@@ -223,6 +220,14 @@ fun DrawersScreen(
     }
 }
 
+/** The commode's fronts, in order: ours, the drawers, « Tout le reste » (the home's categories too). */
+@Composable
+internal fun drawerFronts(model: WuModel, shelves: List<Shelf>, rest: List<AppInfo>): List<Front> = buildList {
+    add(Front(OURS, "Applications", Wu.teal, model.ours.count { model.isInstalled(it.pkg) }, editable = false))
+    shelves.forEach { add(Front(it.drawer.id, it.drawer.name, Wu.drawerColor(it.drawer.color), it.apps.size, editable = true)) }
+    add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
+}
+
 /** A drawer front: colour edge, name, count, handle. Pulled open, it shows its apps. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -274,7 +279,7 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
 
 /** A drawer's apps. With [onReorder], long-press and slide puts them in another order. */
 @Composable
-private fun AppsGrid(
+internal fun AppsGrid(
     model: WuModel,
     apps: List<AppInfo>,
     onAppMenu: (String) -> Unit,
@@ -309,7 +314,7 @@ private sealed interface Ours {
  * page when no APK is published. Then what is coming.
  */
 @Composable
-private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
+internal fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
     val tiles = model.ours.map { Ours.App(it) } + Family.own.map { (pkg, name) -> Ours.Own(pkg, name) }
     val hand = carryFrom(null)

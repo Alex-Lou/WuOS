@@ -23,6 +23,7 @@ import app.wuos.home.AppInfo
 import app.wuos.home.JsonStore
 import app.wuos.home.Layout
 import app.wuos.home.Prefs
+import app.wuos.home.DOCK_START
 import app.wuos.home.dockCamera
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
@@ -195,13 +196,12 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             // Memo Dash and Contacts: WuOS's own screens shown as apps (opened inside WuOS, not packages).
             val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts") + AppInfo(Family.AGENDA, "Agenda") + AppInfo(Family.REMOTE, "Télécommande") + AppInfo(Family.PHONE, "Téléphone") + AppInfo(Family.MESSAGES, "Messages") + AppInfo(Family.CALC, "Calculatrice") + AppInfo(Family.MAIL, "Mail") + AppInfo(Family.VOICE, "Dictaphone") + AppInfo(Family.GALLERY, "Galerie") + AppInfo(Family.DRAWINGS, "Dessins")
             apps = withDash
-            update(placeNew(layout, withDash, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
+            update(placeNew(layout, withDash, ourPackages, DOCK_START, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             // Once: the camera in the dock (it was a shortcut on the home).
             val camera = Device.camera(getApplication())
             if (!prefs.cameraDocked && camera != null && apps.any { it.pkg == camera }) {
-                val (next, size) = dockCamera(layout, camera, prefs.dockSize)
-                update(next)
-                updatePrefs(prefs.copy(cameraDocked = true, dockSize = size))
+                update(dockCamera(layout, camera))
+                updatePrefs(prefs.copy(cameraDocked = true))
             }
             ready = true
             findUpdates()

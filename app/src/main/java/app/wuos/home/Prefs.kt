@@ -27,7 +27,6 @@ data class Prefs(
     val showFrequent: Boolean = true,
     /** Hands instead of digits (the ⇄ button on the home). */
     val analogClock: Boolean = false,
-    val dockSize: Int = 4,
     val bigIcons: Boolean = false,
     /** "Icônes WuOS": the app's monochrome drawing in the theme's accent, where it has one. */
     val wuIcons: Boolean = false,
@@ -125,8 +124,4 @@ data class Prefs(
     /** An app's bubble: its [shape], and its [color] (ARGB), or the app's own colour if null. */
     @Serializable
     data class Bubble(val shape: Shape = Shape.NATURAL, val color: Long? = null)
-
-    companion object {
-        val DOCK_SIZES = listOf(4, 5)
-    }
 }

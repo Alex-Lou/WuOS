@@ -53,7 +53,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
-import app.wuos.home.FAVORITES_MAX
 import app.wuos.system.Device
 import app.wuos.system.Safety
 import app.wuos.ui.Carry
@@ -296,9 +295,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                       Box(
                           Modifier.fillMaxSize().carryHost(carry) { pkg, at ->
-                              if (!drop(model, carry, pkg, at, onStore = { sheet = Sheet.Store(it) })) {
-                                  Toast.makeText(context, "Favoris pleins ($FAVORITES_MAX apps) : retires-en une d'abord", Toast.LENGTH_SHORT).show()
-                              }
+                              drop(model, carry, pkg, at, onStore = { sheet = Sheet.Store(it) })?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                           },
                       ) {
                         AnimatedContent(
