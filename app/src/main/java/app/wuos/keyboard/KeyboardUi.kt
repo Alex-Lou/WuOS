@@ -685,37 +685,33 @@ private fun SmallKey(label: String, modifier: Modifier, onClick: () -> Unit) {
 
 /** The ↵ arrow, [w] wide around [center]: down from the top right, then left to the arrowhead. */
 /**
- * The emoji key: our own little cat's face, drawn (not a font's emoji): the
- * head with its two ears in one line, happy eyes « ^ ^ » and a « ω » mouth.
+ * The emoji key: our own little cat's face, drawn (not a font's emoji): a
+ * round head with short soft ears, one eye open, one winking, a smile and
+ * the tip of a tongue in the theme's accent. Drawn on the mockup's grid
+ * (the head from 26 to 94 across).
  */
 private fun DrawScope.catFace(center: Offset, w: Float, color: Color, stroke: Float) {
-    val u = w / 2
-    fun p(x: Float, y: Float) = Offset(center.x + x * u, center.y + y * u)
-    val c = p(0f, 0.12f)
-    val r = 0.72f * u
-    val box = androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)
+    val k = w / 70f
+    fun x(v: Float) = center.x + (v - 60f) * k
+    fun y(v: Float) = center.y + (v - 63f) * k
     val head = Path().apply {
-        // From the right ear's outer foot, round the chin to the left ear's.
-        arcTo(box, -31f, 242f, forceMoveTo = true)
-        p(-0.7f, -0.92f).let { lineTo(it.x, it.y) }
-        p(-0.2f, -0.55f).let { lineTo(it.x, it.y) }
-        arcTo(box, 253.4f, 33.2f, forceMoveTo = false)
-        p(0.7f, -0.92f).let { lineTo(it.x, it.y) }
-        close()
+        moveTo(x(30f), y(52f))
+        quadraticTo(x(26f), y(28f), x(40f), y(32f)); quadraticTo(x(48f), y(34f), x(52f), y(40f))
+        quadraticTo(x(60f), y(38f), x(68f), y(40f)); quadraticTo(x(72f), y(34f), x(80f), y(32f))
+        quadraticTo(x(94f), y(28f), x(90f), y(52f)); quadraticTo(x(96f), y(64f), x(92f), y(76f))
+        quadraticTo(x(84f), y(96f), x(60f), y(96f)); quadraticTo(x(36f), y(96f), x(28f), y(76f))
+        quadraticTo(x(24f), y(64f), x(30f), y(52f)); close()
     }
-    val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    drawPath(head, color, style = line)
+    val round = { width: Float -> Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    drawPath(head, color, style = round(stroke))
+    drawCircle(color, 4.5f * k, Offset(x(47f), y(64f)))
     val face = Path().apply {
-        for (x in listOf(-0.3f, 0.3f)) {
-            p(x - 0.13f, 0.12f).let { moveTo(it.x, it.y) }
-            p(x, 0f).let { lineTo(it.x, it.y) }
-            p(x + 0.13f, 0.12f).let { lineTo(it.x, it.y) }
-        }
-        p(-0.2f, 0.34f).let { moveTo(it.x, it.y) }
-        p(-0.1f, 0.5f).let { a -> p(0f, 0.34f).let { b -> quadraticTo(a.x, a.y, b.x, b.y) } }
-        p(0.1f, 0.5f).let { a -> p(0.2f, 0.34f).let { b -> quadraticTo(a.x, a.y, b.x, b.y) } }
+        moveTo(x(67f), y(65f)); quadraticTo(x(73f), y(60f), x(79f), y(65f)) // the wink
+        moveTo(x(52f), y(78f)); quadraticTo(x(60f), y(88f), x(68f), y(78f)) // the smile
     }
-    drawPath(face, color, style = Stroke(stroke * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(face, color, style = round(stroke * 0.8f))
+    val tongue = Path().apply { moveTo(x(58f), y(83f)); quadraticTo(x(60f), y(90f), x(64f), y(84f)); close() }
+    drawPath(tongue, Wu.teal)
 }
 
 private fun DrawScope.enterArrow(center: Offset, w: Float, color: Color, stroke: Float) {
