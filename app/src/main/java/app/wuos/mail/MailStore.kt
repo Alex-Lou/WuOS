@@ -14,7 +14,8 @@ import java.io.IOException
  * of truth: the server; this only keeps what was last read from it.
  */
 class MailStore(context: Context) {
-    private val account = MailAccount(context.applicationContext)
+    private val app = context.applicationContext
+    private val account = MailAccount(app)
     private var client: MailClient? = account.login?.let { runCatching { MailClient(it) }.getOrNull() }
 
     val loggedIn get() = client != null
@@ -49,9 +50,11 @@ class MailStore(context: Context) {
         loadFolders()
         current = role("inbox") ?: mailboxes.firstOrNull()
         loadLines()
+        MailWatch.schedule(app)
     } != null
 
     fun logOut() {
+        MailWatch.stop(app)
         account.login = null
         client = null
         email = null
@@ -80,6 +83,15 @@ class MailStore(context: Context) {
             lines = lines.map { if (it.id == line.id) it.copy(unread = false) else it }
             mailboxes = mailboxes.map { if (it.id in line.mailboxIds) it.copy(unread = maxOf(0, it.unread - 1)) else it }
         }
+    }
+
+    /** A mail by its id (from its notification); it becomes read. */
+    suspend fun openById(id: String) = work {
+        val c = client!!
+        val s = c.session()
+        opened = Jmap.readMail(c.call(Jmap.open(s.accountId, id), Jmap.update(s.accountId, mapOf(id to Jmap.seen(true)))).getValue("o"))
+        lines = lines.map { if (it.id == id) it.copy(unread = false) else it }
+        MailWatch.cancel(app, id)
     }
 
     /** To the bin; from the bin, gone for good. */
@@ -153,6 +165,8 @@ class MailStore(context: Context) {
         val c = client!!
         val box = if (search.isBlank()) current?.id else null
         lines = Jmap.readLines(c.call(*Jmap.list(c.session().accountId, box, search)).getValue("l"))
+        // Seen in the list: no notification for them afterwards.
+        MailWatch.saw(app, lines.filter { it.unread }.map { it.id })
     }
 
     /** Runs [block] off the main thread; its result, or null with [problem] said in words. */

@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
         // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
         app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.
+        // A mail notification: WuMail, which opens that mail.
+        if (app.wuos.mail.MailOpen.pending != null) model.want = WuModel.Want.MAIL
         app.wuos.sms.OpenThread.take()?.let { number ->
             if (number.isBlank()) { model.phone.close() } else model.phone.openWith(number)
             app.wuos.sms.OpenThread.draft?.let { model.phone.draft = it; app.wuos.sms.OpenThread.draft = null }
@@ -125,6 +127,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         startedAsHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
         intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
+        intent?.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
+        // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
+        Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
@@ -336,6 +341,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
+        intent.getStringExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)?.let { app.wuos.mail.MailOpen.pending = it }
     }
 
     /**

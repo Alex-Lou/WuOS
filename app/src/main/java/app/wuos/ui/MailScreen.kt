@@ -105,6 +105,10 @@ fun MailScreen(onBack: () -> Unit) {
             else -> Inbox(store, onBack, onWrite = { draft = it }, onLogOut = { store.logOut(); loggedIn = false })
         }
     }
+    // A mail touched in its notification: opened here.
+    LaunchedEffect(app.wuos.mail.MailOpen.pending, loggedIn) {
+        if (loggedIn) app.wuos.mail.MailOpen.take()?.let { draft = null; store.openById(it) }
+    }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) return@LaunchedEffect
         // Fresh while on the list (not while writing or reading).

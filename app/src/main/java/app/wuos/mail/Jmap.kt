@@ -102,13 +102,14 @@ object Jmap {
     /** The id the server gave to what was created under [key] (« draft », « me »…). */
     fun createdId(a: JsonObject?, key: String): String? = a?.get("created")?.jsonObjectOrNull()?.get(key)?.jsonObjectOrNull()?.str("id")
 
-    /** The newest mails of [mailbox] (or matching [search] in all of them), then their lines. */
-    fun list(account: String, mailbox: String?, search: String?, limit: Int = 60): Array<Triple<String, JsonObject, String>> = arrayOf(
+    /** The newest mails of [mailbox] (or matching [search] in all of them), then their lines; [unreadOnly]: those not read yet. */
+    fun list(account: String, mailbox: String?, search: String?, limit: Int = 60, unreadOnly: Boolean = false): Array<Triple<String, JsonObject, String>> = arrayOf(
         Triple("Email/query", buildJsonObject {
             put("accountId", account)
             putJsonObject("filter") {
                 if (mailbox != null) put("inMailbox", mailbox)
                 if (!search.isNullOrBlank()) put("text", search)
+                if (unreadOnly) put("notKeyword", "\$seen")
             }
             putJsonArray("sort") { add(buildJsonObject { put("property", "receivedAt"); put("isAscending", false) }) }
             put("limit", limit)

@@ -27,6 +27,12 @@ class JmapTest {
         assertEquals("q", calls[1].jsonArray[1].jsonObject["#ids"]!!.jsonObject["resultOf"]!!.jsonPrimitive.content)
     }
 
+    @Test fun unreadOnly() {
+        val q = Jmap.list("a1", "inbox1", null, unreadOnly = true)[0].second["filter"]!!.jsonObject
+        assertEquals("\$seen", q["notKeyword"]!!.jsonPrimitive.content)
+        assertFalse("notKeyword" in Jmap.list("a1", "inbox1", null)[0].second["filter"]!!.jsonObject)
+    }
+
     @Test fun linesAndMail() {
         val body = """{"methodResponses":[
           ["Email/query",{"ids":["m1"]},"q"],

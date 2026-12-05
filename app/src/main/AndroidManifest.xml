@@ -262,6 +262,12 @@
         <!-- Android's answer after sending an SMS (sent or failed), and the SMS notification's buttons. -->
         <receiver android:name=".sms.SmsSentReceiver" android:exported="false" />
         <receiver android:name=".sms.SmsActionReceiver" android:exported="false" />
+        <!-- WuMail: a look at the inbox every 15 minutes, and « Lu » on its notifications. -->
+        <service
+            android:name=".mail.MailJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".mail.MailReadReceiver" android:exported="false" />
         <!-- MMS: Android's answers (downloaded, sent), « Réessayer », and our files handed to its MMS service. -->
         <receiver android:name=".sms.MmsDownloadedReceiver" android:exported="false" />
         <receiver android:name=".sms.MmsSentReceiver" android:exported="false" />
