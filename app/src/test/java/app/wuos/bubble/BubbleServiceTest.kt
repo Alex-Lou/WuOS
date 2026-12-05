@@ -87,6 +87,24 @@ class BubbleServiceTest {
         idle()
         assertEquals(1, windows().size)
 
+        // Dropped on the ✕: no window over the other apps any more (Android's notice goes with it).
+        val m = context.resources.displayMetrics
+        val at = bubble.layoutParams as android.view.WindowManager.LayoutParams
+        val half = 30 * m.density
+        val dx = m.widthPixels / 2f - (at.x + half)
+        val dy = m.heightPixels - 92 * m.density - (at.y + half)
+        touch(bubble, MotionEvent.ACTION_DOWN, 10f, 10f)
+        touch(bubble, MotionEvent.ACTION_MOVE, 10f + dx, 10f + dy)
+        idle()
+        touch(bubble, MotionEvent.ACTION_UP, 10f + dx, 10f + dy)
+        idle()
+        assertTrue("closed: nothing over the apps", windows().isEmpty())
+
+        // Claude writes: it comes back.
+        context.sendBroadcast(android.content.Intent(ClaudeBubble.UNREAD).setPackage(context.packageName).putExtra(ClaudeBubble.COUNT, 1))
+        idle()
+        assertEquals(1, windows().size)
+
         service.onDestroy()
         idle()
         assertTrue(windows().isEmpty())

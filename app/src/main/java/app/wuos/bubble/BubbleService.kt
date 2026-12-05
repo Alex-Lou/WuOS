@@ -220,11 +220,10 @@ class BubbleService : Service() {
         hidden = h
         if (h) { hideMini(); closeMenu() }
         val v = bubble ?: return
-        v.visibility = if (h) View.GONE else View.VISIBLE
-        // Hidden, its window must not take the touches meant for the app below.
-        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        bubbleAt.flags = if (h) bubbleAt.flags or flag else bubbleAt.flags and flag.inv()
-        if (v.isAttachedToWindow) runCatching { wm.updateViewLayout(v, bubbleAt) }
+        // Closed, its window goes altogether: nothing over the other apps, so Android's
+        // « WuOS se superpose aux autres applis » goes too; it comes back with the bubble.
+        if (h) { if (v.isAttachedToWindow) runCatching { wm.removeView(v) } }
+        else if (!v.isAttachedToWindow && v.parent == null) runCatching { wm.addView(v, bubbleAt) }
     }
 
     // ---- the ✕ to close it, while dragging ----
