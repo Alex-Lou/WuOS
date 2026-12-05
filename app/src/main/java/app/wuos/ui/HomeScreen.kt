@@ -110,6 +110,8 @@ fun HomeScreen(
     onSecurity: () -> Unit = {},
     onPullDown: () -> Unit = {},
     curtains: HomeCurtains? = null,
+    /** The search bar: the drawers open with the keyboard up, to type at once. */
+    onSearch: () -> Unit = onOpenDrawers,
 ) {
     val context = LocalContext.current
     // The discreet cross to leave WuOS, for a few seconds after a double tap at the top right.
@@ -202,7 +204,7 @@ fun HomeScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-        SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onOpenDrawers)
+        SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onSearch)
 
         val scroll = rememberScrollState()
         val edges = remember { ScrollEdges() }
@@ -233,7 +235,7 @@ fun HomeScreen(
     }
 }
 
-/** Looks like a search field; a tap opens all the apps (their own search is there, keyboard on demand). */
+/** Looks like a search field; a tap opens the drawers with their search ready and the keyboard up. */
 @Composable
 private fun SearchButton(placeholder: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)

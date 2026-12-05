@@ -29,11 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.wuos.ui.curtainTouch
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.unit.dp
-import app.wuos.ui.VeilShape
-import app.wuos.ui.veilBack
-import app.wuos.ui.veilFront
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
@@ -200,6 +196,8 @@ class MainActivity : ComponentActivity() {
                     /** The app whose page « Applications » opens on (from its menu), or null for the list. */
                     var appsStart by rememberSaveable { mutableStateOf<String?>(null) }
                     var query by rememberSaveable { mutableStateOf("") }
+                    // Opened from the home's search bar: the drawers' search takes the keyboard at once.
+                    var typing by remember { mutableStateOf(false) }
                     // Sheets are not kept across a rotation: one less state to restore.
                     var sheet by remember { mutableStateOf<Sheet?>(null) }
                     // The WuOS panel, pulled down from the top of the home screen.
@@ -315,10 +313,9 @@ class MainActivity : ComponentActivity() {
                     val drawersShown by remember { derivedStateOf { drawers.progress > 0f } }
                     val homeCovered by remember { derivedStateOf { drawers.progress >= 1f && !drawers.held } }
                     val panelShown by remember { derivedStateOf { panel.progress > 0f } }
-                    // The screen's height: the drawers' water edge rises from its bottom, with the thumb.
-                    var rootH by remember { mutableFloatStateOf(0f) }
-                    val drawersVeil = app.wuos.ui.rememberVeil(drawers, below = true) { (1f - drawers.progress) * rootH }
-                    val blurs = app.wuos.ui.veilBlurs(drawersVeil.lively)
+                    // The drawers' silk sheet: pulled off to a point under the thumb, unfolded from it.
+                    val silk = app.wuos.ui.rememberSilk(drawers)
+                    val blurs = app.wuos.ui.veilBlurs(silk.lively)
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
                     // Personnaliser's text size: every text grows, the icons stay as they are.
@@ -330,7 +327,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                       Box(
                           Modifier.fillMaxSize()
-                              .onSizeChanged { rootH = it.height.toFloat(); drawers.height = it.height * 0.88f; panel.height = it.height * 0.5f }
+                              .onSizeChanged { drawers.height = it.height * 0.88f; panel.height = it.height * 0.5f }
                               .curtainTouch(drawers, panel)
                               .carryHost(carry) { pkg, at ->
                               drop(model, carry, pkg, at, onStore = { sheet = Sheet.Store(it) })?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
@@ -361,6 +358,7 @@ class MainActivity : ComponentActivity() {
                                   HomeScreen(
                                     model,
                                     onOpenDrawers = { query = ""; screen = Screen.Drawers },
+                                    onSearch = { query = ""; typing = true; screen = Screen.Drawers },
                                     onSettings = { query = ""; screen = Screen.Settings },
                                     onCustomize = { query = ""; customizeFrom = Screen.Home; screen = Screen.Customize },
                                     onAppMenu = { sheet = Sheet.App(it) },
@@ -405,33 +403,21 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // Raised over the home as far as the thumb holds it: a veil of water, its edge under the thumb.
-                        if (drawersShown || screen == Screen.Drawers) {
-                            val edge = { (1f - drawers.progress) * rootH }
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .veilBack(drawersVeil, edge, fill = {
-                                        // Seen through while it moves; gone once open (the drawers on WuOS's own background, as always).
-                                        Wu.elev1.copy(alpha = (if (blurs) 0.62f else 0.88f) * (1f - app.wuos.ui.smooth(0.7f, 1f, drawers.progress)))
-                                    })
-                                    .veilFront(drawersVeil, edge, shown = { 1f - app.wuos.ui.smooth(0.9f, 1f, drawers.progress) }),
-                            ) {
-                                Box(
-                                    Modifier.fillMaxSize().graphicsLayer {
-                                        translationY = (1f - drawers.progress) * rootH
-                                        alpha = app.wuos.ui.smooth(0.04f, 0.45f, drawers.progress)
-                                        shape = VeilShape(drawersVeil)
-                                        clip = true
-                                    },
-                                ) {
-                                    DrawersScreen(
-                                        model, query, { query = it },
-                                        onClose = { query = ""; screen = Screen.Home },
-                                        onAppMenu = { sheet = Sheet.App(it) },
-                                        onEditDrawer = { sheet = Sheet.Drawer(it) },
-                                        curtain = drawers,
-                                    )
-                                }
+                        // Raised over the home as a silk sheet, from the thumb's point; still, the drawers themselves.
+                        if (drawersShown || screen == Screen.Drawers || silk.draped) {
+                            app.wuos.ui.SilkSheet(silk, fill = {
+                                // See-through while it moves; gone once open (the drawers on WuOS's own background, as always).
+                                Wu.elev1.copy(alpha = (if (blurs) 0.62f else 0.88f) * (1f - app.wuos.ui.smooth(0.7f, 1f, drawers.progress)))
+                            }) {
+                                DrawersScreen(
+                                    model, query, { query = it },
+                                    onClose = { query = ""; screen = Screen.Home },
+                                    onAppMenu = { sheet = Sheet.App(it) },
+                                    onEditDrawer = { sheet = Sheet.Drawer(it) },
+                                    curtain = drawers,
+                                    typing = typing,
+                                    onTyping = { typing = false },
+                                )
                             }
                         }
 

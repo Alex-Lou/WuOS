@@ -43,6 +43,8 @@ class Curtain(
     internal var touched = false
     /** Where the thumb is across the screen (0 left, 1 right): the water's edge leads there. */
     var thumbX = 0.5f
+    /** And down the screen (0 top, 1 bottom): where the silk sheet is taken from. */
+    var thumbY = 0.5f
     /** The thumb's run from closed to open, in px (set from the layout). */
     var height = 1000f
     private var openAtStart = open
@@ -158,14 +160,15 @@ fun Modifier.curtainTouch(vararg curtains: Curtain): Modifier = pointerInput(Uni
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val across = { x: Float -> if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0.5f }
-        curtains.forEach { it.touched = false; it.thumbX = across(down.position.x) }
+        val downward = { y: Float -> if (size.height > 0) (y / size.height).coerceIn(0f, 1f) else 0.5f }
+        curtains.forEach { it.touched = false; it.thumbX = across(down.position.x); it.thumbY = downward(down.position.y) }
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         while (true) {
             val e = awaitPointerEvent(PointerEventPass.Initial)
             e.changes.firstOrNull { it.id == down.id }?.let { c ->
                 tracker.addPosition(c.uptimeMillis, c.position)
-                curtains.forEach { it.thumbX = across(c.position.x) }
+                curtains.forEach { it.thumbX = across(c.position.x); it.thumbY = downward(c.position.y) }
             }
             if (e.changes.none { it.pressed }) break
         }

@@ -50,6 +50,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.draw.alpha
@@ -303,7 +304,11 @@ fun <T> TileGrid(items: List<T>, modifier: Modifier = Modifier, tile: @Composabl
 // --------------------------------------------------------------- Search --
 
 @Composable
-fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onGo: () -> Unit = {}) {
+fun SearchField(
+    value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onGo: () -> Unit = {},
+    /** To put the cursor in it from outside (the home's search bar: type at once). */
+    focus: androidx.compose.ui.focus.FocusRequester? = null,
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -325,7 +330,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
                 cursorBrush = SolidColor(Wu.teal),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onGo() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
             )
         }
         if (value.isNotEmpty()) {

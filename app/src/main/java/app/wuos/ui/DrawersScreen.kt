@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,6 +92,9 @@ fun DrawersScreen(
     onAppMenu: (String) -> Unit,
     onEditDrawer: (String?) -> Unit,
     curtain: Curtain,
+    /** Opened from the home's search bar: the cursor in the search, the keyboard up, at once ([onTyping] once done). */
+    typing: Boolean = false,
+    onTyping: () -> Unit = {},
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(OURS) }
     var all by rememberSaveable { mutableStateOf(false) }
@@ -127,6 +131,15 @@ fun DrawersScreen(
             }
         }
         val context = LocalContext.current
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        LaunchedEffect(typing) {
+            if (!typing) return@LaunchedEffect
+            androidx.compose.runtime.withFrameNanos { } // the field laid out first
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+            onTyping()
+        }
         SearchField(
             query, onQuery, "Chercher une app ou sur le web",
             Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
@@ -134,6 +147,7 @@ fun DrawersScreen(
                 val first = search(model.apps, query).firstOrNull()
                 if (first != null) model.open(context, first.pkg) else if (query.isNotBlank()) Web.search(context, query)
             },
+            focus = focus,
         )
 
         if (query.isNotBlank()) {
@@ -204,7 +218,7 @@ internal fun drawerFronts(model: WuModel, shelves: List<Shelf>, rest: List<AppIn
     add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
 }
 
-/** A drawer front: colour edge, name, count, handle. Pulled open, it shows its apps. */
+/** A drawer front: name and count (its colour on its edge once open). Pulled open, it shows its apps. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPress: (() -> Unit)?, content: @Composable () -> Unit) {
@@ -230,8 +244,7 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(5.dp).fillMaxHeight().background(row.color))
-            Row(Modifier.weight(1f).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(start = 19.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     row.name,
                     color = Wu.text,
@@ -244,8 +257,6 @@ private fun Drawer(row: Front, isOpen: Boolean, onToggle: () -> Unit, onLongPres
                 )
                 Text(row.count.toString(), color = Wu.muted, fontFamily = Fonts.digits, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
             }
-            // The handle, as on a real drawer.
-            Box(Modifier.padding(end = 16.dp).width(34.dp).height(5.dp).clip(CircleShape).background(if (isOpen) row.color else Wu.handle))
         }
         AnimatedVisibility(isOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp, top = 2.dp)) { content() }
