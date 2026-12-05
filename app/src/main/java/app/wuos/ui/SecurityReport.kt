@@ -85,7 +85,7 @@ fun SecurityReportScreen(store: SecurityStore, onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             store.problem?.let { p -> item { ReportBanner(p) } }
             if (report == null) {
-                item { ReportCenter(if (store.problem == null) "Chargement…" else "Impossible de charger le rapport.") }
+                item { if (store.problem == null) PawWait() else ReportCenter("Impossible de charger le rapport.") }
             } else {
                 item { ReportBody(report, now, zone) }
                 item { DbIpCredit(Modifier.padding(top = 14.dp)) }

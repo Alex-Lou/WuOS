@@ -273,6 +273,7 @@ private fun ColumnScope.Inbox(
             if (bin && store.search.isBlank()) BinBanner(store, box!!, onAsk, onNote)
             store.problem?.let { Text(it, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             Box(Modifier.weight(1f)) {
+                if (store.lines.isEmpty() && store.busy) PawWait(Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
                 if (store.lines.isEmpty() && !store.busy) Empty(if (store.search.isNotBlank()) "Aucun mail trouvé." else "Rien ici. Tout est rangé.")
                 LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
                     var last = ""
@@ -1079,7 +1080,7 @@ private fun ColumnScope.Write(store: MailStore, start: Draft, onDone: (said: Str
                 }.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WuIconImage(WuIcons.paw, 16.dp, Wu.onTeal, Wu.onTeal.copy(alpha = 0.35f))
+            if (store.busy) PawSpinner(16.dp, Wu.onTeal, after = 0) else WuIconImage(WuIcons.paw, 16.dp, Wu.onTeal, Wu.onTeal.copy(alpha = 0.35f))
             Spacer(Modifier.width(6.dp))
             Text(if (store.busy) "Envoi…" else "Envoyer", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }

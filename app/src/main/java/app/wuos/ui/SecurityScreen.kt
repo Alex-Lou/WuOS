@@ -216,7 +216,10 @@ private fun SignIn(store: SecurityStore) {
                 .clickable(enabled = !busy, role = Role.Button, onClickLabel = "Se connecter") { go() },
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (busy) "Connexion…" else "Se connecter", color = if (busy) Wu.text2 else Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (busy) { PawSpinner(18.dp, Wu.teal); Spacer(Modifier.width(8.dp)) }
+                Text(if (busy) "Connexion…" else "Se connecter", color = if (busy) Wu.text2 else Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
         }
         Text(
             if (store.rememberLogin) "Le mot de passe est retenu sur ce téléphone, chiffré (Réglages › MemoCat). La connexion dure 24 h."
@@ -257,7 +260,7 @@ private fun Console(store: SecurityStore, onOpenLabyrinth: () -> Unit = {}, onOp
         }
         item { Heading("Journal") }
         item { Filters(store.severity) { store.filter(it) } }
-        if (store.events.isEmpty()) item { Quiet(if (overview == null) "Chargement…" else "Rien dans le journal") }
+        if (store.events.isEmpty()) item { if (overview == null) PawWait() else Quiet("Rien dans le journal") }
         items(store.events, key = { "e-" + it.id }) { EventRow(it, now, zone, it.id == store.fresh) }
         if (store.nextBefore != null) item {
             TextButton(onClick = { store.loadMore() }, modifier = Modifier.fillMaxWidth()) {

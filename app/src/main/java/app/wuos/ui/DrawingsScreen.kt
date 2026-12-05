@@ -168,7 +168,8 @@ fun DrawingsScreen(onBack: () -> Unit) {
                     fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Recharger", role = Role.Button) { web.reload() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, tint = Wu.text2, modifier = Modifier.size(20.dp))
+                if (loading > 0 || saving != null) PawSpinner(20.dp)
+                else Icon(Icons.Filled.Refresh, contentDescription = null, tint = Wu.text2, modifier = Modifier.size(20.dp))
             }
         }
         // A thin line of the theme while a page loads.

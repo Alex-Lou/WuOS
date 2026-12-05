@@ -51,6 +51,7 @@ import app.wuos.keyboard.GradientWay
 import app.wuos.keyboard.KeyLook
 import app.wuos.keyboard.customLook
 import app.wuos.keyboard.fill
+import app.wuos.keyboard.pawPrint
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -141,8 +142,11 @@ internal fun KeysPreview(look: KeyLook, modifier: Modifier = Modifier, height: a
         val unit = (size.width - gap * 11) / 10
         fun key(x: Float, row: Int, w: Float, fill: Color, ink: Color) {
             val top = gap + row * (rowH + gap)
-            drawRoundRect(fill, Offset(x, top), Size(w, rowH), r)
-            drawCircle(ink.copy(alpha = 0.8f), (if (height < 80.dp) 1.dp else 2.dp).toPx(), Offset(x + w / 2, top + rowH / 2))
+            // « Patounes »: the letter keys as round bubbles with their paw.
+            val paw = look.pad != null && fill == look.key && row < 3
+            drawRoundRect(fill, Offset(x, top), Size(w, rowH), if (paw) CornerRadius(minOf(w, rowH) * 0.42f) else r)
+            if (paw) pawPrint(Offset(x, top), Size(w, rowH), look.pad!!)
+            else drawCircle(ink.copy(alpha = 0.8f), (if (height < 80.dp) 1.dp else 2.dp).toPx(), Offset(x + w / 2, top + rowH / 2))
         }
         for (i in 0 until 10) key(gap + i * (unit + gap), 0, unit, look.key, look.text)
         for (i in 0 until 9) key(gap + unit / 2 + i * (unit + gap), 1, unit, look.key, look.text)

@@ -95,7 +95,7 @@ private fun AppTabs(selected: LabApp, onSelect: (LabApp) -> Unit) {
 private fun MemoCatLabyrinth(store: SecurityStore, now: Instant, zone: ZoneId) {
     if (!store.signedIn) { Center("Connecte-toi à la console (Sécurité MemoCat) pour voir son labyrinthe."); return }
     val overview = store.overview
-    if (overview == null) { Center("Chargement…"); return }
+    if (overview == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PawWait() }; return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item {
             Text(

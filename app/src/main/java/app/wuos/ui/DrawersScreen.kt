@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -377,7 +376,7 @@ private fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 if (model.checking) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = Wu.teal, strokeWidth = 2.dp)
+                    PawSpinner(18.dp, after = 0)
                 } else {
                     Icon(Icons.Filled.Refresh, contentDescription = "Vérifier les mises à jour", tint = Wu.text2, modifier = Modifier.size(18.dp))
                 }

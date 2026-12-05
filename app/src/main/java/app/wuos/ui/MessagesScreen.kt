@@ -422,7 +422,7 @@ private fun PictureFull(uri: String, onClose: () -> Unit) {
         ) {
             val picture = rememberPicture(uri, 2048)
             if (picture != null) Image(picture, contentDescription = "Photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            else Text("Chargement…", color = Color.White.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 14.sp)
+            else PawWait(ink = Color.White.copy(alpha = 0.7f))
         }
     }
 }

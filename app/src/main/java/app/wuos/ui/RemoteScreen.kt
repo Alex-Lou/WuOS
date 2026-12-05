@@ -416,7 +416,7 @@ private fun Commands(remote: Remote, link: Remote.Link) {
     val list = link.commands
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when {
-            list == null -> Text("Chargement…", color = Wu.text2, fontFamily = Fonts.body)
+            list == null -> PawWait()
             list.isEmpty() -> Text(
                 "Aucune commande. Sur le PC, dans KDE Connect, ce téléphone → « Exécuter des commandes » : ajoute par exemple « Verrouiller » ou « Éteindre ».",
                 color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp,

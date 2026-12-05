@@ -431,9 +431,13 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             val sink = if (isPressed) 1.dp.toPx() else 0f
             val tl = Offset(k.left + gx + sink, k.top + gy + sink)
             val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
-            glassKey(tl, sz, r, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
+            // Patounes: the letter keys are round bubbles with a paw in them.
+            val paw = look.pad != null && key.kind == Kind.CHAR
+            val kr = if (paw) CornerRadius(minOf(sz.width, sz.height) * 0.42f) else r
+            glassKey(tl, sz, kr, fill, glossy = action || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
+            if (paw) pawPrint(tl, sz, if (isPressed) Wu.teal else look.pad!!)
             // Touched: a ring of the theme's colour round the key, so the finger sees which one it is on.
-            if (isPressed) drawRoundRect(Wu.teal, tl, sz, r, style = Stroke(2.dp.toPx()))
+            if (isPressed) drawRoundRect(Wu.teal, tl, sz, kr, style = Stroke(2.dp.toPx()))
             if (action && look.actionGradient && !isPressed) {
                 drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
             }
@@ -479,7 +483,9 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             } else if (key.kind == Kind.EMOJI) {
                 catFace(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 24.dp.toPx(), color, 1.9.dp.toPx())
             } else {
-                drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2))
+                // On a paw, the letter sits on the big pad, a little below the middle.
+                val down = if (paw) sz.height * 0.13f else 0f
+                drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2 + down))
             }
             // A small ↵ in the corner: held down, it goes to the line.
             if (action) {
@@ -747,6 +753,19 @@ private fun DrawScope.enterArrow(center: Offset, w: Float, color: Color, stroke:
     drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
+/** The paw of a « Patounes » key: four toes at its top, a soft big pad under the letter. */
+internal fun DrawScope.pawPrint(tl: Offset, sz: Size, color: Color) {
+    val cx = tl.x + sz.width / 2
+    val u = minOf(sz.width / 64f, sz.height / 78f)
+    fun oval(x: Float, y: Float, rx: Float, ry: Float, c: Color) =
+        drawOval(c, Offset(cx + (x - 32f) * u - rx * u, tl.y + y * u - ry * u + (sz.height - 78f * u) * 0.35f), Size(2 * rx * u, 2 * ry * u))
+    oval(14f, 22f, 5f, 6.5f, color)
+    oval(25f, 13f, 5f, 6.5f, color)
+    oval(39f, 13f, 5f, 6.5f, color)
+    oval(50f, 22f, 5f, 6.5f, color)
+    oval(32f, 50f, 19f, 17f, color.copy(alpha = color.alpha * 0.45f))
+}
+
 /** One keyboard style's colours, made from the theme's (see [keyLook]). */
 internal class KeyLook(
     val bg: Color, val key: Color, val special: Color, val action: Color, val actionGradient: Boolean,
@@ -754,6 +773,8 @@ internal class KeyLook(
     val light: Boolean, val glass: Boolean = true, val glow: Color? = null, val bold: Boolean = false,
     /** A background of two colours (« Sur mesure »), else [bg] alone. */
     val bgBrush: Brush? = null,
+    /** « Patounes »: each letter key a paw in its bubble, the letter on the big pad; [pad] the toes' colour. */
+    val pad: Color? = null,
 )
 
 /** The keyboard's background: its gradient, or its colour. */
@@ -813,6 +834,12 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
                 text = ink, specialText = ink, actionText = ink, light = true,
             )
         }
+        KeyboardStyle.PAWS -> KeyLook(
+            bg = lerp(p.bg, p.surface, 0.55f), key = lerp(matchedKey, p.accent2, if (light) 0.08f else 0.10f),
+            special = lerp(p.surface, p.accent2, if (light) 0.20f else 0.22f), action = p.accent, actionGradient = false,
+            text = p.text, specialText = p.text, actionText = p.onAccent, light = light,
+            pad = lerp(matchedKey, p.accent2, if (light) 0.45f else 0.40f),
+        )
         KeyboardStyle.CONTRAST -> KeyLook(
             bg = Color.Black, key = Color(0xFF1C1C1C), special = Color(0xFF3A3A3A),
             action = app.wuos.ui.readableOn(p.accent, Color.Black, false), actionGradient = false,

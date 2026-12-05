@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.keyboard.fill
+import app.wuos.keyboard.pawPrint
 import app.wuos.home.Prefs
 import app.wuos.apps.BubbleShapes
 import androidx.compose.ui.graphics.asComposePath
@@ -957,7 +958,8 @@ private fun MiniKeys(look: app.wuos.keyboard.KeyLook) {
             if (action && look.actionGradient) drawRoundRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(look.action, look.special)), androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(w, h), r)
             look.glow?.let { drawRoundRect(it, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(w, h), r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) }
             val dot = if (action) look.actionText else look.text
-            drawCircle(dot, radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x + w / 2, top + h / 2))
+            if (look.pad != null && i < 2) pawPrint(androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(w, h), look.pad)
+            else drawCircle(dot, radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x + w / 2, top + h / 2))
         }
     }
 }
