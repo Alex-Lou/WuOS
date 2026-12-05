@@ -79,6 +79,28 @@ object NotificationStore {
         items.addAll(mapped)
     }
 
+    /** One notification posted or changed: only it is read again (media and downloads change many times a second). */
+    fun posted(s: WuNotificationService, sbn: StatusBarNotification) {
+        if (sbn.key in hidden) return
+        val n = runCatching { toWuNotif(s, sbn) }.getOrNull()
+        val at = items.indexOfFirst { it.key == sbn.key }
+        when {
+            n == null -> if (at >= 0) items.removeAt(at)
+            at >= 0 && items[at].whenMs == n.whenMs -> items[at] = n // same place: changed in place
+            else -> {
+                if (at >= 0) items.removeAt(at)
+                val to = items.indexOfFirst { it.whenMs < n.whenMs }.let { if (it < 0) items.size else it }
+                items.add(to, n)
+            }
+        }
+    }
+
+    /** One notification gone. */
+    fun removed(key: String) {
+        hidden -= key
+        items.removeAll { it.key == key }
+    }
+
     /** Swipe a single notification away: cleared in Android too, or, if it is permanent, hidden in WuOS only. */
     fun dismiss(key: String) {
         val n = items.firstOrNull { it.key == key }
@@ -169,18 +191,23 @@ object NotificationStore {
         }.takeLast(4)
     }
 
-    private fun appLabel(context: Context, pkg: String): String = runCatching {
-        val pm = context.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    /** Apps' names, asked of Android once each. */
+    private val labels = HashMap<String, String>()
+
+    private fun appLabel(context: Context, pkg: String): String = labels.getOrPut(pkg) {
+        runCatching {
+            val pm = context.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+    }
 }
 
 /** Reads the phone's notifications for the WuOS panel. Bound by Android only after « accès aux notifications ». */
 class WuNotificationService : NotificationListenerService() {
     override fun onListenerConnected() = NotificationStore.attach(this)
     override fun onListenerDisconnected() = NotificationStore.detach()
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = NotificationStore.refreshFrom(this)
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = NotificationStore.refreshFrom(this)
+    override fun onNotificationPosted(sbn: StatusBarNotification?) { if (sbn != null) NotificationStore.posted(this, sbn) else NotificationStore.refreshFrom(this) }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) { if (sbn != null) NotificationStore.removed(sbn.key) else NotificationStore.refreshFrom(this) }
 }
 
 /** Whether the user has granted WuOS « accès aux notifications » in Android's settings. */

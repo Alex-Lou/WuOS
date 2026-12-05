@@ -183,7 +183,7 @@ private fun SecondsLine(style: ClockStyle, second: Int, widthPx: Int, animate: B
     val progress by animateFloatAsState(if (animate) target else 0.6f, tween(if (animate && second != 59) 450 else 0), label = "seconds")
     val d = LocalDensity.current
     val color = if (style == ClockStyle.GLASS) Wu.text else Wu.teal
-    Canvas(Modifier.padding(top = (4 * scale).dp).width(with(d) { widthPx.toDp() }).height((10 * scale).dp)) {
+    Canvas(Modifier.padding(top = (4 * scale).dp).width(with(d) { widthPx.toDp() }).height((10 * scale).dp).graphicsLayer()) {
         val y = this.size.height / 2
         val w = this.size.width
         val stroke = 2.5.dp.toPx() * scale

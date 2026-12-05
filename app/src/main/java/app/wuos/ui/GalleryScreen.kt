@@ -517,7 +517,8 @@ private fun ManagingCard(context: Context) {
     val prefs = remember { context.getSharedPreferences("gallery", Context.MODE_PRIVATE) }
     var later by remember { mutableStateOf(prefs.getBoolean("later", false)) }
     var resumed by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1500); resumed++ } } // given in Android's settings: the card goes on return
+    // Given in Android's settings: the card goes on return (read again each time the screen comes back).
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
     val managing = remember(resumed) { Media.managing(context) }
     if (!Media.full || managing || later) return
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.elev1).border(1.dp, Wu.line, RoundedCornerShape(16.dp)).padding(14.dp)) {

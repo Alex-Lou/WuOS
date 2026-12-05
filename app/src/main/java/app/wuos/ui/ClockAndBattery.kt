@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
 import android.provider.AlarmClock
 import android.text.format.DateFormat
@@ -87,14 +88,16 @@ fun Clock(model: WuModel, modifier: Modifier) {
         if (prefs.showClock && prefs.clockScene != Prefs.ClockScene.NONE) Box(
             // The scene melts into the background at its edges: no frame cuts it.
             Modifier
+                .graphicsLayer()
                 .meltEdges()
                 .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
                 .semantics { contentDescription = timeOf(now, h24) + if (h24) "" else " " + amPm(now) },
         ) {
-            ClockScene(prefs.clockScene, rememberClockMillis(), rememberTilt(prefs.tilt), h24, Modifier.fillMaxWidth().height(170.dp))
+            ClockScene(prefs.clockScene, rememberClockMillis(), rememberTilt(prefs.tilt && prefs.clockScene != app.wuos.home.Prefs.ClockScene.SWARM), h24, Modifier.fillMaxWidth().height(170.dp))
         } else if (prefs.showClock) Box(
             // A living dial melts into the background around it: nothing cuts it.
             Modifier
+                .graphicsLayer() // its own layer: its seconds do not redraw the whole home
                 .then(if (prefs.analogClock && prefs.dialStyle.live) Modifier else Modifier.clip(RoundedCornerShape(16.dp)))
                 .clickable(onClickLabel = "Ouvrir les réveils", role = Role.Button) { openClock() }
                 .semantics { contentDescription = timeOf(now, h24) + if (h24) "" else " " + amPm(now) },

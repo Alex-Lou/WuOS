@@ -168,8 +168,20 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         Installer.onDone -= installed
     }
 
+    private var refreshedAt = 0L
+
+    /**
+     * On each return to the home: the list read again only if it is old
+     * (10 min). Installs, removals and updates are told at once by Android
+     * (the receiver above): no need to read every app at every wake.
+     */
+    fun refreshIfOld() {
+        if (System.currentTimeMillis() - refreshedAt > CHECK_PAUSE_MS) refresh()
+    }
+
     /** Reads the app list again and puts away the apps never seen before (all of them, the very first time). */
     fun refresh() {
+        refreshedAt = System.currentTimeMillis()
         viewModelScope.launch {
             val first = !ready
             val installed = withContext(Dispatchers.IO) { Installed.load(getApplication()) }

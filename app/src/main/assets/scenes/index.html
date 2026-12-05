@@ -20,15 +20,18 @@ html, body { height: 100%; overflow: hidden; background: var(--nyx-bg, #05070b);
 (function () {
     'use strict';
     document.getElementById('nyx-tokens').textContent = new URLSearchParams(location.search).get('t') || '';
-    // One frame out of two: each callback waits for a second frame (30 a second).
+    // About 30 frames a second, whatever the screen's speed (60 or 120 Hz): a callback waits
+    // until ~31 ms have passed since the last frame drawn (all those of one frame run together).
     const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
     const pending = new Map();
-    let next = 0;
+    let next = 0, last = 0;
     window.requestAnimationFrame = function (cb) {
         const id = ++next;
-        pending.set(id, raf(function () {
-            pending.set(id, raf(function (t) { pending.delete(id); cb(t); }));
-        }));
+        const tick = function (t) {
+            if (t !== last && t - last < 31) { pending.set(id, raf(tick)); return; }
+            pending.delete(id); last = t; cb(t);
+        };
+        pending.set(id, raf(tick));
         return id;
     };
     window.cancelAnimationFrame = function (id) {

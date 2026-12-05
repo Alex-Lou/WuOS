@@ -412,7 +412,7 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
     var snooze by remember { mutableStateOf<Device.Snooze?>(null) }
     LaunchedEffect(resumed) { snooze = withContext(Dispatchers.IO) { Device.snooze(context) } }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(snooze) { while (snooze != null) { now = System.currentTimeMillis(); delay(1_000) } }
+    LaunchedEffect(snooze) { while ((snooze?.untilMillis ?: 0) > System.currentTimeMillis()) { now = System.currentTimeMillis(); delay(1_000) }; now = System.currentTimeMillis() }
     val snoozing = snooze?.takeIf { it.untilMillis > now }
     val used = remember(resumed) { Device.storageUsed() }
     val h24 = is24h()

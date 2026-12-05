@@ -178,9 +178,10 @@ private class Live(val state: DeviceState?, val down: Long, val up: Long)
 @Composable
 private fun rememberDevice(): Live {
     val context = LocalContext.current
-    val live by produceState(Live(null, 0, 0)) {
+    val on = rememberOnScreen()
+    val live by produceState(Live(null, 0, 0), on) {
         var before: DeviceState? = null
-        while (true) {
+        while (on) {
             val d = withContext(Dispatchers.IO) { DeviceState.read(context) }
             val b = before
             val secs = if (b != null) ((d.at - b.at) / 1000.0).coerceAtLeast(0.5) else 1.0
@@ -321,7 +322,9 @@ private fun AndroidLogs() {
     var search by rememberSaveable { mutableStateOf("") }
     var paused by remember { mutableStateOf(false) }
     val pausedNow = androidx.compose.runtime.rememberUpdatedState(paused)
-    val lines by produceState(emptyList<Logcat.Line>()) {
+    val on = rememberOnScreen()
+    val lines by produceState(emptyList<Logcat.Line>(), on) {
+        if (!on) return@produceState // left: the reading stops (its process ends)
         val process = withContext(Dispatchers.IO) { runCatching { ProcessBuilder(*Logcat.command()).redirectErrorStream(true).start() }.getOrNull() } ?: return@produceState
         val lock = Any()
         val incoming = ArrayList<Logcat.Line>()

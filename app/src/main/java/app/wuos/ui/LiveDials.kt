@@ -50,9 +50,10 @@ fun rememberClockMillis(): State<Long> {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val running = state.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(running) {
+        var last = 0L
         while (running) {
-            millis.longValue = System.currentTimeMillis()
-            kotlinx.coroutines.delay(33)
+            // On the screen's own frames, at most ~30 a second: no frame of its own in between.
+            androidx.compose.runtime.withFrameMillis { at -> if (at - last >= 31) { last = at; millis.longValue = System.currentTimeMillis() } }
         }
     }
     return millis

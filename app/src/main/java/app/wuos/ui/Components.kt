@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -445,4 +446,15 @@ val BrushIcon: ImageVector by lazy {
         ),
         fill = SolidColor(Color.Black),
     ).build()
+}
+
+/**
+ * Whether this screen is really in use (WuOS in front, resumed). Every loop
+ * that reads or refreshes something waits on it: nothing runs for a screen
+ * left behind, in the background, or with the phone's screen off.
+ */
+@androidx.compose.runtime.Composable
+fun rememberOnScreen(): Boolean {
+    val state by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    return state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
 }

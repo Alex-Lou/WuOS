@@ -66,7 +66,10 @@ fun WatchPhone(store: PhoneStore) {
 
 /** Pictures of the phone (contact photos, MMS pictures), read once and kept a little while. */
 private object Pictures {
-    val cache = LruCache<String, Bitmap>(80)
+    // Counted in memory, not in pictures: at most a sixteenth of what the app may use.
+    val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
 
     /** Counts the photos changed from WuOS: each change reads the pictures again. */
     var changed by mutableIntStateOf(0)
@@ -79,7 +82,8 @@ private object Pictures {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             r.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, bounds) }
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
+            // Halved until its longest side fits (a 4000×3000 photo is not decoded whole: ~48 MB).
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPx) sample *= 2
             r.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
         }.getOrNull()?.also { cache.put(key, it) }
     }

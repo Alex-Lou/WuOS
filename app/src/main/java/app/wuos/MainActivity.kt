@@ -176,7 +176,7 @@ class MainActivity : ComponentActivity() {
                     LifecycleResumeEffect(Unit) {
                         isHome = Device.isHome(context)
                         model.away = false // opened again after "Quitter WuOS"
-                        model.refresh()
+                        model.refreshIfOld()
                         model.checkOurApps()
                         onPauseOrDispose { }
                     }

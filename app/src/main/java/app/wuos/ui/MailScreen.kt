@@ -196,9 +196,10 @@ fun MailScreen(onBack: () -> Unit) {
     LaunchedEffect(app.wuos.mail.MailOpen.pending, loggedIn) {
         if (loggedIn) app.wuos.mail.MailOpen.take()?.let { draft = null; settings = false; store.openById(it) }
     }
-    LaunchedEffect(loggedIn) {
-        if (!loggedIn) return@LaunchedEffect
-        // Fresh while on the list (not while writing or reading).
+    val on = rememberOnScreen()
+    LaunchedEffect(loggedIn, on) {
+        if (!loggedIn || !on) return@LaunchedEffect
+        // Fresh while on the list (not while writing or reading), and only while WuMail is on screen.
         while (true) {
             if (draft == null && store.opened == null) scope.launch { store.refresh() }
             delay(60_000)

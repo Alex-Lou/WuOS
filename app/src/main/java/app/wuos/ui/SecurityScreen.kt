@@ -113,7 +113,8 @@ fun WatchSecurity(store: SecurityStore) {
 /** Now, renewed every 20 s (for « il y a 3 min »). */
 @Composable
 internal fun rememberNow(): Instant {
-    val now by produceState(Instant.now()) { while (true) { delay(20_000); value = Instant.now() } }
+    val on = rememberOnScreen()
+    val now by produceState(Instant.now(), on) { value = Instant.now(); while (on) { delay(20_000); value = Instant.now() } }
     return now
 }
 
