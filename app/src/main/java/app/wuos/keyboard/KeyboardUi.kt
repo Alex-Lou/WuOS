@@ -144,6 +144,8 @@ class KeyboardState {
     /** The style chosen in Personnaliser, or with ☺ held down (in the theme's colours). */
     var style by mutableStateOf(KeyboardStyle.MATCHED)
     var custom by mutableStateOf(CustomKeys())
+    /** How much a touch's effect shows (Personnaliser). */
+    var particles by mutableStateOf(Particles.SOFT)
     /** The last copies (3 at most, newest first), offered to paste until pasted or ✕. */
     var clips by mutableStateOf<List<ClipItem>>(emptyList())
     /** A word shown a moment on the space bar (the new style's name). */
@@ -432,8 +434,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             },
     ) {
         Canvas(Modifier.matchParentSize()) {
-        val gx = GAP_X.toPx()
-        val gy = GAP_Y.toPx()
+        val gx = (GAP_X - look.grow.dp).toPx()
+        val gy = (GAP_Y - look.grow.dp).toPx()
         val r = CornerRadius((look.corner?.dp ?: RADIUS).toPx())
         val keyFill = look.key
         val specialFill = look.special
@@ -472,7 +474,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             }
             edge?.let { g ->
                 val px = 1.dp.toPx()
-                if (look.halo) drawPath(keyPath(tl - Offset(px, px), Size(sz.width + 2 * px, sz.height + 2 * px), kr, look.cut), g.copy(alpha = 0.22f), style = Stroke(3 * px))
+                // The halo inside the key, never in the gap: each key keeps its air around it.
+                if (look.halo) drawPath(keyPath(tl + Offset(2 * px, 2 * px), Size(sz.width - 4 * px, sz.height - 4 * px), kr, look.cut), g.copy(alpha = 0.18f), style = Stroke(3 * px))
                 drawPath(keyPath(tl, sz, kr, look.cut), g.copy(alpha = if (lit) 1f else g.alpha * 0.75f), style = Stroke(if (look.halo) 1.3f * px else px))
             }
             // Touched: a ring round the key (the style's colour, else the theme's), so the finger sees which one it is on.
@@ -540,14 +543,17 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
 
         }
         Canvas(Modifier.matchParentSize()) {
-        val gx = GAP_X.toPx()
-        val gy = GAP_Y.toPx()
+        val gx = (GAP_X - look.grow.dp).toPx()
+        val gy = (GAP_Y - look.grow.dp).toPx()
         val r = CornerRadius(RADIUS.toPx())
-        for (d in drops) {
+        // « Aucune »: no effect at all; the others paler as they go down (« Forte »: as drawn).
+        val q = state.particles.strength
+        val strength = 0.55f + 0.45f * q
+        if (q > 0f) for (d in drops) {
             val k = d.key
-            if (look.tap == Tap.DROP || k == null) drawDrop(d, now)
+            if (look.tap == Tap.DROP || k == null) drawDrop(d, now, strength)
             else tapEffect(look, d, now, Offset(k.left + gx, k.top + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
-                CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer)
+                CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer, strength)
         }
 
         // The key under each finger, big, above it (letters and signs only).
@@ -581,11 +587,11 @@ private const val DROP_MS = 460L
  * A drop of water where the finger landed: a clear circle with a bright
  * rim that spreads, a small shine at its top left, then nothing.
  */
-private fun DrawScope.drawDrop(d: Drop, now: Long) {
+private fun DrawScope.drawDrop(d: Drop, now: Long, strength: Float = 1f) {
     val p = ((now - d.start).coerceAtLeast(0L) / DROP_MS.toFloat()).coerceIn(0f, 1f)
     val ease = 1f - (1f - p) * (1f - p) * (1f - p)
     val radius = 8.dp.toPx() + 26.dp.toPx() * ease
-    val fade = 1f - p
+    val fade = (1f - p) * strength
     val c = Offset(d.x, d.y)
     drawCircle(
         Brush.radialGradient(
@@ -873,10 +879,10 @@ private fun DrawScope.howl(tl: Offset, h: Float, color: Color) {
  * magenta, Néon the tube flaring then flickering, Verre a stripe of light
  * across, Carbone an orange light under the key.
  */
-private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, sz: Size, r: CornerRadius, label: String, measurer: TextMeasurer) {
+private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, sz: Size, r: CornerRadius, label: String, measurer: TextMeasurer, strength: Float = 1f) {
     val p = ((now - d.start).coerceAtLeast(0L) / DROP_MS.toFloat()).coerceIn(0f, 1f)
     val ease = 1f - (1f - p) * (1f - p) * (1f - p)
-    val fade = 1f - p
+    val fade = (1f - p) * strength
     val c = Offset(tl.x + sz.width / 2, tl.y + sz.height / 2)
     val tint = look.ring ?: Wu.teal
     when (look.tap) {
@@ -898,7 +904,7 @@ private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, s
         }
         Tap.FLARE -> {
             // Bright, a dip and a flicker, then back to the tube's own light.
-            val flick = when { p < 0.35f -> 1f; p < 0.45f -> 0.25f; p < 0.55f -> 0.8f; else -> fade }
+            val flick = when { p < 0.35f -> 1f; p < 0.45f -> 0.25f; p < 0.55f -> 0.8f; else -> 1f - p } * strength
             val g = (if (d.key?.key?.kind == Kind.CHAR || d.key?.key?.kind == Kind.SPACE) look.glow else look.glow2) ?: tint
             val px = 1.dp.toPx()
             drawRoundRect(Color.White.copy(alpha = 0.10f * flick), tl, sz, r)
@@ -926,7 +932,7 @@ private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, s
             drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = 0.4f * fade), Color.Transparent), gc, bw * 0.6f), bw * 0.6f, gc)
             drawRoundRect(tint.copy(alpha = fade), bar, Size(bw, bh), CornerRadius(bh / 2))
         }
-        Tap.DROP -> drawDrop(d, now)
+        Tap.DROP -> drawDrop(d, now, strength)
     }
 }
 
@@ -993,6 +999,8 @@ internal class KeyLook(
     val howl: Boolean = false,
     /** Verre: the colours seen through the glass (the theme's two, and a pink). */
     val blobs: List<Color>? = null,
+    /** How much bigger each key is drawn on each side, in dp (taken from the gap; where it is touched never changes). */
+    val grow: Float = 0f,
 )
 
 private val NEON_PINK = Color(0xFFFF3EA5)
@@ -1097,11 +1105,12 @@ internal fun keyLook(style: KeyboardStyle, p: app.wuos.ui.Palette = Wu.palette, 
         )
         // Tubes on a black wall: pink letters, cyan for the rest.
         KeyboardStyle.NEON -> KeyLook(
-            bg = Color(0xFF050507), key = Color(0xFF0B0A10), special = Color(0xFF0B0A10),
-            action = Color(0xFF071A20), actionGradient = false,
+            // Each tube on a lightly tinted key, so the whole key shows (not just its line).
+            bg = Color(0xFF050507), key = Color(0xFF1A0C17), special = Color(0xFF08171C),
+            action = Color(0xFF0A2229), actionGradient = false,
             text = Color(0xFFFFD1EA), specialText = Color(0xFFBFF6FF), actionText = Color(0xFFBFF6FF),
             light = false, glass = false, glow = NEON_PINK, glow2 = NEON_CYAN, glowLit = NEON_CYAN,
-            corner = 13f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.SMILE,
+            corner = 16f, grow = 1f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.SMILE,
         )
         // A winter night: the touched key catches the moonlight (a little of the theme's colour in it).
         KeyboardStyle.WOLF -> {

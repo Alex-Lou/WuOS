@@ -11,6 +11,13 @@ enum class KeyboardStyle(val label: String) {
     WOLF("Loup"), CYBER("Cyber"), GLASS("Verre"), CARBON("Carbone"), CUSTOM("Sur mesure"),
 }
 
+/**
+ * How much a touch's effect shows (and, in the styles that have them, the
+ * particles passing over the keyboard): none, a third, a little over half,
+ * all. The touched key's ring and the big letter above it always stay.
+ */
+enum class Particles(val label: String, val strength: Float) { NONE("Aucune", 0f), LOW("Discrète", 0.3f), SOFT("Douce", 0.6f), STRONG("Forte", 1f) }
+
 /** Which way the « Sur mesure » background goes from its first colour to its second. */
 enum class GradientWay(val label: String) { DOWN("Vertical"), ACROSS("Horizontal"), DIAGONAL("Diagonal") }
 
@@ -32,7 +39,10 @@ data class CustomKeys(
  * keyboard runs apart from WuOS, so it never writes WuOS's settings.
  */
 @Serializable
-data class KeyboardChoice(val style: KeyboardStyle = KeyboardStyle.MATCHED, val theme: Prefs.Theme? = null, val custom: CustomKeys = CustomKeys()) {
+data class KeyboardChoice(
+    val style: KeyboardStyle = KeyboardStyle.MATCHED, val theme: Prefs.Theme? = null, val custom: CustomKeys = CustomKeys(),
+    val particles: Particles = Particles.SOFT,
+) {
     companion object {
         private fun store(context: Context) = JsonStore(context, "keyboard.json", serializer())
         fun load(context: Context) = store(context).load() ?: KeyboardChoice()

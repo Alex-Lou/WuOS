@@ -561,6 +561,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         applyLook(choice.theme?.let { prefs.copy(theme = it, accent = null, accent2 = null) } ?: prefs)
         state.style = choice.style
         state.custom = choice.custom
+        state.particles = choice.particles
         takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard

@@ -1012,6 +1012,15 @@ private fun KeyboardCategory(prefs: Prefs, open: Boolean, onToggle: () -> Unit) 
                 MiniKeys(app.wuos.keyboard.keyLook(choice.style, prefs.copy(theme = t, accent = null, accent2 = null).palette()))
             }
         }
+        MonoLabel("Effet au toucher", Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            app.wuos.keyboard.Particles.entries.forEach { level ->
+                Choice(level == choice.particles, Modifier.weight(1f).height(48.dp), onClick = { set(choice.copy(particles = level)) }) {
+                    Text(level.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                }
+            }
+        }
+        Hint("Moins fort, l'œil reste sur le texte. La touche touchée et la grande lettre au-dessus restent toujours.")
         Hint("Dans le clavier, un appui long sur ☺ passe au style suivant.")
     }
 }
