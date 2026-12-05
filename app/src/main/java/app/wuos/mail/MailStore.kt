@@ -45,6 +45,8 @@ class MailStore(context: Context) {
     private var undoable: Map<String, Set<String>> = emptyMap()
 
     fun role(role: String) = mailboxes.firstOrNull { it.role == role }
+    /** Whether [who] is this account (one's own mails, in Envoyés or a conversation). */
+    fun isMe(who: Address?) = who != null && who.email.equals(email, ignoreCase = true)
     /** The folders made by hand (no role), by name. */
     val ownFolders get() = mailboxes.filter { it.role == null }.sortedBy { it.name.lowercase() }
 
@@ -146,7 +148,7 @@ class MailStore(context: Context) {
     }
 
     /** Sends; null when it went, else what went wrong. */
-    suspend fun send(to: List<Address>, cc: List<Address>, subject: String, text: String, replyTo: Mail?): String? {
+    suspend fun send(to: List<Address>, cc: List<Address>, subject: String, text: String, html: String, replyTo: Mail?): String? {
         var error: String? = null
         work {
             val c = client!!
@@ -160,7 +162,7 @@ class MailStore(context: Context) {
                 ?: throw MailError("noIdentity", "Ce compte n'a pas d'identité d'envoi")
             identity = me
             val drafts = role("drafts") ?: throw MailError("noDrafts", "Pas de dossier Brouillons sur ce compte")
-            val answers = c.call(*Jmap.send(s.accountId, me, to, cc, subject, text, drafts.id, role("sent")?.id, replyTo))
+            val answers = c.call(*Jmap.send(s.accountId, me, to, cc, subject, text, drafts.id, role("sent")?.id, replyTo, html))
             (Jmap.setErrors(answers["c"]) ?: Jmap.setErrors(answers["s"]))?.let { error ->
                 // Not sent: the draft made for it does not stay behind.
                 Jmap.createdId(answers["c"], "draft")?.let { runCatching { c.call(Jmap.destroy(s.accountId, listOf(it))) } }

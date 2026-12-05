@@ -79,4 +79,14 @@ class JmapTest {
         val after = calls[1].second["onSuccessUpdateEmail"]!!.jsonObject["#s"]!!.jsonObject
         assertTrue("mailboxIds/se" in after)
     }
+
+    @Test fun sendWithItsLookGoesAsTextAndHtml() {
+        val me = Identity("i1", "Cybwu", "cybwu@memocat.fr")
+        val plain = Jmap.send("a1", me, listOf(Address("", "a@b.fr")), emptyList(), "Salut", "Ok", "dr", null, null)[0].second["create"]!!.jsonObject["draft"]!!.jsonObject
+        assertFalse("htmlBody" in plain)
+        val rich = Jmap.send("a1", me, listOf(Address("", "a@b.fr")), emptyList(), "Salut", "Ok", "dr", null, null, "<p><b>Ok</b></p>")[0].second["create"]!!.jsonObject["draft"]!!.jsonObject
+        assertEquals("h", rich["htmlBody"]!!.jsonArray[0].jsonObject["partId"]!!.jsonPrimitive.content)
+        assertEquals("<p><b>Ok</b></p>", rich["bodyValues"]!!.jsonObject["h"]!!.jsonObject["value"]!!.jsonPrimitive.content)
+        assertEquals("b", rich["textBody"]!!.jsonArray[0].jsonObject["partId"]!!.jsonPrimitive.content)
+    }
 }

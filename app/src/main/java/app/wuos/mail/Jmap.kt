@@ -183,11 +183,11 @@ object Jmap {
     /**
      * Sending: the mail written into Drafts, then handed to the server to send;
      * once sent, it leaves Drafts for Sent. [replyTo]: the mail answered (its
-     * thread is kept).
+     * thread is kept); [html]: the same text with its look, when it has one.
      */
     fun send(
         account: String, identity: Identity, to: List<Address>, cc: List<Address>, subject: String, text: String,
-        drafts: String, sent: String?, replyTo: Mail?,
+        drafts: String, sent: String?, replyTo: Mail?, html: String = "",
     ): Array<Triple<String, JsonObject, String>> {
         fun addresses(list: List<Address>) = buildJsonArray {
             list.forEach { a -> add(buildJsonObject { if (a.name.isNotBlank()) put("name", a.name); put("email", a.email) }) }
@@ -203,8 +203,13 @@ object Jmap {
                 putJsonArray("inReplyTo") { add(JsonPrimitive(id)) }
                 putJsonArray("references") { (replyTo.references + id).forEach { add(JsonPrimitive(it)) } }
             }
-            putJsonObject("bodyValues") { putJsonObject("b") { put("value", text) } }
+            putJsonObject("bodyValues") {
+                putJsonObject("b") { put("value", text) }
+                if (html.isNotBlank()) putJsonObject("h") { put("value", html) }
+            }
             putJsonArray("textBody") { add(buildJsonObject { put("partId", "b"); put("type", "text/plain") }) }
+            // With its look (bold, highlights…): the same mail in HTML too; mail apps show that one.
+            if (html.isNotBlank()) putJsonArray("htmlBody") { add(buildJsonObject { put("partId", "h"); put("type", "text/html") }) }
         }
         return arrayOf(
             Triple("Email/set", buildJsonObject { put("accountId", account); putJsonObject("create") { put("draft", mail) } }, "c"),
