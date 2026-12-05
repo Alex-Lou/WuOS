@@ -291,6 +291,7 @@ class BubbleService : Service() {
         }
         val frame = mini ?: MiniFrame(this).also { f ->
             mini = f
+            owned(f)
             f.onBack = { val v = web; if (v != null && v.canGoBack()) v.goBack() else hideMini() }
             f.onOutside = { focus(false) }
             f.onInside = { focus(true) }
@@ -371,6 +372,7 @@ class BubbleService : Service() {
             y = bubbleAt.y + size + px(6)
         }
         val frame = OutsideFrame(this).also { f ->
+            owned(f)
             f.onOutside = { closeMenu() }
             f.addView(compose { Menu() })
         }
@@ -420,9 +422,17 @@ class BubbleService : Service() {
     // ---- helpers ----
 
     private fun compose(content: @Composable () -> Unit) = ComposeView(this).apply {
-        setViewTreeLifecycleOwner(owner)
-        setViewTreeSavedStateRegistryOwner(owner)
+        owned(this)
         setContent(content)
+    }
+
+    /**
+     * Compose looks for its owners from the window's root view, not from
+     * the ComposeView itself: every root (bubble, small window, menu) gets them.
+     */
+    private fun owned(v: View) {
+        v.setViewTreeLifecycleOwner(owner)
+        v.setViewTreeSavedStateRegistryOwner(owner)
     }
 
     private fun overlay(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(
