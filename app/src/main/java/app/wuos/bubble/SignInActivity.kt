@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -65,6 +69,9 @@ class SignInActivity : ComponentActivity() {
     /** What the page itself says went wrong (its first errors, an HTTP status): shown, and kept in WuOS's journal. */
     private var problem by mutableStateOf<String?>(null)
     private var problems = 0
+    /** Diagnostic: what the page did that does not show (sites blocked, its messages, what it holds); newest last. */
+    private val seen = mutableStateListOf<String>()
+    private var showSeen by mutableStateOf(false)
     /** Android's web engine and its version: an old one cannot run claude.ai (a blank page). */
     private val engine: String by lazy {
         runCatching { WebView.getCurrentWebViewPackage()?.let { "${it.packageName.substringAfterLast('.')} ${it.versionName}" } }.getOrNull() ?: "inconnu"
@@ -106,6 +113,14 @@ class SignInActivity : ComponentActivity() {
                     "Moteur web : $engine" + (problem?.let { "\nErreur de la page : $it" } ?: ""),
                     color = if (problem != null) Wu.text2 else Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 16.sp,
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+                // Diagnostic: blocked sites, the page's messages, what it holds.
+                if (seen.isNotEmpty()) {
+                    Text(if (showSeen) "Masquer le diagnostic" else "Voir le diagnostic (${seen.size})", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { showSeen = !showSeen }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    if (showSeen) Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 6.dp)) {
+                        seen.forEach { Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(bottom = 3.dp)) }
+                    }
+                }
                 Box(Modifier.fillMaxWidth().height(2.dp).background(Wu.line)) {
                     if (loading in 1..99) Box(Modifier.fillMaxWidth(loading / 100f).height(2.dp).background(Wu.teal))
                 }
@@ -150,6 +165,8 @@ class SignInActivity : ComponentActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
                 if (ClaudeBubble.allowedHost(u.scheme, u.host)) return false
+                note("bloqué (${if (request.isForMainFrame) "page" else "cadre"}) : ${u.scheme}://${u.host}${u.path.orEmpty().take(60)}")
+                if (!request.isForMainFrame) return true // a frame inside the page: never opened outside
                 if (u.scheme == "https" || u.scheme == "http") {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, u)) }
                         .onFailure { Toast.makeText(this@SignInActivity, "Impossible d'ouvrir", Toast.LENGTH_SHORT).show() }
@@ -162,17 +179,21 @@ class SignInActivity : ComponentActivity() {
                 host = url?.let(Uri::parse)?.host.orEmpty()
             }
 
-            override fun onPageFinished(view: WebView, url: String?) { if (view === web) check(url) }
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (view === web) { check(url); probe(view, 0) }
+            }
 
             // claude.ai moves inside its own page too (no new load).
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { if (view === web) check(url) }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
                 if (request.isForMainFrame) { failed = true; tell("chargement : ${error.description} (${error.errorCode})") }
+                else note("échec : ${request.url.host}${request.url.path.orEmpty().take(60)} — ${error.description}")
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
                 if (request.isForMainFrame) tell("HTTP ${response.statusCode} sur ${request.url.host}${request.url.path}")
+                else note("HTTP ${response.statusCode} : ${request.url.host}${request.url.path.orEmpty().take(60)}")
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
@@ -189,6 +210,7 @@ class SignInActivity : ComponentActivity() {
             // The page's own errors (a script that fails leaves it blank).
             override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
                 if (message.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) tell(message.message().take(180))
+                note("console ${message.messageLevel().name.take(4).lowercase()} : ${message.message().take(160)}")
                 return false
             }
 
@@ -280,6 +302,30 @@ class SignInActivity : ComponentActivity() {
         if (problems++ < 5) journal("page en erreur ($engine) : $what")
     }
 
+    /** One line of the diagnostic (the same line twice is kept once); the first 25 also go to WuOS's journal. */
+    private fun note(line: String) {
+        if (line in seen || seen.size >= 80) return
+        seen += line
+        if (seen.size <= 25) journal("diagnostic : $line")
+    }
+
+    /**
+     * What the page really holds, read 3 s and 10 s after it finished
+     * loading: its address, title, how much text and how many elements, the
+     * frames inside it (their sites only), and whether it looks like a
+     * robot check. Nothing from the conversation, no cookie.
+     */
+    private fun probe(view: WebView, n: Int) {
+        if (n > 1) return
+        view.postDelayed({
+            if (ended || view !== web) return@postDelayed
+            runCatching {
+                view.evaluateJavascript(PROBE) { r -> note("sonde ${if (n == 0) "3 s" else "10 s"} : ${r?.trim('"')?.replace("\\\"", "\"")?.take(300)}") }
+            }
+            probe(view, n + 1)
+        }, if (n == 0) 3_000 else 7_000)
+    }
+
     private fun journal(text: String) = runCatching { app.wuos.dash.Journal.info(this, "Bulle Claude", text) }
 
     /** Closes, and tells the bubble (signed in or not): its small window takes over. */
@@ -303,6 +349,8 @@ class SignInActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Read in the page: no text of it, only its shape. */
+        private const val PROBE = """(function(){try{var d=document,b=d.body;var fr=[].slice.call(d.querySelectorAll('iframe')).map(function(f){try{return new URL(f.src,location.href).host}catch(e){return '?'}});var h=d.documentElement.outerHTML;return 'adresse '+location.pathname+' · titre '+(d.title||'-').slice(0,40)+' · état '+d.readyState+' · texte '+(b?b.innerText.length:0)+' car. · éléments '+d.getElementsByTagName('*').length+' · cadres ['+fr.join(', ')+'] · robot '+(/challenge|cf-chl|turnstile|captcha/i.test(h)?'oui':'non')+' · sw '+(navigator.serviceWorker&&navigator.serviceWorker.controller?'oui':'non')}catch(e){return 'erreur '+e}})()"""
         /** The page the bubble will show: proved here before closing. */
         const val TARGET = "target"
         /** Just the bubble's page, on a full screen (see [pageMode]). */
