@@ -3,10 +3,12 @@ package app.wuos.panel
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -29,6 +31,12 @@ data class WuNotif(
     val intent: PendingIntent? = null,
     /** The app asked for its notification to go once touched. */
     val autoCancel: Boolean = false,
+    /** A conversation's last messages (who, what), oldest first; empty for other notifications. */
+    val messages: List<Pair<String, String>> = emptyList(),
+    /** Its buttons (« Marquer comme lu »…), not the answer. */
+    val actions: List<Notification.Action> = emptyList(),
+    /** The button that answers with a text (« Répondre »), if it has one. */
+    val reply: Notification.Action? = null,
 )
 
 /**
@@ -96,6 +104,27 @@ object NotificationStore {
         return opened
     }
 
+    /** One of its buttons, as if touched in Android's shade. */
+    fun act(context: Context, n: WuNotif, action: Notification.Action): Boolean {
+        val pi = action.actionIntent ?: return false
+        return runCatching { pi.send(context, 0, null, null, null, null, lend()) }.isSuccess
+    }
+
+    /** Answers [text] through the app's own « Répondre » (what Android's shade does). */
+    fun reply(context: Context, n: WuNotif, text: String): Boolean {
+        val action = n.reply ?: return false
+        val inputs = action.remoteInputs ?: return false
+        val pi = action.actionIntent ?: return false
+        val intent = Intent()
+        RemoteInput.addResultsToIntent(inputs, intent, Bundle().apply { inputs.forEach { putCharSequence(it.resultKey, text) } })
+        return runCatching { pi.send(context, 0, intent, null, null, null, lend()) }.isSuccess
+    }
+
+    /** WuOS is in front: it lends its right to start an activity (Android 14+). */
+    private fun lend(): Bundle? = if (Build.VERSION.SDK_INT >= 34) {
+        ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
+    } else null
+
     /** « Tout effacer » : dismiss every clearable notification. */
     fun clearAll() {
         runCatching { service?.cancelAllNotifications() }
@@ -105,8 +134,11 @@ object NotificationStore {
     private fun toWuNotif(context: Context, sbn: StatusBarNotification): WuNotif? {
         val extras = sbn.notification?.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        // The long text when there is one (« … » cut short otherwise).
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return null // group summaries, media-only, etc.
+        val all = sbn.notification.actions.orEmpty().toList()
+        val reply = all.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
         return WuNotif(
             key = sbn.key,
             pkg = sbn.packageName,
@@ -117,7 +149,24 @@ object NotificationStore {
             clearable = sbn.isClearable,
             intent = sbn.notification.contentIntent,
             autoCancel = sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
+            messages = messagesOf(extras),
+            actions = all.filter { it !== reply && it.actionIntent != null && !it.title.isNullOrBlank() }.take(3),
+            reply = reply,
         )
+    }
+
+    /** A conversation's messages (Android's « MessagingStyle »): the last four, who wrote each. */
+    @Suppress("DEPRECATION")
+    private fun messagesOf(extras: Bundle): List<Pair<String, String>> {
+        val list = runCatching { extras.getParcelableArray(Notification.EXTRA_MESSAGES) }.getOrNull() ?: return emptyList()
+        return list.mapNotNull { it as? Bundle }.mapNotNull { b ->
+            val text = b.getCharSequence("text")?.toString()?.trim().orEmpty()
+            if (text.isEmpty()) return@mapNotNull null
+            val who = b.getCharSequence("sender")?.toString()
+                ?: runCatching { (b.getParcelable<android.os.Parcelable>("sender_person") as? android.app.Person)?.name?.toString() }.getOrNull()
+                ?: "Moi"
+            who to text
+        }.takeLast(4)
     }
 
     private fun appLabel(context: Context, pkg: String): String = runCatching {
