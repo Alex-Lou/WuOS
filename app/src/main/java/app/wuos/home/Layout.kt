@@ -172,6 +172,10 @@ fun shelves(layout: Layout, installed: List<AppInfo>): List<Shelf> {
     return layout.drawers.map { d -> Shelf(d, d.apps.filter { it !in layout.hidden }.mapNotNull { byPkg[it] }) }
 }
 
+/** Every visible installed app, by name, whatever its drawer: the whole list at once. */
+fun everything(layout: Layout, installed: List<AppInfo>): List<AppInfo> =
+    installed.filter { it.pkg !in layout.hidden }.sortedBy { sortKey(it.label) }
+
 /** "Tout le reste": visible installed apps in no drawer and not ours, by name. */
 fun rest(layout: Layout, installed: List<AppInfo>, ours: List<String>): List<AppInfo> {
     val placed = layout.drawers.flatMap { it.apps }.toSet()

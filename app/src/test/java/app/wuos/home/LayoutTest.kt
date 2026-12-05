@@ -243,4 +243,10 @@ class LayoutTest {
         val l = Layout(uses = mapOf("a" to 9, "b" to 2))
         assertEquals(mapOf("b" to 2), forgetUse(l, "a").uses)
     }
+
+    @Test fun everythingIsEveryVisibleAppByNameWhateverItsDrawer() {
+        val l = Layout(listOf(Drawer("d0", "A", 0, listOf("z"))), hidden = setOf("h"))
+        val apps = listOf(AppInfo("z", "Zèbre"), AppInfo("h", "Caché"), AppInfo("a", "abeille"))
+        assertEquals(listOf("a", "z"), everything(l, apps).map { it.pkg })
+    }
 }

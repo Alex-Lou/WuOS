@@ -1,5 +1,13 @@
 package app.wuos.ui
 
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -62,6 +70,7 @@ import app.wuos.home.AppInfo
 import app.wuos.home.search
 import app.wuos.home.reorderDrawer
 import app.wuos.home.rest
+import app.wuos.home.everything
 import app.wuos.home.shelves
 
 private const val OURS = "ours"
@@ -75,7 +84,9 @@ private data class Front(val id: String, val name: String, val color: Color, val
  * reste". Tap a drawer to pull it open (one at a time); long-press a
  * drawer to rename, recolour, move or remove it; long-press an app for its
  * menu, or long-press and slide it out to carry it to the home (favourites
- * or dock). The ✕ goes back to the home.
+ * or dock). The ✕ goes back to the home, and so does a swipe down (from
+ * the top of the list). The small grid at the top right: every app at once,
+ * by name, without the drawers; touched again, the drawers come back.
  */
 @Composable
 fun DrawersScreen(
@@ -87,6 +98,24 @@ fun DrawersScreen(
     onEditDrawer: (String?) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(OURS) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    // Swiped down, the list already at its top (or on the title): back to the home, as a swipe up opened it.
+    val closeBy = remember(density) { with(density) { 90.dp.toPx() } }
+    val pull = remember(onClose) {
+        object : NestedScrollConnection {
+            var down = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) down = if (available.y > 0f) down + available.y else 0f
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (down > closeBy) onClose()
+                down = 0f
+                return Velocity.Zero
+            }
+        }
+    }
     val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
     val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
 
@@ -96,10 +125,26 @@ fun DrawersScreen(
         add(Front(REST, "Tout le reste", Wu.muted, rest.size, editable = false))
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().nestedScroll(pull)
+            .pointerInput(onClose) {
+                var total = 0f
+                detectVerticalDragGestures(onDragStart = { total = 0f }, onVerticalDrag = { _, dy -> total += dy }, onDragEnd = { if (total > closeBy) onClose() })
+            },
+    ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Tiroirs", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            Text(if (all) "Toutes les apps" else "Tiroirs", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
             WordMark(16)
+            // Every app at once, or the drawers again.
+            Box(
+                Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape)
+                    .clickable(onClickLabel = if (all) "Revenir aux tiroirs" else "Voir toutes les apps", role = Role.Button) { all = !all },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(if (all) Wu.teal else Wu.elev2).border(1.dp, if (all) Wu.teal else Wu.line, CircleShape), contentAlignment = Alignment.Center) {
+                    AllMark(if (all) Wu.onTeal else Wu.text)
+                }
+            }
             Box(
                 Modifier.padding(start = 10.dp).size(48.dp).clip(CircleShape).clickable(onClickLabel = "Fermer, revenir à l'accueil", role = Role.Button, onClick = onClose),
                 contentAlignment = Alignment.Center,
@@ -121,6 +166,19 @@ fun DrawersScreen(
 
         if (query.isNotBlank()) {
             SearchResults(model, query, onAppMenu, Modifier.weight(1f))
+            return@Column
+        }
+
+        if (all) {
+            val list = remember(model.layout, model.apps) { everything(model.layout, model.apps) }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+                item(key = "all") {
+                    Column {
+                        Text("${list.size} apps, par nom", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                        AppsGrid(model, list, onAppMenu)
+                    }
+                }
+            }
             return@Column
         }
 
@@ -397,3 +455,13 @@ private fun UpdateDot(modifier: Modifier) {
 }
 
 private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+/** The small grid of the top right: nine dots, every app. */
+@Composable
+private fun AllMark(ink: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(16.dp)) {
+        val step = size.width / 3f
+        val r = step * 0.22f
+        for (i in 0 until 3) for (j in 0 until 3) drawCircle(ink, r, Offset(step * (i + 0.5f), step * (j + 0.5f)))
+    }
+}
