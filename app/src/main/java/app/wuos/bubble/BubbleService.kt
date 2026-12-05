@@ -341,6 +341,10 @@ class BubbleService : Service() {
         }
         if (runCatching { wm.addView(frame, miniAt) }.isFailure) return
         open = true
+        if (reloadOnOpen) {
+            reloadOnOpen = false
+            web?.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
+        }
         // Opened: Claude's messages are being read.
         markRead()
     }
@@ -352,21 +356,29 @@ class BubbleService : Service() {
      * a code, and coming back, keeps it where it was.
      */
     private var signingIn = false
+    /** The page waits to be loaded again until the small window opens (never behind the user's back). */
+    private var reloadOnOpen = false
 
     private fun toSignIn(u: Uri) {
         later {
+            web?.loadUrl("about:blank")
+            // Only while the small window is open, i.e. asked for: a page loading on its
+            // own (after « Annuler ») never brings the sign-in screen back by itself.
+            if (!open) { reloadOnOpen = true; return@later }
             signingIn = true
             hideMini()
-            web?.loadUrl("about:blank")
             outside(Intent(this, SignInActivity::class.java).setData(u))
         }
     }
 
-    /** [SignInActivity] closed: signed in ([ok]), the small window again, signed in this time. */
+    /** [SignInActivity] closed: signed in ([ok]), the small window again; cancelled, nothing until the bubble is tapped. */
     private fun signedIn(ok: Boolean) {
         signingIn = false
-        web?.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
-        if (ok && !hidden) showMini()
+        if (ok) {
+            reloadOnOpen = false
+            web?.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
+            if (!hidden) showMini()
+        } else reloadOnOpen = true
     }
 
     /** Tells WuOS (its own process holds the notifications): Claude's go. */
