@@ -150,11 +150,11 @@ class KeyboardState {
 }
 
 /** A row of keys (the band of the words proposed is always above them). */
-private val ROW = 54.dp
+private val ROW = 57.dp
 private val GAP_X = 4.dp
 private val GAP_Y = 5.dp
 /** Round keys (almost pebbles). */
-private val RADIUS = 15.dp
+private val RADIUS = 17.dp
 
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
@@ -267,7 +267,9 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
         }
     }
 
-    Canvas(
+    // Two layers: the keys (redrawn only when a key changes), and above them what moves
+    // (the drops, the big letter, the accents), redrawn each frame on its own, so typing stays light.
+    Box(
         Modifier
             .fillMaxWidth()
             .height(ROW * rows.size)
@@ -404,6 +406,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 }
             },
     ) {
+        Canvas(Modifier.matchParentSize()) {
         val gx = GAP_X.toPx()
         val gy = GAP_Y.toPx()
         val r = CornerRadius(RADIUS.toPx())
@@ -482,6 +485,11 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
             }
         }
 
+        }
+        Canvas(Modifier.matchParentSize()) {
+        val gx = GAP_X.toPx()
+        val gy = GAP_Y.toPx()
+        val r = CornerRadius(RADIUS.toPx())
         for (d in drops) drawDrop(d, now)
 
         // The key under each finger, big, above it (letters and signs only).
@@ -504,6 +512,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 val text = measurer.measure(ch, TextStyle(color = if (i == p.selected) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 22.sp))
                 drawText(text, topLeft = Offset(x + (p.cell - text.size.width) / 2, p.top + (p.height - text.size.height) / 2))
             }
+        }
         }
     }
 }
