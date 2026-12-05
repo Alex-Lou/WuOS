@@ -62,6 +62,13 @@ class SignInActivity : ComponentActivity() {
     private var loading by mutableIntStateOf(0)
     private var host by mutableStateOf("")
     private var failed by mutableStateOf(false)
+    /** What the page itself says went wrong (its first errors, an HTTP status): shown, and kept in WuOS's journal. */
+    private var problem by mutableStateOf<String?>(null)
+    private var problems = 0
+    /** Android's web engine and its version: an old one cannot run claude.ai (a blank page). */
+    private val engine: String by lazy {
+        runCatching { WebView.getCurrentWebViewPackage()?.let { "${it.packageName.substringAfterLast('.')} ${it.versionName}" } }.getOrNull() ?: "inconnu"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,8 +99,13 @@ class SignInActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (loading in 1..99) "$host · chargement $loading %" else host, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Text("Recharger", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { failed = false; (popup ?: web)?.reload() }.padding(horizontal = 10.dp, vertical = 6.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { failed = false; problem = null; (popup ?: web)?.reload() }.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
+                // The engine, and the page's own errors: a blank page says why.
+                Text(
+                    "Moteur web : $engine" + (problem?.let { "\nErreur de la page : $it" } ?: ""),
+                    color = if (problem != null) Wu.text2 else Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
                 Box(Modifier.fillMaxWidth().height(2.dp).background(Wu.line)) {
                     if (loading in 1..99) Box(Modifier.fillMaxWidth(loading / 100f).height(2.dp).background(Wu.teal))
                 }
@@ -156,7 +168,11 @@ class SignInActivity : ComponentActivity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { if (view === web) check(url) }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame) failed = true
+                if (request.isForMainFrame) { failed = true; tell("chargement : ${error.description} (${error.errorCode})") }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                if (request.isForMainFrame) tell("HTTP ${response.statusCode} sur ${request.url.host}${request.url.path}")
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
@@ -169,6 +185,12 @@ class SignInActivity : ComponentActivity() {
         }
         v.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) { loading = newProgress }
+
+            // The page's own errors (a script that fails leaves it blank).
+            override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                if (message.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) tell(message.message().take(180))
+                return false
+            }
 
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
                 popup?.let { closePopup(it) }
@@ -250,6 +272,12 @@ class SignInActivity : ComponentActivity() {
         journal("session vue sur ${at.path} ; essai de ${target.path}")
         if (at.path == target.path) { window.decorView.removeCallbacks(confirm); window.decorView.postDelayed(confirm, 3_000) }
         else web?.loadUrl(target.toString())
+    }
+
+    /** The first error seen is shown; the first five go to the journal, with the engine's version. */
+    private fun tell(what: String) {
+        if (problem == null) problem = what
+        if (problems++ < 5) journal("page en erreur ($engine) : $what")
     }
 
     private fun journal(text: String) = runCatching { app.wuos.dash.Journal.info(this, "Bulle Claude", text) }
