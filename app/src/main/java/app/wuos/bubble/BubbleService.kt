@@ -323,7 +323,7 @@ class BubbleService : Service() {
     private fun showMini() {
         if (open) return
         // Signing in: its screen comes back to the front (never the sign-in over the apps).
-        if (signingIn) { outside(Intent(this, SignInActivity::class.java)); return }
+        if (signingIn) { outside(signInIntent()); return }
         val (w, h) = screen()
         miniAt = overlay(w - px(16), (h * 0.62f).toInt(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
@@ -372,16 +372,20 @@ class BubbleService : Service() {
             // Just signed in, and claude.ai asks again: no loop. The small window says so.
             if (System.currentTimeMillis() - signedInAt < 30_000) {
                 val names = ClaudeBubble.cookieNames(runCatching { CookieManager.getInstance().getCookie("https://claude.ai") }.getOrNull())
-                runCatching { app.wuos.dash.Journal.warn(this, "Bulle Claude", "connexion pas gardée ; cookies : ${names.joinToString()}") }
+                runCatching { app.wuos.dash.Journal.warn(this, "Bulle Claude", "connexion pas gardée ; renvoyée vers ${u.path} ; cookies : ${names.joinToString()}") }
                 lost = "La connexion n'a pas été gardée par la bulle. « Réessayer » relance la connexion, « Ouvrir en grand » ouvre Claude." +
-                    "\n\n(cookies vus : ${names.joinToString().ifEmpty { "aucun" }})"
+                    "\n\n(claude.ai a renvoyé vers ${u.path.orEmpty()} ; cookies vus : ${names.joinToString().ifEmpty { "aucun" }})"
                 return@later
             }
             signingIn = true
             hideMini()
-            outside(Intent(this, SignInActivity::class.java).setData(u))
+            outside(signInIntent().setData(u))
         }
     }
+
+    /** The sign-in screen, told which page the bubble will show (it opens it there first). */
+    private fun signInIntent() = Intent(this, SignInActivity::class.java)
+        .putExtra(SignInActivity.TARGET, prefs.getString("url", null) ?: ClaudeBubble.HOME)
 
     /** [SignInActivity] closed: signed in ([ok]), the small window again; cancelled, nothing until the bubble is tapped. */
     private fun signedIn(ok: Boolean) {

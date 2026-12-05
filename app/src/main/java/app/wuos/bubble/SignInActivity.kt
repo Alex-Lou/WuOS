@@ -195,25 +195,55 @@ class SignInActivity : ComponentActivity() {
 
     private var told = false
 
+    /** The page the bubble will show (its last conversation, or Claude Code). */
+    private val target: Uri by lazy {
+        intent?.getStringExtra(TARGET)?.let(Uri::parse)?.takeIf { ClaudeBubble.signedIn(it.scheme, it.host, it.path) }
+            ?: Uri.parse(ClaudeBubble.HOME)
+    }
+    /** Signed in, it seems: the bubble's own page is opened here first, to see that claude.ai keeps it. */
+    private var proving = false
+    private val confirm = Runnable { if (!ended) { journal("connectée, ${target.path} gardée"); end(true) } }
+
     /**
-     * On a claude.ai page again: closed only once claude.ai's session is
-     * really kept (its cookie); a page seen too early (still signing in)
-     * leaves the screen as it is. What it saw goes to WuOS's journal.
+     * On a claude.ai page again: closed only once the bubble's own page
+     * ([target]) opens here and stays (3 s) without claude.ai asking to sign
+     * in again; if it does ask, the screen stays, to finish signing in. What
+     * it saw goes to WuOS's journal.
      */
     private fun check(url: String?) {
         val u = url?.let(Uri::parse) ?: return
-        if (!ClaudeBubble.signedIn(u.scheme, u.host, u.path)) return
-        val cookies = runCatching { CookieManager.getInstance().getCookie("https://claude.ai") }.getOrNull()
-        if (ClaudeBubble.hasSession(cookies)) {
-            journal("connectée (${u.path})")
-            end(true)
-        } else if (!told) {
-            told = true
-            journal("page ${u.path} sans session encore ; cookies : ${ClaudeBubble.cookieNames(cookies).joinToString()}")
-            // Never stuck here: once on claude.ai for 8 s, the bubble takes over all the same
-            // (and says so if the session did not hold — no loop, it never relaunches by itself).
-            window.decorView.postDelayed({ if (!ended) { journal("fermée sans session vue"); end(true) } }, 8_000)
+        val view = window.decorView
+        if (ClaudeBubble.signIn(u.scheme, u.host, u.path)) {
+            // Asked to sign in (again): not yet; the screen stays.
+            view.removeCallbacks(confirm)
+            if (proving) { proving = false; journal("${target.path} redemande la connexion (${u.path})") }
+            return
         }
+        if (!ClaudeBubble.signedIn(u.scheme, u.host, u.path)) return
+        if (!proving) {
+            val cookies = runCatching { CookieManager.getInstance().getCookie("https://claude.ai") }.getOrNull()
+            if (!ClaudeBubble.hasSession(cookies)) {
+                if (!told) {
+                    told = true
+                    journal("page ${u.path} sans session encore ; cookies : ${ClaudeBubble.cookieNames(cookies).joinToString()}")
+                    // Never stuck here: after 8 s on claude.ai, the bubble's page is tried all the same.
+                    view.postDelayed({ if (!ended && !proving) prove(u) }, 8_000)
+                }
+                return
+            }
+            prove(u)
+            return
+        }
+        // On the bubble's page (or where claude.ai took it), still there in 3 s: kept.
+        view.removeCallbacks(confirm)
+        view.postDelayed(confirm, 3_000)
+    }
+
+    private fun prove(at: Uri) {
+        proving = true
+        journal("session vue sur ${at.path} ; essai de ${target.path}")
+        if (at.path == target.path) { window.decorView.removeCallbacks(confirm); window.decorView.postDelayed(confirm, 3_000) }
+        else web?.loadUrl(target.toString())
     }
 
     private fun journal(text: String) = runCatching { app.wuos.dash.Journal.info(this, "Bulle Claude", text) }
@@ -229,11 +259,17 @@ class SignInActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        window.decorView.removeCallbacks(confirm)
         // Left another way (swiped from the recent apps): the bubble is told all the same.
         if (!ended && isFinishing) end(false)
         popup?.let { closePopup(it) }
         runCatching { web?.destroy() }
         web = null
         super.onDestroy()
+    }
+
+    companion object {
+        /** The page the bubble will show: proved here before closing. */
+        const val TARGET = "target"
     }
 }
