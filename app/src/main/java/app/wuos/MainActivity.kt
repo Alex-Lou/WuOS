@@ -375,6 +375,14 @@ class MainActivity : ComponentActivity() {
                         if (panelOpen) QuickPanel(
                             onClose = { panelOpen = false },
                             onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
+                            bubble = model.prefs.claudeBubble,
+                            onBubble = {
+                                // Switched on if it was off; Android's permission first if missing (the bubble follows on return).
+                                panelOpen = false
+                                if (!model.prefs.claudeBubble) model.updatePrefs(model.prefs.copy(claudeBubble = true))
+                                if (!Device.canShowOver(context)) Installed.start(context, Device.showOverSettings(context))
+                                else app.wuos.bubble.ClaudeBubble.show(context)
+                            },
                         )
                     }
                 }

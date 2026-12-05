@@ -324,6 +324,10 @@ fun dropOnFree(layout: Layout, pkg: String, cell: Int?): Layout {
     return layout.copy(favorites = layout.favorites - pkg, dock = layout.dock - pkg, free = free.dropLastWhile { it == null })
 }
 
+/** The app's menu: out of the free zone (its cell left empty), or into its first empty cell. */
+fun toggleFree(layout: Layout, pkg: String): Layout =
+    if (pkg in layout.free) layout.copy(free = layout.free.without(pkg)) else dropOnFree(layout, pkg, null)
+
 /** The free zone without [pkg] (its cell left empty), and no empty cells at its end. */
 private fun List<String?>.without(pkg: String): List<String?> =
     if (pkg !in this) this else map { if (it == pkg) null else it }.dropLastWhile { it == null }

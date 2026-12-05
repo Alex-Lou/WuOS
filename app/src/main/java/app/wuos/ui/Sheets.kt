@@ -55,6 +55,7 @@ import app.wuos.home.shiftDrawer
 import app.wuos.home.toggleDock
 import app.wuos.home.DOCK_MAX
 import app.wuos.home.toggleFavorite
+import app.wuos.home.toggleFree
 import app.wuos.home.toggleHidden
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -183,6 +184,9 @@ fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> U
             },
             enabled = favorite || layout.favorites.size < FAVORITES_MAX,
         ) { model.update(toggleFavorite(layout, pkg)); onDismiss() }
+        Action(if (pkg in layout.free) "Retirer de la zone libre" else "Mettre dans la zone libre") {
+            model.update(toggleFree(layout, pkg)); onDismiss()
+        }
         Action(if (pkg in layout.hidden) "Ne plus masquer" else "Masquer (reste trouvable par la recherche)") {
             model.update(toggleHidden(layout, pkg)); onDismiss()
         }

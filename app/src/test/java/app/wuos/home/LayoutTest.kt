@@ -244,6 +244,17 @@ class LayoutTest {
         assertEquals(listOf("b"), offHome(l, "a").free)
     }
 
+    @Test fun theMenuTogglesTheFreeZone() {
+        val l = Layout(favorites = listOf("x"), free = listOf("b", null, "a"))
+        // In: the first empty cell, out of the favourites.
+        val inside = toggleFree(l, "x")
+        assertEquals(listOf("b", "x", "a"), inside.free)
+        assertEquals(emptyList<String>(), inside.favorites)
+        // Out: its cell empties, the favourites are left alone.
+        assertEquals(listOf("b", null, "a"), toggleFree(inside, "x").free)
+        assertEquals(listOf("b"), toggleFree(l, "a").free)
+    }
+
     @Test fun freeZoneTakesFromTheRestOfTheHome() {
         val l = Layout(favorites = listOf("f", "g"), dock = listOf("d"), free = listOf("x"))
         val fromFav = dropOnFree(l, "f", 1)
