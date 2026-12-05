@@ -313,8 +313,8 @@ class MainActivity : ComponentActivity() {
                     val drawersShown by remember { derivedStateOf { drawers.progress > 0f } }
                     val homeCovered by remember { derivedStateOf { drawers.progress >= 1f && !drawers.held } }
                     val panelShown by remember { derivedStateOf { panel.progress > 0f } }
-                    // The drawers' silk sheet (Personnaliser): pulled off to a point under the thumb, unfolded from where the thumb is.
-                    val silk = app.wuos.ui.rememberSilk(drawers, on = model.prefs.silkDrawers)
+                    // The drawers' passage (Personnaliser, « Menu des apps »): the silk sheet, a jellyfish, an origami, a black hole, or a slide.
+                    val silk = app.wuos.ui.rememberSilk(drawers, app.wuos.ui.passageFor(model.prefs))
                     val blurs = app.wuos.ui.veilBlurs(silk.lively)
 
                     val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal

@@ -119,8 +119,23 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
                     SceneGlyph(s, Modifier.size(width = 72.dp, height = 46.dp))
                 }
                 if (prefs.liveScene != Prefs.LiveScene.NONE) Hint("Il bouge derrière l'accueil, aux couleurs du thème. Pour la batterie : 30 images par seconde, en pause dès que l'accueil est caché, et remplacé par le fond du thème en économie d'énergie ou sous 20 %.")
-                Title("Tiroirs")
-                Toggle("Drap de soie (sinon, simple glissé)", prefs.silkDrawers) { set(prefs.copy(silkDrawers = it)) }
+            }
+
+            val passage = passageFor(prefs)
+            Category(
+                WuIcons.box, "Menu des apps",
+                menuOpeningNames.first { it.first == prefs.menuOpening }.second +
+                    (if (prefs.menuOpening == Prefs.MenuOpening.THEME) " · " + (passage?.let { passageNames[it] } ?: "Glissé simple") else ""),
+                open == "menu", { toggle("menu") },
+            ) {
+                Title("Ouverture et fermeture")
+                IconDropdown(menuOpeningNames, prefs.menuOpening, { set(prefs.copy(menuOpening = it)) }) { m ->
+                    OpeningGlyph(if (m == Prefs.MenuOpening.THEME) themePassage(prefs) else passageFor(prefs.copy(menuOpening = m)), auto = m == Prefs.MenuOpening.THEME, Modifier.size(width = 72.dp, height = 46.dp))
+                }
+                Hint(
+                    if (prefs.menuOpening == Prefs.MenuOpening.THEME) "Méduse pour Océan et le fond Méduses, Origami pour Papier et Vanille, Trou noir pour les ciels de nuit et le fond Système solaire, le drap de soie pour les autres."
+                    else "Les tiroirs restent les mêmes une fois ouverts : seul le passage change. Animations coupées ou économie d'énergie : simple glissé.",
+                )
             }
 
             Category(WuIcons.text, "Texte", nameOf(prefs.font) + " · " + sizeNames.first { it.first == prefs.textSize }.second, open == "text", { toggle("text") }) {
@@ -277,6 +292,54 @@ private fun <T> IconDropdown(items: List<Pair<T, String>>, selected: T?, onSelec
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+}
+
+/** A tiny drawing of a passage (null: the plain slide); [auto]: chosen by the theme. */
+@Composable
+private fun OpeningGlyph(p: Passage?, auto: Boolean, modifier: Modifier = Modifier) {
+    val ink = Wu.teal
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width; val h = size.height; val u = h / 46f
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(2f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        when (p) {
+            null -> {
+                drawRoundRect(ink.copy(alpha = 0.25f), Offset(w * 0.3f, h * 0.35f), androidx.compose.ui.geometry.Size(w * 0.4f, h * 0.6f), androidx.compose.ui.geometry.CornerRadius(5f * u))
+                drawLine(ink, Offset(w / 2, h * 0.3f), Offset(w / 2, h * 0.06f), 2f * u)
+                drawLine(ink, Offset(w / 2 - 6f * u, h * 0.15f), Offset(w / 2, h * 0.06f), 2f * u)
+                drawLine(ink, Offset(w / 2 + 6f * u, h * 0.15f), Offset(w / 2, h * 0.06f), 2f * u)
+            }
+            Passage.SILK -> for (k in 0 until 3) {
+                val path = androidx.compose.ui.graphics.Path()
+                val y0 = h * (0.3f + k * 0.2f)
+                path.moveTo(w * 0.15f, y0)
+                path.cubicTo(w * 0.35f, y0 - 8f * u, w * 0.55f, y0 + 8f * u, w * 0.85f, y0 - 2f * u)
+                drawPath(path, ink.copy(alpha = 1f - k * 0.25f), style = line)
+            }
+            Passage.JELLY -> {
+                val c = Offset(w / 2, h * 0.42f)
+                drawArc(ink, 180f, 180f, true, Offset(c.x - 13f * u, c.y - 12f * u), androidx.compose.ui.geometry.Size(26f * u, 24f * u), alpha = 0.85f)
+                for (k in -1..1) {
+                    val path = androidx.compose.ui.graphics.Path()
+                    path.moveTo(c.x + k * 7f * u, c.y)
+                    path.quadraticTo(c.x + k * 7f * u + 5f * u, c.y + 9f * u, c.x + k * 7f * u, c.y + 18f * u)
+                    drawPath(path, ink, style = line, alpha = 0.7f)
+                }
+            }
+            Passage.ORIGAMI -> {
+                val path = androidx.compose.ui.graphics.Path()
+                path.moveTo(w * 0.2f, h * 0.15f)
+                for (k in 1..5) path.lineTo(if (k % 2 == 1) w * 0.8f else w * 0.2f, h * (0.15f + k * 0.14f))
+                drawPath(path, ink, style = line)
+            }
+            Passage.HOLE -> {
+                val c = Offset(w / 2, h / 2)
+                drawOval(ink.copy(alpha = 0.7f), Offset(c.x - 22f * u, c.y - 7f * u), androidx.compose.ui.geometry.Size(44f * u, 14f * u), style = line)
+                drawCircle(Color.Black, 8f * u, c)
+                drawCircle(ink, 8.5f * u, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * u))
+            }
+        }
+        if (auto) drawCircle(Color(0xFFF5A524), 4f * u, Offset(w - 6f * u, 6f * u))
     }
 }
 

@@ -54,8 +54,8 @@ data class Prefs(
     val tilt: Boolean = true,
     /** An animated background behind the home (Nyx's scenes), or none. */
     val liveScene: LiveScene = LiveScene.NONE,
-    /** The drawers come and go as a silk sheet; off, they simply slide. */
-    val silkDrawers: Boolean = true,
+    /** How the apps' menu (the drawers) comes and goes: the theme's own way by default. */
+    val menuOpening: MenuOpening = MenuOpening.THEME,
     val textSize: TextSize = TextSize.NORMAL,
     /** The theme's main colour replaced by this one (ARGB), or the theme's. */
     val accent: Long? = null,
@@ -109,6 +109,9 @@ data class Prefs(
 
     /** Night face; a soft halo of the main colour; neon ring; tinted face; nothing but the hands. */
     enum class ClockScene { NONE, SPIRAL, PLANET, HOURGLASS, GLASS3D, SWARM, HORIZON, TUBES }
+
+    /** « Menu des apps » : as the theme (or its animated background) wants, the silk sheet, a plain slide, or one passage always. */
+    enum class MenuOpening { THEME, SILK, SLIDE, JELLY, ORIGAMI, HOLE }
 
     /** Nyx's animated scenes, by their Nyx id (assets/scenes/). */
     enum class LiveScene(val id: String) {

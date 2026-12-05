@@ -17,6 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,6 +40,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -49,8 +58,25 @@ import kotlin.math.sqrt
  * part near it first, the far edge last.
  * Pure arithmetic (px), tested on its own; [SilkSheet] draws it.
  */
+/**
+ * How the drawers come and go: the silk sheet (on springs), or one of the
+ * themes' passages, drawn straight from s: a jellyfish lifting them by its
+ * arms, a sheet folding into an accordion, a black hole swallowing them.
+ */
+enum class Passage { SILK, JELLY, ORIGAMI, HOLE }
+
 class Cloth {
     val n = (COLS + 1) * (ROWS + 1)
+    /** Which passage ([Passage.SILK] by default). */
+    var kind = Passage.SILK
+    /** Seconds of motion (the jellyfish's pulse, the folds' sway). */
+    var time = 0f; private set
+    /** The jellyfish's place, following the thumb's a little behind (0..1). */
+    var jx = 0.5f; private set
+    /** The passages' own light and shade at each point (the silk works them out from its folds). */
+    private val lit = FloatArray(n); private val dim = FloatArray(n)
+    /** Where the jellyfish holds the top edge (px), for its drawing. */
+    var top = 0f; private set
     /** Where each point lies on the open sheet (the drawers' picture is pinned there). */
     val rx = FloatArray(n); val ry = FloatArray(n)
     /** Where each point is now. */
@@ -85,12 +111,20 @@ class Cloth {
 
     /** At once where [s] puts it (no spring): the start of a motion. */
     fun place(s: Float) {
-        targets(s)
+        if (kind != Passage.SILK) { jx = gx; passage(s) } else targets(s)
         for (k in 0 until n) { px[k] = tx[k]; py[k] = ty[k]; vx[k] = 0f; vy[k] = 0f }
     }
 
     /** [dt] s of motion toward where [s] puts it. False once still. */
     fun step(dt: Float, s: Float): Boolean {
+        if (kind != Passage.SILK) {
+            // Drawn straight from s: where the curtain is, the passage is.
+            time += dt
+            jx += (gx - jx) * min(1f, dt * 4f)
+            passage(s)
+            for (k in 0 until n) { px[k] = tx[k]; py[k] = ty[k] }
+            return false
+        }
         targets(s)
         val x0 = gx * w; val y0 = gy * h; val far = hypot(w, h)
         var moving = false
@@ -155,6 +189,7 @@ class Cloth {
      * the other side and the cloth bunched up darker.
      */
     fun shade(light: FloatArray, dark: FloatArray) {
+        if (kind != Passage.SILK) { lit.copyInto(light); dim.copyInto(dark); return }
         val rest = (w / COLS) * (h / ROWS)
         squeeze.fill(0f)
         for (j in 0 until ROWS) for (i in 0 until COLS) {
@@ -169,6 +204,68 @@ class Cloth {
         }
     }
 
+    /** Where [s] puts each point (and its light and shade) for the themes' passages. */
+    private fun passage(s: Float) {
+        val q = w / 390f
+        val wave = sin(PI.toFloat() * s)
+        when (kind) {
+            Passage.JELLY -> {
+                // Held by four arms: the top edge hangs in scallops between them and gathers a little toward the jellyfish.
+                top = s * (h + 150f * q) + 7f * q * sin(time * 6f) * wave
+                val x0 = jx * w
+                for (k in 0 until n) {
+                    val ax = rx[k]; val ay = ry[k]; val f = ay / h; val near = (1f - f).pow(3)
+                    val sc = abs(sin(PI.toFloat() * ax / w * 4f))
+                    var x = x0 + (ax - x0) * (1f - 0.22f * wave * near)
+                    x += sin(f * 6f - time * 3f + ax / w) * 12f * q * wave * f
+                    tx[k] = x
+                    ty[k] = top + ay * (1f + 0.07f * wave) + sc * 22f * q * sqrt(wave) * (1f - f)
+                    lit[k] = 0.25f * wave * (1f - f) * sc
+                    dim[k] = 0.25f * wave * f
+                }
+            }
+            Passage.ORIGAMI -> {
+                // Eight bands, folded like an accordion as it goes; each band a plane, lit or in shade by its side.
+                val th = smooth(0f, 0.85f, s) * 1.45f
+                val band = h / BANDS
+                val ph = band * cos(th); val dz = band * sin(th)
+                val base = h + smooth(0.8f, 1f, s) * h * 0.14f
+                val far = w * 2.2f
+                for (k in 0 until n) {
+                    val ax = rx[k]; val ay = ry[k]
+                    val b = ay / h * BANDS
+                    val i = min(BANDS.toInt() - 1, b.toInt()); val fr = b - i
+                    val z0 = if (i % 2 == 1) dz else 0f; val z1 = if (i % 2 == 1) 0f else dz
+                    val z = z0 + (z1 - z0) * fr
+                    val y = base - (BANDS - i) * ph + ph * fr
+                    val scale = far / (far - z)
+                    tx[k] = w / 2f + (ax - w / 2f) * scale
+                    ty[k] = y - z * 0.12f
+                    // A crease point takes the band above's side; the band's own points, its own.
+                    val side = if (fr < 0.01f && i > 0) i - 1 else i
+                    lit[k] = if (side % 2 == 0) 0.1f * sin(th) else 0f
+                    dim[k] = if (side % 2 == 1) 0.42f * sin(th) else 0f
+                }
+            }
+            Passage.HOLE -> {
+                // The nearest goes first; each turns faster as it nears the hole under the thumb.
+                val x0 = gx * w; val y0 = gy * h; val far = hypot(w, h) * 0.8f
+                for (k in 0 until n) {
+                    val dx = rx[k] - x0; val dy = ry[k] - y0
+                    val r = hypot(dx, dy); val rn = min(1f, r / far)
+                    val e = ((s * 1.8f - 0.8f * rn)).coerceIn(0f, 1f)
+                    val ee = e * e * (3f - 2f * e)
+                    val a = atan2(dy, dx) + 3.2f * ee.pow(1.4f) / (rn + 0.35f)
+                    val rr = r * (1f - ee).pow(1.25f)
+                    tx[k] = x0 + cos(a) * rr; ty[k] = y0 + sin(a) * rr
+                    lit[k] = min(0.35f, ee * (1f - ee) * 1.6f)
+                    dim[k] = min(0.85f, ee * 0.9f)
+                }
+            }
+            Passage.SILK -> {}
+        }
+    }
+
     private inline fun corners(i: Int, j: Int, f: (Int) -> Unit) {
         val a = j * (COLS + 1) + i
         f(a); f(a + 1); f(a + COLS + 1); f(a + COLS + 2)
@@ -176,7 +273,9 @@ class Cloth {
 
     companion object {
         const val COLS = 16
-        const val ROWS = 30
+        /** 32: the origami's eight bands fall on rows. */
+        const val ROWS = 32
+        private const val BANDS = 8f
         private const val FOLDS = 7f
         private const val FOLD_AMP = 14f
         private const val GATHER = 0.9f
@@ -206,17 +305,21 @@ class Silk internal constructor(val curtain: Curtain, internal val layer: Graphi
      * for the cloth's far edge to be still. 1 otherwise.
      */
     internal fun live(): Float =
-        if (lively && draped && !cloth.closing) smooth(LIVE_FROM, 1f, curtain.progress) else 1f
+        if (lively && draped && !cloth.closing) smooth(liveFrom(), 1f, curtain.progress) else 1f
 
-    internal companion object { const val LIVE_FROM = 0.75f }
+    /** From where the drawers themselves come in: later for a passage that moves them as a whole (less doubled). */
+    internal fun liveFrom(): Float = if (cloth.kind == Passage.SILK) 0.75f else 0.88f
 }
 
+/** [passage]: how the drawers come and go; null, a plain slide. */
 @Composable
-fun rememberSilk(curtain: Curtain, on: Boolean = true): Silk {
-    val lively = rememberLively() && on
+fun rememberSilk(curtain: Curtain, passage: Passage? = Passage.SILK): Silk {
+    val lively = rememberLively() && passage != null
     val layer = rememberGraphicsLayer()
     val silk = remember(curtain) { Silk(curtain, layer) }
     silk.lively = lively
+    // Never changed in the middle of a motion.
+    if (!silk.draped && passage != null) silk.cloth.kind = passage
     LaunchedEffect(silk, lively) {
         if (!lively) return@LaunchedEffect
         val cloth = silk.cloth
@@ -292,7 +395,7 @@ fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, cont
                     buf.fill[k] = android.graphics.Color.argb(fa, (f.red * d * 255).toInt(), (f.green * d * 255).toInt(), (f.blue * d * 255).toInt())
                     val g = (d * 255).toInt()
                     buf.tone[k] = android.graphics.Color.argb(255, g, g, g)
-                    buf.shine[k] = android.graphics.Color.argb((buf.light[k] * 255).toInt().coerceIn(0, 255), 255, 246, 236)
+                    buf.shine[k] = (shineOf(cloth.kind) and 0xFFFFFF) or ((buf.light[k] * 255).toInt().coerceIn(0, 255) shl 24)
                 }
                 drawIntoCanvas { c ->
                     val nc = c.nativeCanvas
@@ -302,6 +405,13 @@ fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, cont
                     picturePaint.alpha = ((1f - (if (cloth.closing) 0f else silk.live())) * 255).toInt().coerceIn(0, 255)
                     silk.picture?.let { nc.drawBitmapMesh(it, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.tone, 0, picturePaint) }
                     nc.drawBitmapMesh(plain, Cloth.COLS, Cloth.ROWS, buf.verts, 0, buf.shine, 0, paint)
+                }
+                // The passage's own creature or star, over the sheet.
+                val s = 1f - silk.curtain.progress
+                when (cloth.kind) {
+                    Passage.JELLY -> if (s > 0f && s < 1f) jelly(cloth, s)
+                    Passage.HOLE -> if (s > 0f) hole(cloth, s)
+                    else -> {}
                 }
             },
     ) {
@@ -314,11 +424,83 @@ fun SilkSheet(silk: Silk, fill: () -> Color, modifier: Modifier = Modifier, cont
                 .drawWithContent {
                     // Kept as a picture for the cloth; shown as itself when still, while closing until pictured, and at the end of opening.
                     silk.layer.record { this@drawWithContent.drawContent() }
-                    val opening = !cloth.closing && silk.curtain.progress > Silk.LIVE_FROM
+                    val opening = !cloth.closing && silk.curtain.progress > silk.liveFrom()
                     if (!silk.lively || !silk.draped || (silk.picture == null && cloth.closing) || opening) drawLayer(silk.layer)
                 },
         ) { content() }
     }
+}
+
+/** The light on the folds, by passage: warm on silk, sea-blue under the jellyfish, paper-white, the hole's glow. */
+private fun shineOf(kind: Passage): Int = when (kind) {
+    Passage.SILK -> 0xFFF6EC
+    Passage.JELLY -> 0xBEF0FF
+    Passage.ORIGAMI -> 0xFFFAF0
+    Passage.HOLE -> 0xFFBE73
+}
+
+/**
+ * The jellyfish holding the drawers' top edge: a soft glowing bell that
+ * pulses, four arms melting into the edge, fine threads under it. It fades
+ * in as it lifts and out as it leaves; nothing in it is a hard line.
+ */
+private fun DrawScope.jelly(c: Cloth, s: Float) {
+    val fade = smooth(0f, 0.14f, s) * (1f - smooth(0.8f, 1f, s))
+    if (fade <= 0f) return
+    val w = c.w; val q = w / 390f; val t = c.time; val x = c.jx * w; val top = c.top
+    val pulse = sin(t * 6f)
+    val bw = w * 0.3f * (1f + 0.07f * pulse); val bh = w * 0.2f * (1f - 0.08f * pulse); val by = top - w * 0.2f
+    val sea = Color(0xFFAAEBFF)
+    for (i in 0 until 4) {
+        val ax = (w * (i + 0.5f) / 4f).coerceIn(8f * q, w - 8f * q); val rim = x + (i - 1.5f) * bw * 0.32f
+        val arm = Path().apply {
+            moveTo(rim, by + 4f * q)
+            cubicTo(rim + sin(t * 3f + i) * 14f * q, by + (top - by) * 0.4f, ax + sin(t * 2.4f + i) * 10f * q, top - 30f * q, ax, top + 2f * q)
+        }
+        drawPath(arm, Brush.verticalGradient(0f to sea.copy(alpha = 0.16f), 0.7f to sea.copy(alpha = 0.08f), 1f to Color.Transparent, startY = by, endY = top), alpha = fade, style = Stroke(9f * q, cap = StrokeCap.Round))
+        drawPath(arm, Brush.verticalGradient(0f to Color(0x80D7F8FF), 0.75f to Color(0x38BEF0FF), 1f to Color(0x0ABEF0FF), startY = by, endY = top), alpha = fade, style = Stroke(1.6f * q, cap = StrokeCap.Round))
+    }
+    for (i in 0 until 7) {
+        val sx = x + (i - 3) * bw * 0.13f; val len = (52f + (i % 3) * 14f) * q; val sw = sin(t * 4f + i) * 6f * q
+        val thread = Path().apply { moveTo(sx, by + 2f * q); cubicTo(sx + sw, by + len * 0.35f, sx - sw, by + len * 0.7f, sx + sw * 0.5f, by + len) }
+        drawPath(thread, Brush.verticalGradient(listOf(Color(0x4DFFC8EB), Color.Transparent), startY = by, endY = by + len), alpha = fade, style = Stroke(1.2f * q, cap = StrokeCap.Round))
+    }
+    val haloAt = Offset(x, by - bh * 0.3f)
+    drawCircle(Brush.radialGradient(listOf(Color(0x3896E6FF), Color.Transparent), haloAt, bw * 0.95f), bw * 0.95f, haloAt, alpha = fade)
+    val bell = Path().apply {
+        moveTo(x - bw / 2f, by)
+        cubicTo(x - bw / 2f, by - bh * 1.3f, x + bw / 2f, by - bh * 1.3f, x + bw / 2f, by)
+        for (i in 0 until 8) {
+            val fx = x + bw / 2f - (i + 1) * bw / 8f
+            quadraticTo(fx + bw / 16f, by + (5f + 3f * sin(t * 6f + i)) * q, fx, by)
+        }
+    }
+    val core = Offset(x, by - bh * 0.45f)
+    drawPath(bell, Brush.radialGradient(0f to Color(0xD9FFE4F8), 0.4f to Color(0x80AFE6FF), 0.85f to Color(0x246EBEF0), 1f to Color.Transparent, center = core, radius = bw * 0.62f), alpha = fade)
+    val glint = Offset(x - bw * 0.1f, by - bh * 0.7f)
+    drawCircle(Brush.radialGradient(listOf(Color(0x59FFFFFF), Color.Transparent), glint, bw * 0.2f), bw * 0.2f, glint, alpha = fade)
+}
+
+/** The black hole under the thumb: a dark eye in a turning ring of light, growing as it swallows, gone once all is in. */
+private fun DrawScope.hole(c: Cloth, s: Float) {
+    val q = c.w / 390f; val t = c.time
+    val at = Offset(c.gx * c.w, c.gy * c.h)
+    val r = (8f + 26f * smooth(0f, 0.5f, s) * (1f - 0.5f * smooth(0.9f, 1f, s))) * q
+    val fade = 1f - smooth(0.9f, 1f, s)
+    if (fade <= 0f) return
+    drawCircle(
+        Brush.radialGradient(0f to Color(0x8CFFAA50), 0.4f to Color(0x40BE6EFF), 1f to Color.Transparent, center = at, radius = r * 3.2f),
+        r * 3.2f, at, alpha = fade,
+    )
+    rotate(-20f, at) {
+        for (i in 0 until 26) {
+            val a = t * 2.2f + i * 0.2417f * PI.toFloat(); val rr = r * (1.35f + (i % 5) * 0.12f)
+            drawCircle(if (i % 3 != 0) Color(0xE6FFC882) else Color(0xE6D2A0FF), 1.3f * q, Offset(at.x + cos(a) * rr * 1.5f, at.y + sin(a) * rr * 0.55f), alpha = fade)
+        }
+        drawOval(Color(0xCCFFD296), Offset(at.x - r * 1.9f, at.y - r * 0.6f), Size(r * 3.8f, r * 1.2f), alpha = fade, style = Stroke(1.5f * q))
+    }
+    drawCircle(Color.Black, r, at, alpha = fade)
+    drawCircle(Color(0xB3FFF0DC), r * 1.06f, at, alpha = fade, style = Stroke(1f * q))
 }
 
 /** The arrays the cloth is drawn from, kept between frames. */
