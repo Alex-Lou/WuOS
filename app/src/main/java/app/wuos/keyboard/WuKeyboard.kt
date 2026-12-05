@@ -210,12 +210,25 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun fits(letter: String): Boolean {
             val s = speller ?: return true
             if (!correct || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return true
-            val before = justBefore ?: currentInputConnection?.getTextBeforeCursor(40, 0) ?: return true
+            val before = justBefore ?: askedBefore() ?: return true
             val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' }.substringAfterLast('\'').substringAfterLast('’')
             // First letter of a word, or a word already off the dictionary (a name, typed without its accents): no guess.
             if (run.isEmpty() || !(s.startsAWord(run) || learnedStarts(run))) return true
             val next = run + letter.lowercase()
             return s.startsAWord(next) || learnedStarts(next)
+        }
+
+        /**
+         * The text before the cursor, asked of the app once per touch: a touch
+         * near an edge weighs several keys, each asking the same (a wait on the
+         * app each time). Kept 50 ms, never longer: the text may change after.
+         */
+        private var asked: CharSequence? = null
+        private var askedAt = 0L
+        private fun askedBefore(): CharSequence? {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - askedAt > 50) { asked = currentInputConnection?.getTextBeforeCursor(40, 0); askedAt = now }
+            return asked
         }
 
         override fun newLine() { finger.kept(); own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
@@ -419,7 +432,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
     /** A word learned from the person starts with [start]. */
-    private fun learnedStarts(start: String): Boolean = learned.words().any { it.startsWith(start, ignoreCase = true) }
+    private fun learnedStarts(start: String): Boolean = learned.anyStarts(start)
 
     private fun lastWord(before: CharSequence): String? {
         val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
@@ -553,10 +566,21 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
-    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
-        super.onStartInputView(info, restarting)
-        // WuOS's look, as chosen in Personnaliser (a small file, read each time the keyboard opens).
-        val prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
+    /** The two files [readLook] last read, as they were then (when written, how long): unchanged, not read again. */
+    private var lookStamp: List<Long>? = null
+    /** WuOS's settings as [readLook] last read them. */
+    private var prefs = Prefs()
+
+    /**
+     * WuOS's look (prefs.json) and the keyboard's own (keyboard.json), as
+     * chosen in Personnaliser or with ☺ held down: read again only when one
+     * of them changed, so a keyboard opening on each field reads no file.
+     */
+    private fun readLook() {
+        val files = listOf(java.io.File(filesDir, "prefs.json"), java.io.File(filesDir, "keyboard.json"))
+        val stamp = files.flatMap { listOf(it.lastModified(), it.length()) }
+        if (stamp == lookStamp) return
+        prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
         // Its style and colours (in the theme's hues, or its own: see keyLook).
         val choice = KeyboardChoice.load(this)
         applyLook(prefs)
@@ -564,6 +588,13 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         state.particles = choice.particles
         state.colours = choice.colours
         state.own = choice.own
+        // Taken after reading: a choice turned into today's (written back by load) is not read twice.
+        lookStamp = files.flatMap { listOf(it.lastModified(), it.length()) }
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        readLook()
         takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard

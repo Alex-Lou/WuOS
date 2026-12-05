@@ -950,8 +950,9 @@ private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, s
             if (d.key?.key?.kind == Kind.CHAR) {
                 val shift = 2.dp.toPx() * if ((p * 9).toInt() % 2 == 0) 1f else -1f
                 for ((dx, col) in listOf(shift to look.hued(Color(0xFFFF2BD6)), -shift to look.hued(CYBER_CYAN))) {
-                    val t = measurer.measure(label, TextStyle(color = col.copy(alpha = 0.8f * fade), fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 23.sp))
-                    drawText(t, topLeft = Offset(c.x - t.size.width / 2 + dx, c.y - t.size.height / 2))
+                    // Measured once in white (kept by the measurer), painted its colour as it fades.
+                    val t = measurer.measure(label, TextStyle(color = Color.White, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 23.sp))
+                    drawText(t, color = col.copy(alpha = 0.8f * fade), topLeft = Offset(c.x - t.size.width / 2 + dx, c.y - t.size.height / 2))
                 }
             }
         }

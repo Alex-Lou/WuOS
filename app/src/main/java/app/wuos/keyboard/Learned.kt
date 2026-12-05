@@ -30,6 +30,9 @@ class Learned {
     /** The learned word as the person writes it (« Android »), or null. */
     @Synchronized fun form(word: String): String? = seen[key(word)]?.takeIf { it.count >= LEARNED }?.form
 
+    /** A learned word starts with [start] (asked at each touch near a key's edge: no list made, nothing sorted). */
+    @Synchronized fun anyStarts(start: String): Boolean = seen.values.any { it.count >= LEARNED && it.form.startsWith(start, ignoreCase = true) }
+
     /** The learned words, A to Z. */
     @Synchronized fun words(): List<String> = seen.values.filter { it.count >= LEARNED }.map { it.form }.sortedBy { key(it) }
 

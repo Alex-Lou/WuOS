@@ -341,6 +341,7 @@ class BubbleService : Service() {
         }
         if (runCatching { wm.addView(frame, miniAt) }.isFailure) return
         open = true
+        runCatching { web?.onResume() }
         if (reloadOnOpen) {
             reloadOnOpen = false
             web?.loadUrl(prefs.getString("url", null) ?: ClaudeBubble.HOME)
@@ -409,7 +410,9 @@ class BubbleService : Service() {
         if (!open) return
         mini?.let { if (it.isAttachedToWindow) runCatching { wm.removeView(it) } }
         open = false
-        runCatching { CookieManager.getInstance().flush() }
+        // Out of sight: claude.ai's page rests (its scripts, timers, connections) until the window opens again.
+        // No cookie flush here (it writes to disk on the main thread): the web view saves them on its own, and at the end.
+        runCatching { web?.onPause() }
     }
 
     /** The keyboard to the small window (a touch inside), or back to the app below (a touch outside). */

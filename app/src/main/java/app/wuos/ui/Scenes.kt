@@ -142,7 +142,7 @@ fun rememberTilt(enabled: Boolean): State<Offset> {
             }
             override fun onAccuracyChanged(s: Sensor?, a: Int) {}
         }
-        sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
         onDispose { sensors.unregisterListener(listener) }
     }
     return tilt

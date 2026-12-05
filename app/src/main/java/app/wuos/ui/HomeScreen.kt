@@ -854,27 +854,25 @@ fun SearchResults(model: WuModel, query: String, onAppMenu: (String) -> Unit, mo
  * colour and see-through: touched (or pulled down), the WuOS panel comes,
  * not Android's (which a pull from the very top of the screen brings).
  * Something waiting there (a message, a mail: not a player): it pulses
- * gently, brighter (still, without animations or on battery saving).
+ * gently three times, then stays brighter (at once, without animations or
+ * on battery saving); a new one pulses again. Never a pulse without end:
+ * the home would redraw at every screen refresh.
  */
 @Composable
 private fun PanelHint(onOpen: () -> Unit) {
-    val waiting = app.wuos.panel.NotificationStore.items.any { it.clearable }
+    val count = app.wuos.panel.NotificationStore.items.count { it.clearable }
+    val waiting = count > 0
     val lively = rememberLively()
-    // Read while drawing only: the pulse redraws the arrow, nothing else.
-    val beat: () -> Float = if (waiting && lively) {
-        val v = androidx.compose.animation.core.rememberInfiniteTransition(label = "hint").animateFloat(
-            0f, 1f,
-            androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "beat",
-        );
-        { v.value }
-    } else {
-        val still = if (waiting) 1f else 0f;
-        { still }
+    val pulse = remember { androidx.compose.animation.core.Animatable(if (waiting) 1f else 0f) }
+    LaunchedEffect(count, lively) {
+        if (!waiting) { pulse.snapTo(0f); return@LaunchedEffect }
+        if (!lively) { pulse.snapTo(1f); return@LaunchedEffect }
+        val ease = androidx.compose.animation.core.tween<Float>(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        pulse.snapTo(0f)
+        repeat(3) { i -> pulse.animateTo(1f, ease); if (i < 2) pulse.animateTo(0f, ease) }
     }
+    // Read while drawing only: the pulse redraws the arrow, nothing else.
+    val beat: () -> Float = { pulse.value }
     val teal = Wu.teal
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(

@@ -245,6 +245,8 @@ class SignInActivity : ComponentActivity() {
     }
 
     private var told = false
+    /** The try of the bubble's page after 8 s, taken back if the screen goes first. */
+    private var retry: Runnable? = null
 
     /** The page the bubble will show (its last conversation, or Claude Code). */
     private val target: Uri by lazy {
@@ -282,7 +284,7 @@ class SignInActivity : ComponentActivity() {
                     told = true
                     journal("page ${u.path} sans session encore ; cookies : ${ClaudeBubble.cookieNames(cookies).joinToString()}")
                     // Never stuck here: after 8 s on claude.ai, the bubble's page is tried all the same.
-                    view.postDelayed({ if (!ended && !proving) prove(u) }, 8_000)
+                    retry = Runnable { if (!ended && !proving) prove(u) }.also { view.postDelayed(it, 8_000) }
                 }
                 return
             }
@@ -355,6 +357,7 @@ class SignInActivity : ComponentActivity() {
 
     override fun onDestroy() {
         window.decorView.removeCallbacks(confirm)
+        retry?.let { window.decorView.removeCallbacks(it) }
         // Left another way (swiped from the recent apps): the bubble is told all the same.
         if (!ended && isFinishing) end(pageMode)
         popup?.let { closePopup(it) }

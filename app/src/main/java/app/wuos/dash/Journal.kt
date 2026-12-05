@@ -38,12 +38,20 @@ object Journal {
             val f = open(context)
             val e = Entry(System.currentTimeMillis(), level, source, text)
             all.value = (all.value + e).takeLast(MAX)
-            runCatching {
-                if (++appended > MAX) { f.writeText(all.value.joinToString("") { line(it) }); appended = 0 }
-                else f.appendText(line(e))
+            val whole = if (++appended > MAX) { appended = 0; all.value } else null
+            val write = Runnable {
+                synchronized(writing) { runCatching { if (whole != null) f.writeText(whole.joinToString("") { line(it) }) else f.appendText(line(e)) } }
             }
+            // On disk away from the caller (often the screen's thread), in order; an error at once:
+            // it may be the last thing the app says before it stops (a crash).
+            if (level == Level.ERROR) write.run() else writer.execute(write)
         }
     }
+
+    /** Writes the journal's lines one after the other, on a thread of its own. */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "Journal").apply { isDaemon = true } }
+    /** Held while the file is written (from the writer, or at once for an error). */
+    private val writing = Any()
 
     /** Loads the file once (the screen calls it too, to show what came before). */
     fun load(context: Context) { synchronized(lock) { open(context) } }

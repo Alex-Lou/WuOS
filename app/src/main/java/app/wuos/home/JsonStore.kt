@@ -9,7 +9,6 @@ import java.io.File
 /** Saves one value as JSON in the app's private folder (layout.json, prefs.json). Nothing leaves the phone. */
 class JsonStore<T>(context: Context, name: String, private val serializer: KSerializer<T>) {
     private val file = File(context.filesDir, name)
-    private val json = Json { ignoreUnknownKeys = true }
 
     /** The saved value, or null the first time (or if the file is unreadable). */
     fun load(): T? {
@@ -30,5 +29,10 @@ class JsonStore<T>(context: Context, name: String, private val serializer: KSeri
             file.delete()
             tmp.renameTo(file)
         }
+    }
+
+    private companion object {
+        /** One for every store: making a Json is costly, and the keyboard opens one at each field. */
+        val json = Json { ignoreUnknownKeys = true }
     }
 }

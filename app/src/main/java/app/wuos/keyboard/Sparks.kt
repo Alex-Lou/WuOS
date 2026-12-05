@@ -54,6 +54,8 @@ internal class Sparks {
     }
 
     private val all = ArrayList<P>()
+    /** One path for every shape drawn (rewound each time): no new path per particle per frame. */
+    private val path = Path()
     /** Typing goes on until then (ms): the drift keeps coming. */
     var driftUntil = 0L
         private set
@@ -91,7 +93,7 @@ internal class Sparks {
             }
             Fx.GLITCH -> {
                 repeat(3) { add(P(S.SLICE, 0f, ky + R(-kh, kh), R(6f, 12f), h(pick(CYAN, MAGENTA, YELLOW)), w = width, h = R(2f, 6f) * u, a = alpha * .55f)) }
-                repeat(9) { add(P(S.CHAR, kx + R(-kw / 2, kw / 2), ky, R(30f, 50f), h(pick(CYAN, MAGENTA, YELLOW)), vx = R(-.6f, .6f) * u, vy = R(-3.5f, -1.5f) * u, r = R(11f, 16f), ch = pick("0", "1", "<", ">", "/", "#", "{", "}", "$", "&"), a = alpha)) }
+                repeat(9) { add(P(S.CHAR, kx + R(-kw / 2, kw / 2), ky, R(30f, 50f), h(pick(CYAN, MAGENTA, YELLOW)), vx = R(-.6f, .6f) * u, vy = R(-3.5f, -1.5f) * u, r = pick(11f, 13f, 15f), ch = pick("0", "1", "<", ">", "/", "#", "{", "}", "$", "&"), a = alpha)) }
             }
             Fx.BOLT -> {
                 near.shuffled().take(2).forEachIndexed { i, n -> add(P(S.BOLT, kx, ky, 12f, h(if (i == 0) NEON_PINK else NEON_CYAN), x2 = n.x, y2 = n.y, a = alpha), false) }
@@ -197,12 +199,13 @@ internal class Sparks {
                 S.IRIS -> drawCircle((only ?: Color.hsl((280f + p.t * 6) % 360f, .8f, .75f)).copy(alpha = a), p.r, at, style = Stroke(p.lw))
                 S.BLOB -> drawCircle(Brush.radialGradient(listOf(p.col.copy(alpha = .55f * a), p.col.copy(alpha = 0f)), at, p.r), p.r, at)
                 S.SHARD -> rotate(p.rot * DEG, at) {
-                    drawPath(Path().apply { moveTo(p.x + p.r, p.y); lineTo(p.x - p.r * .5f, p.y + p.r * .32f); lineTo(p.x - p.r * .5f, p.y - p.r * .32f); close() }, c)
+                    drawPath(path.apply { rewind(); moveTo(p.x + p.r, p.y); lineTo(p.x - p.r * .5f, p.y + p.r * .32f); lineTo(p.x - p.r * .5f, p.y - p.r * .32f); close() }, c)
                 }
                 S.SPARK -> drawLine(c, at, Offset(p.x - p.vx * 2.2f, p.y - p.vy * 2.2f), p.lw, StrokeCap.Round)
                 S.STAR -> {
                     val r = p.r * (1 - f * .4f)
-                    drawPath(Path().apply {
+                    drawPath(path.apply {
+                        rewind()
                         for (j in 0 until 8) {
                             val an = j / 8f * TAU + p.t * .05f
                             val rr = if (j % 2 == 1) r * .3f else r
@@ -213,12 +216,14 @@ internal class Sparks {
                     }, c)
                 }
                 S.CHAR -> {
-                    val t = measurer.measure(p.ch, TextStyle(color = c, fontSize = p.r.sp, fontWeight = FontWeight.SemiBold))
-                    drawText(t, topLeft = Offset(p.x, p.y - t.size.height))
+                    // Measured in white once per glyph and size (the measurer keeps it), then painted its colour.
+                    val t = measurer.measure(p.ch, TextStyle(color = Color.White, fontSize = p.r.sp, fontWeight = FontWeight.SemiBold))
+                    drawText(t, color = c, topLeft = Offset(p.x, p.y - t.size.height))
                 }
                 S.SLICE -> drawRect(c, Offset(p.x + R(-6f, 6f) * u, p.y), Size(p.w, p.h))
                 S.BOLT -> {
-                    val path = Path().apply {
+                    path.apply {
+                        rewind()
                         moveTo(p.x, p.y)
                         for (j in 1 until 6) { val q = j / 6f; lineTo(p.x + (p.x2 - p.x) * q + R(-7f, 7f) * u, p.y + (p.y2 - p.y) * q + R(-7f, 7f) * u) }
                         lineTo(p.x2, p.y2)
@@ -233,7 +238,8 @@ internal class Sparks {
                     drawRect(c, Offset(p.x - p.w / 2 - g, p.y - p.h / 2 - g), Size(p.w + 2 * g, p.h + 2 * g), style = Stroke(p.lw))
                 }
                 S.PETAL -> withTransform({ rotate(p.rot * DEG, at); scale(1f, .55f + .45f * abs(sin(p.t * .08f + p.ph)), at) }) {
-                    drawPath(Path().apply {
+                    drawPath(path.apply {
+                        rewind()
                         moveTo(p.x - p.r, p.y)
                         quadraticTo(p.x, p.y - p.r * 1.1f, p.x + p.r, p.y)
                         quadraticTo(p.x + p.r * .4f, p.y + p.r * .2f, p.x + p.r * .6f, p.y + p.r * .55f)
@@ -248,7 +254,7 @@ internal class Sparks {
                 }
                 S.COMET -> {
                     if (p.trail.size > 1) {
-                        val path = Path().apply { moveTo(p.trail[0].x, p.trail[0].y); for (o in p.trail) lineTo(o.x, o.y); lineTo(p.x, p.y) }
+                        path.apply { rewind(); moveTo(p.trail[0].x, p.trail[0].y); for (o in p.trail) lineTo(o.x, o.y); lineTo(p.x, p.y) }
                         drawPath(path, Brush.linearGradient(listOf(tone(Color(0xFFC58BFF)).copy(alpha = 0f), tone(Color(0xFFFF6A88)).copy(alpha = .8f * a), tone(Color(0xFFFFD56B)).copy(alpha = a)), p.trail[0], at), style = Stroke(p.r, cap = StrokeCap.Round))
                     }
                     drawCircle(tone(Color(0xFFFFF3D6)).copy(alpha = a), p.r * .8f, at)
