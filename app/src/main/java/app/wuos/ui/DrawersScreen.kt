@@ -321,7 +321,11 @@ internal fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("made by Cybwu", Modifier.offset(x = 4.dp).weight(1f))
-            val behind = model.updates.filter { it !in model.installing && it !in model.waiting }
+            val updates = model.updates.filter { it !in model.installing && it !in model.waiting }
+            // Ours not on the phone yet, with an APK published: installed in the same go.
+            val missing = model.ours.map { it.pkg }
+                .filter { it in model.releases && !model.isInstalled(it) && it !in model.installing && it !in model.waiting }
+            val behind = updates + missing
             val going = updatesInProgress(model, context.packageName)
             if (going != null) {
                 // Going on: where it is, breathing (no button to press twice).
@@ -339,7 +343,12 @@ internal fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
                 )
             } else if (behind.isNotEmpty()) {
                 Text(
-                    if (behind.size == 1) "Mettre à jour" else "Tout mettre à jour (${behind.size})",
+                    when {
+                        missing.isEmpty() && behind.size == 1 -> "Mettre à jour"
+                        missing.isEmpty() -> "Tout mettre à jour (${behind.size})"
+                        behind.size == 1 -> "Installer"
+                        else -> "Tout installer (${behind.size})"
+                    },
                     color = Wu.onTeal,
                     fontFamily = Fonts.body,
                     fontWeight = FontWeight.SemiBold,

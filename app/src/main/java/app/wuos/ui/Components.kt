@@ -436,13 +436,15 @@ fun Modifier.pulse(active: Boolean): Modifier = composed {
 fun updatesInProgress(model: WuModel, own: String): String? {
     val going = model.installing.filterKeys { it != own }
     val stopped = model.stopped
-    if (going.isEmpty() && model.waiting.isEmpty() && stopped == null) return null
+    val scanning = model.scanning
+    if (going.isEmpty() && model.waiting.isEmpty() && stopped == null && scanning == null) return null
     val p = going.values.firstOrNull()
     val away = !model.inFront
     val now = when {
         stopped != null -> "${model.nameOf(stopped)} pas installée · Réessayer ?"
         model.unanswered != null -> "Fenêtre d'Android fermée · Rouvrir ?"
         model.asking != null -> "${model.nameOf(model.asking!!)} · ${model.askStep}"
+        scanning != null -> "${model.nameOf(scanning)} · ${model.askStep}"
         model.holding != null -> if (away) "En pause : reviens sur WuOS" else "Ouverture de la fenêtre d'Android…"
         p == null && model.settling -> if (away) "En pause : reviens sur WuOS" else "Android termine son analyse…"
         p == null -> "Mise à jour…"

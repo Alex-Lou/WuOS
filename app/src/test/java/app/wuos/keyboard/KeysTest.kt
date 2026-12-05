@@ -47,6 +47,28 @@ class KeysTest {
         assertEquals(Kind.NUMBERS, Keys.hit(placed, 10f, 999f)!!.key.kind)
     }
 
+    @Test fun nearAnEdgeTheLetterThatMakesAWordWins() {
+        val placed = Keys.place(Keys.rows(Page.LETTERS), width, rowHeight)
+        // « e » spans 200..300, « r » 300..400 in the first row. Only « r » would make a word.
+        val onlyR: (Keys.Key) -> Boolean = { it.text == "r" }
+        // Right by the edge, on « e »'s side: « r ».
+        assertEquals("r", Keys.hit(placed, 292f, 50f, fits = onlyR)!!.key.text)
+        // In « e »'s middle, or a good part into it: « e » all the same (the finger is trusted).
+        assertEquals("e", Keys.hit(placed, 250f, 50f, fits = onlyR)!!.key.text)
+        assertEquals("e", Keys.hit(placed, 270f, 50f, fits = onlyR)!!.key.text)
+        // Nothing known either way: the key under the finger.
+        assertEquals("e", Keys.hit(placed, 292f, 50f)!!.key.text)
+    }
+
+    @Test fun aSlipToTheRowBelowIsCaughtByTheWord() {
+        val placed = Keys.place(Keys.rows(Page.LETTERS), width, rowHeight)
+        // « z » (100..200, row 1) above « s » (row 2): just under the line, only « z » makes a word.
+        assertEquals("z", Keys.hit(placed, 150f, 106f, fits = { it.text == "z" })!!.key.text)
+        assertEquals("s", Keys.hit(placed, 150f, 106f)!!.key.text)
+        // Deep in « s »: « s ».
+        assertEquals("s", Keys.hit(placed, 150f, 150f, fits = { it.text == "z" })!!.key.text)
+    }
+
     @Test fun accentsFollowTheShift() {
         assertEquals(listOf("e", "é", "è", "ê", "ë"), Keys.accentsOf("e", upper = false))
         assertEquals(listOf("E", "É", "È", "Ê", "Ë"), Keys.accentsOf("E", upper = true))

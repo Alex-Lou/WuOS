@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import app.wuos.dash.Journal
 import app.wuos.home.JsonStore
 import app.wuos.home.Prefs
 import app.wuos.ui.Fonts
@@ -73,11 +74,25 @@ class UpdateActivity : ComponentActivity() {
     /** Android's answer: installed, the app opens again; else the card says so. */
     private val done: (String, Boolean) -> Unit = { pkg, ok ->
         if (pkg == app?.pkg) runOnUiThread {
-            installing = false
             if (ok) {
-                Installed.launch(this, pkg)
-                finish()
+                // The phone's scan (« Sauter ») may still come: the app opens once this card has stayed in front, alone, a moment.
+                steps.installed()
+                status = said()
+                lifecycleScope.launch {
+                    val start = System.currentTimeMillis()
+                    var calm = 0L
+                    while (calm < CALM_MS && System.currentTimeMillis() - start < SCAN_MAX_MS) {
+                        kotlinx.coroutines.delay(250)
+                        calm = if (hasWindowFocus()) calm + 250 else 0L
+                    }
+                    installing = false
+                    steps.finished()
+                    Journal.info(this@UpdateActivity, "Mise à jour", "$pkg étapes : ${steps.timeline()}")
+                    Installed.launch(this@UpdateActivity, pkg)
+                    finish()
+                }
             } else {
+                installing = false
                 percent = -1
                 status = "Pas installé. Tu peux réessayer depuis l'app."
             }
@@ -181,5 +196,7 @@ class UpdateActivity : ComponentActivity() {
     companion object {
         const val ACTION = "app.wuos.action.UPDATE_APP"
         const val EXTRA_PACKAGE = "package"
+        private const val CALM_MS = 4_000L
+        private const val SCAN_MAX_MS = 20_000L
     }
 }

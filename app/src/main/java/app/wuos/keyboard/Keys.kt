@@ -124,14 +124,33 @@ object Keys {
      * aims: the touch is read [lift] higher (as phones do), never out of
      * the top row.
      */
-    fun hit(placed: List<Placed>, x: Float, y: Float, lift: Float = 0f): Placed? {
+    fun hit(placed: List<Placed>, x: Float, y: Float, lift: Float = 0f, fits: (Key) -> Boolean = { true }): Placed? {
         if (placed.isEmpty()) return null
         val top = placed.minOf { it.top }
         val bottom = placed.maxOf { it.bottom }
         val ay = (y - lift).coerceIn(top, bottom - 0.01f)
         val row = placed.filter { ay >= it.top && ay < it.bottom }
-        return row.firstOrNull { x >= it.left && x < it.right } ?: row.minByOrNull { minOf(Math.abs(x - it.left), Math.abs(x - it.right)) }
+        val under = row.firstOrNull { x >= it.left && x < it.right } ?: row.minByOrNull { minOf(Math.abs(x - it.left), Math.abs(x - it.right)) }
+        if (under == null || !under.isLetter) return under
+        // As on an iPhone: the letters around the finger, each likelier the nearer its centre (keys are
+        // taller than wide), and one that goes on into a word wins near an edge, never from a key's middle.
+        fun score(k: Placed): Double {
+            val dx = (x - k.centerX) / (under.width * SPREAD_X)
+            val dy = (ay - k.centerY) / (under.height * SPREAD_Y)
+            return Math.exp(-(dx * dx + dy * dy) / 2) * if (fits(k.key)) 1.0 else ODD
+        }
+        return placed
+            .filter { it.isLetter && Math.abs(it.centerX - x) < under.width * 1.2f && Math.abs(it.centerY - ay) < under.height * 1.2f }
+            .maxByOrNull(::score) ?: under
     }
+
+    private val Placed.isLetter get() = key.kind == Kind.CHAR && key.text.firstOrNull()?.isLetter() == true
+
+    /** How far a touch spreads around a key's centre (part of a key's width, of a row's height). */
+    private const val SPREAD_X = 0.35
+    private const val SPREAD_Y = 0.4
+    /** A letter that would make no word: this much less likely (only enough to win right by an edge). */
+    private const val ODD = 0.4
 
     /**
      * A finger held on a letter moved ([dx], [dy]) from where it landed: a

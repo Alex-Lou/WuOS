@@ -108,6 +108,8 @@ interface Typist {
     fun stop()
     /** One of the words proposed above the keys: written instead of the one typed. */
     fun accept(word: String)
+    /** [letter] typed now would go on into a known word (the touch leans to it near a key's edge). */
+    fun fits(letter: String): Boolean = true
 }
 
 /**
@@ -304,7 +306,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                     tap()
                                     // Typing fast: the key still held is written now, before this one.
                                     touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
-                                    val hit = Keys.hit(placed, pos.x, pos.y, lift)
+                                    val hit = Keys.hit(placed, pos.x, pos.y, lift) { typist.fits(it.text) }
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t
                                     drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)
@@ -614,17 +616,17 @@ private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Colo
     }
     // Body: glossy keys go from a lighter top to a deeper foot.
     if (glossy) {
-        drawRoundRect(Brush.verticalGradient(listOf(lerp(fill, Color.White, 0.28f), fill, lerp(fill, Color.Black, 0.22f)), tl.y, tl.y + sz.height), tl, sz, r)
+        drawRoundRect(Brush.verticalGradient(listOf(lerp(fill, Color.White, 0.12f), fill, lerp(fill, Color.Black, 0.12f)), tl.y, tl.y + sz.height), tl, sz, r)
     } else {
         drawRoundRect(fill, tl, sz, r)
     }
-    // The glass sheen (bright at the top, faint in the middle, a little again at the foot).
-    val sheen = if (light) 0.55f else 0.20f
+    // The glass sheen: soft, a little brighter at the top, never a hard band (reflections kept low).
+    val sheen = if (light) 0.22f else 0.07f
     drawRoundRect(
         Brush.verticalGradient(
             0f to Color.White.copy(alpha = sheen),
-            0.55f to Color.White.copy(alpha = sheen * 0.2f),
-            1f to Color.White.copy(alpha = sheen * 0.55f),
+            0.6f to Color.White.copy(alpha = sheen * 0.15f),
+            1f to Color.White.copy(alpha = sheen * 0.25f),
             startY = tl.y, endY = tl.y + sz.height,
         ),
         tl, sz, r,
@@ -634,21 +636,21 @@ private fun DrawScope.glassKey(tl: Offset, sz: Size, r: CornerRadius, fill: Colo
         Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (light) 0.07f else 0.22f), startY = tl.y, endY = tl.y + sz.height),
         tl, sz, r,
     )
-    // The fine edge, brighter at the top.
+    // The fine edge, a touch brighter at the top (faint: no bright rim on every key).
     drawRoundRect(
         Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = if (light) 0.9f else 0.42f), Color.White.copy(alpha = if (light) 0.25f else 0.10f)),
+            listOf(Color.White.copy(alpha = if (light) 0.45f else 0.13f), Color.White.copy(alpha = if (light) 0.10f else 0.03f)),
             tl.y, tl.y + sz.height,
         ),
         tl + Offset(px / 2, px / 2), Size(sz.width - px, sz.height - px), r, style = Stroke(px),
     )
-    if (light) drawRoundRect(Color.Black.copy(alpha = 0.07f), tl, sz, r, style = Stroke(px * 0.8f))
-    // The shine across the top.
-    val sw = sz.width * 0.6f
-    val sh = sz.height * 0.28f
-    val so = Offset(tl.x + (sz.width - sw) / 2, tl.y + sz.height * 0.06f)
+    if (light) drawRoundRect(Color.Black.copy(alpha = 0.05f), tl, sz, r, style = Stroke(px * 0.8f))
+    // The shine across the top: wide and faint, it melts into the key.
+    val sw = sz.width * 0.8f
+    val sh = sz.height * 0.4f
+    val so = Offset(tl.x + (sz.width - sw) / 2, tl.y + sz.height * 0.04f)
     drawOval(
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (glossy) 0.38f else if (light) 0.5f else 0.15f), Color.Transparent), so.y, so.y + sh),
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (glossy) 0.16f else if (light) 0.18f else 0.05f), Color.Transparent), so.y, so.y + sh),
         so, Size(sw, sh),
     )
     if (pressed) drawRoundRect(Color.White.copy(alpha = if (light) 0.18f else 0.08f), tl, sz, r)

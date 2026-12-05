@@ -119,10 +119,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var asking by mutableStateOf<String?>(null)
         private set
 
-    /** The install being answered: « 1/3 Confirme dans Android », « 2/3 Scan… », « 3/3 Installation… » (see [InstallSteps]). */
+    /** The install being answered: « 1/4 Touche « Installer » » … « 4/4 Installation… » (see [InstallSteps]). */
     var askStep by mutableStateOf("")
         private set
     private val steps = InstallSteps()
+
+    /** Android said yes to this app; the phone's scan (« Sauter ») may still come over WuOS. */
+    var scanning by mutableStateOf<String?>(null)
+        private set
 
     /** Android's window for this app waits for WuOS to be in front, alone, before it opens. */
     var holding by mutableStateOf<String?>(null)
@@ -163,6 +167,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      */
     private val SETTLE_MS = 4_000L
     private val MIN_GAP_MS = 6_000L
+    private val SCAN_MAX_MS = 20_000L
 
     /** False until the apps, layout and settings are read (the splash covers that moment). */
     var ready by mutableStateOf(false)
@@ -215,7 +220,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         // Each screen over WuOS while an install is answered is one of its steps (Android's window, the phone's scan).
         viewModelScope.launch {
             front.collect { on ->
-                if (asking == null) return@collect
+                if (asking == null && scanning == null) return@collect
                 steps.focus(on)
                 askStep = steps.text()
             }
@@ -359,7 +364,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         val mine = pkg in installing
         installing = installing - pkg
         asks.remove(pkg)
-        if (asking == pkg) asking = null
+        val asked = asking == pkg
+        if (asked) asking = null
         if (unanswered == pkg) unanswered = null
         if (holding == pkg) holding = null
         if (!mine) return // installed elsewhere (an app's own « Mettre à jour »): its card says it
@@ -368,6 +374,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         // Android said yes, yet the old version is still there: not done either.
         val done = ok && pkg !in updates
         val app = getApplication<Application>()
+        if (asked) {
+            if (done) waitForScan(pkg)
+            else Journal.info(app, "Mise à jour", "$pkg étapes : ${steps.timeline()}")
+        }
         if (!done) {
             Journal.warn(app, "Mise à jour", "$pkg : pas installée (${if (ok) "version inchangée" else "annulée ou refusée"})")
             if (inRun) {
@@ -378,6 +388,30 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             Toast.makeText(app, "${nameOf(pkg)} n'est pas installée", Toast.LENGTH_SHORT).show()
         }
         next()
+    }
+
+    /**
+     * Android said yes to [pkg]: « 3/4 Scan : touche « Sauter » » stays shown
+     * until WuOS has been in front, with nothing over it, for [SETTLE_MS] (the
+     * phone's scan came and went, or never came), [SCAN_MAX_MS] at most. What
+     * was seen, and when, goes to the journal.
+     */
+    private fun waitForScan(pkg: String) {
+        steps.installed()
+        askStep = steps.text()
+        scanning = pkg
+        viewModelScope.launch {
+            withTimeoutOrNull(SCAN_MAX_MS) {
+                while (true) {
+                    front.first { it }
+                    if (withTimeoutOrNull(SETTLE_MS) { front.first { !it } } == null) break
+                }
+            }
+            if (scanning != pkg) return@launch // another install meanwhile
+            steps.finished()
+            Journal.info(getApplication(), "Mise à jour", "$pkg étapes : ${steps.timeline()}")
+            scanning = null
+        }
     }
 
     /**
@@ -406,7 +440,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (installing.isNotEmpty() || stopped != null) return@launch
             val pkg = waiting.firstOrNull() ?: return@launch next()
             waiting = waiting.drop(1)
-            if (pkg !in updates || releases[pkg] == null) return@launch next()
+            // An update, or one of ours not installed yet (« Tout installer »).
+            if (releases[pkg] == null || (pkg !in updates && isInstalled(pkg))) return@launch next()
             install(getApplication(), pkg)
         }
     }
@@ -427,6 +462,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         val installer = getApplication<Application>().packageManager.packageInstaller
         val progress = runCatching { installer.getSessionInfo(session)?.progress }.getOrNull() ?: 0f
         asks[pkg] = Ask(session, progress, System.currentTimeMillis(), intent)
+        scanning = null
         steps.asked()
         askStep = steps.text()
         asking = pkg

@@ -197,6 +197,18 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun before(): CharSequence = justBefore?.takeLast(4)
             ?: currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
+        // Near a key's edge, the letter that goes on into a word (the dictionary's, or one learned) is the one meant.
+        override fun fits(letter: String): Boolean {
+            val s = speller ?: return true
+            if (!correct || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return true
+            val before = justBefore ?: currentInputConnection?.getTextBeforeCursor(40, 0) ?: return true
+            val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' }.substringAfterLast('\'').substringAfterLast('’')
+            // First letter of a word, or a word already off the dictionary (a name, typed without its accents): no guess.
+            if (run.isEmpty() || !(s.startsAWord(run) || learnedStarts(run))) return true
+            val next = run + letter.lowercase()
+            return s.startsAWord(next) || learnedStarts(next)
+        }
+
         override fun newLine() { own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
         // Only among WuOS Clavier's own languages, never to another keyboard.
@@ -390,6 +402,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
+    /** A word learned from the person starts with [start]. */
+    private fun learnedStarts(start: String): Boolean = learned.words().any { it.startsWith(start, ignoreCase = true) }
+
     private fun lastWord(before: CharSequence): String? {
         val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
         if (run.isEmpty()) return null
