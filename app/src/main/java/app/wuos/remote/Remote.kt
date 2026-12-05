@@ -84,8 +84,25 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     private var server: ServerSocket? = null
     private var port: Int? = null
 
+    /** The power button: whether the remote may be on at all (kept, like a TV left off stays off). */
+    var wanted by mutableStateOf(prefs.getBoolean("on", true))
+        private set
+    /** Whether it is on now: listening, linked to the PCs. */
+    var running by mutableStateOf(false)
+        private set
+    /** The PCs' screens being shown: closed at once on stop (a read waiting on them does not see a cancel). */
+    private val screens = java.util.Collections.synchronizedSet(mutableSetOf<SSLSocket>())
+
+    /** ⏻: on (and linked again), or off for real (nothing left open). */
+    fun power(on: Boolean) {
+        wanted = on
+        prefs.edit().putBoolean("on", on).apply()
+        if (on) start() else stop()
+    }
+
     fun start() {
-        if (job != null) return
+        if (job != null || !wanted) return
+        running = true
         problem = null
         job = scope.launch {
             withContext(Dispatchers.IO) {
@@ -98,15 +115,31 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * Off for real: the PCs are told to stop sending their screen, then every
+     * link, the screen's own and the listening port are closed.
+     */
     fun stop() {
         job?.cancel()
         job = null
+        running = false
         runCatching { server?.close() }
         server = null
-        links.forEach { it.close() }
+        val old = links
         links = emptyList()
         searching = false
+        old.filter { it.paired }.forEach { it.send(Kde.packet(Kde.SCREEN_REQUEST, "stop" to true)) }
+        closeScreens()
+        // A moment for « stop » to leave, then nothing open.
+        scope.launch(Dispatchers.IO) { delay(400); old.forEach { it.close() } }
     }
+
+    private fun closeScreens() {
+        synchronized(screens) { screens.forEach { runCatching { it.close() } }; screens.clear() }
+    }
+
+    /** The screen's link is done with (ended or stopped). */
+    fun screenClosed(socket: SSLSocket) { screens.remove(socket) }
 
     /** Says « here I am » to the whole Wi-Fi: the PCs with KDE Connect call back. */
     fun search() {
@@ -197,6 +230,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     fun stopScreen(link: Link) {
         link.screen = null
         link.send(Kde.packet(Kde.SCREEN_REQUEST, "stop" to true))
+        closeScreens()
     }
 
     /** The pointer to a place of the screen shown (0 to 1); move, down, up, click, doubleclick or rightclick. */
@@ -213,6 +247,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
             (tls.socketFactory.createSocket(c, link.host, offer.port, true) as SSLSocket).apply {
                 useClientMode = true
                 startHandshake()
+                screens.add(this)
             }
         } catch (e: Exception) {
             runCatching { c.close() }

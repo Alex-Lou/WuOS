@@ -314,6 +314,7 @@ private suspend fun play(remote: Remote, link: Remote.Link, offer: Kde.ScreenOff
         return "L'écran s'est arrêté (${e.message ?: "réseau"})"
     } finally {
         runCatching { socket.close() }
+        remote.screenClosed(socket)
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         surface.release()

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,17 +68,18 @@ private enum class RemoteTab(val title: String) { SCREEN("Écran"), MOUSE("Souri
 /**
  * Télécommande: the PC from the phone, through KDE Connect on the PC.
  * The PCs (found on the Wi-Fi, typed, paired), then for the one chosen:
- * mouse, keyboard, what plays, its commands. The link lives while this
- * screen is open.
+ * mouse, keyboard, what plays, its commands. Like a TV's remote, ⏻ turns
+ * it on and off for real; it is on only while this screen is in sight
+ * (leaving it, or leaving WuOS, closes every link).
  */
 @Composable
 fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
     val context = LocalContext.current
-    DisposableEffect(Unit) {
+    androidx.lifecycle.compose.LifecycleStartEffect(remote.wanted) {
         remote.start()
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
         // Turning the phone rebuilds the screen: the links stay.
-        onDispose { if (activity?.isChangingConfigurations != true) remote.stop() }
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) remote.stop() }
     }
     LaunchedEffect(remote.note) {
         remote.note?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); remote.note = null }
@@ -85,6 +87,10 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val link = remote.links.firstOrNull { it.id == chosen && it.paired }
     var full by rememberSaveable { mutableStateOf(false) }
+    if (!remote.wanted) {
+        Off(remote, onBack)
+        return
+    }
     if (link != null && full) {
         RemoteScreenView(remote, link, full = true) { full = it }
         return
@@ -92,6 +98,7 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Header(if (link == null) "Télécommande" else link.name, onBack = { if (link != null) chosen = null else onBack() }) {
+            PowerButton(on = true) { remote.power(false) }
             if (link != null) {
                 // WuLink on the PC: on or off from here (it stays so, even after a restart of the PC).
                 link.on?.let { on ->
@@ -112,6 +119,53 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
             )
         }
         if (link == null) Computers(remote) { chosen = it } else Controls(remote, link) { full = true }
+    }
+}
+
+// ------------------------------------------------------------ ⏻ --
+
+/** The remote off: nothing linked, nothing listening; one big button to turn it on. */
+@Composable
+private fun Off(remote: Remote, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Header("Télécommande", onBack)
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Box(
+                Modifier.size(132.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Wu.elev1)
+                    .border(2.dp, Wu.line, androidx.compose.foundation.shape.CircleShape)
+                    .clickable(onClickLabel = "Allumer la télécommande", role = Role.Button) { remote.power(true) },
+                contentAlignment = Alignment.Center,
+            ) { PowerMark(Wu.text2, Modifier.size(56.dp)) }
+            Text("Éteinte", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(top = 18.dp))
+            Text(
+                "Aucun lien avec le PC : rien n'écoute, rien n'est envoyé. Touche le bouton pour l'allumer.",
+                color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+/** ⏻ in the header: lit while on; a touch turns it off. */
+@Composable
+private fun PowerButton(on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClickLabel = if (on) "Éteindre la télécommande" else "Allumer la télécommande", role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { PowerMark(if (on) Wu.teal else Wu.text2, Modifier.size(24.dp)) }
+}
+
+/** The power sign: a ring open at the top, a bar through the gap. */
+@Composable
+private fun PowerMark(color: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.minDimension * 0.11f
+        val inset = w + size.minDimension * 0.08f
+        drawArc(color, -60f, 300f, false, topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        drawLine(color, androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.08f), androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.48f), w,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
 
