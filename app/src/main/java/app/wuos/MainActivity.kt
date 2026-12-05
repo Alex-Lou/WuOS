@@ -77,7 +77,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail, Voice, Gallery }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail, Voice, Gallery, Drawings }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.MAIL -> screen = Screen.Mail
                             WuModel.Want.VOICE -> screen = Screen.Voice
                             WuModel.Want.GALLERY -> screen = Screen.Gallery
+                            WuModel.Want.DRAWINGS -> screen = Screen.Drawings
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
@@ -328,6 +329,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.Mail -> MailScreen(onBack = { screen = Screen.Home })
                                 Screen.Voice -> VoiceScreen(onBack = { screen = Screen.Home })
                                 Screen.Gallery -> GalleryScreen(onBack = { screen = Screen.Home })
+                                Screen.Drawings -> app.wuos.ui.DrawingsScreen(onBack = { screen = Screen.Home })
                                 Screen.Contacts -> ContactsScreen(
                                     model.phone,
                                     onBack = { screen = Screen.Home },

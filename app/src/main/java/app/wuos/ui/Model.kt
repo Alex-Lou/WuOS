@@ -68,7 +68,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     val remote = Remote(app, viewModelScope)
 
     /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
-    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA, REMOTE, CALC, MAIL, VOICE, GALLERY }
+    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA, REMOTE, CALC, MAIL, VOICE, GALLERY, DRAWINGS }
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
@@ -193,7 +193,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             // Memo Dash and Contacts: WuOS's own screens shown as apps (opened inside WuOS, not packages).
-            val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts") + AppInfo(Family.AGENDA, "Agenda") + AppInfo(Family.REMOTE, "Télécommande") + AppInfo(Family.PHONE, "Téléphone") + AppInfo(Family.MESSAGES, "Messages") + AppInfo(Family.CALC, "Calculatrice") + AppInfo(Family.MAIL, "Mail") + AppInfo(Family.VOICE, "Dictaphone") + AppInfo(Family.GALLERY, "Galerie")
+            val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts") + AppInfo(Family.AGENDA, "Agenda") + AppInfo(Family.REMOTE, "Télécommande") + AppInfo(Family.PHONE, "Téléphone") + AppInfo(Family.MESSAGES, "Messages") + AppInfo(Family.CALC, "Calculatrice") + AppInfo(Family.MAIL, "Mail") + AppInfo(Family.VOICE, "Dictaphone") + AppInfo(Family.GALLERY, "Galerie") + AppInfo(Family.DRAWINGS, "Dessins")
             apps = withDash
             update(placeNew(layout, withDash, ourPackages, prefs.dockSize, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             // Once: the camera in the dock (it was a shortcut on the home).
@@ -412,8 +412,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             update(recordLaunch(layout, pkg))
             return true
         }
-        if (pkg == Family.VOICE || pkg == Family.GALLERY) {
-            want = if (pkg == Family.VOICE) Want.VOICE else Want.GALLERY
+        if (pkg == Family.VOICE || pkg == Family.GALLERY || pkg == Family.DRAWINGS) {
+            want = when (pkg) { Family.VOICE -> Want.VOICE; Family.GALLERY -> Want.GALLERY; else -> Want.DRAWINGS }
             update(recordLaunch(layout, pkg))
             return true
         }

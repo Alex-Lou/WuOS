@@ -74,8 +74,11 @@ object Family {
     /** Not an APK: WuOS's own gallery (photos and videos of the phone), opened inside WuOS. */
     const val GALLERY = "wuos.gallery"
 
+    /** Not an APK: « Dessins », the drawings' cloud (Adobe, where Fresco keeps them), opened inside WuOS. */
+    const val DRAWINGS = "wuos.drawings"
+
     /** WuOS's own screens shown as apps: nothing to uninstall. */
-    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY)
+    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY, DRAWINGS)
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"
