@@ -67,23 +67,25 @@ class SignInActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         runCatching { applyLook(JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()) }
-        val page = runCatching { makeWeb(ClaudeBubble.signInStart(intent?.data)) }.getOrNull()
+        val page = runCatching { makeWeb(if (pageMode) target else ClaudeBubble.signInStart(intent?.data)) }.getOrNull()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val p = popup
                 if (p != null) { if (p.canGoBack()) p.goBack() else closePopup(p); return }
                 val v = web
-                if (v != null && v.canGoBack()) v.goBack() else end(false)
+                if (v != null && v.canGoBack()) v.goBack() else end(pageMode)
             }
         })
         setContent {
             Column(Modifier.fillMaxSize().background(Wu.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Connexion à Claude", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                    Text("Annuler", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { end(false) }.padding(horizontal = 12.dp, vertical = 10.dp))
+                    Text(if (pageMode) "Claude" else "Connexion à Claude", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                    Text(if (pageMode) "Revenir à la bulle" else "Annuler", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { end(pageMode) }.padding(horizontal = 12.dp, vertical = 10.dp))
                 }
-                Text("Google te demande de valider ou t'envoie un code ? Va le voir, puis reviens ici : rien n'est perdu.",
+                Text(
+                    if (pageMode) "La page de la bulle, en grand : ce que tu acceptes ici (les cookies…) vaut aussi pour la bulle."
+                    else "Google te demande de valider ou t'envoie un code ? Va le voir, puis reviens ici : rien n'est perdu.",
                     color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, lineHeight = 18.sp,
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
                 // Where it is and how far it loaded: a white page is never silent.
@@ -200,6 +202,9 @@ class SignInActivity : ComponentActivity() {
         intent?.getStringExtra(TARGET)?.let(Uri::parse)?.takeIf { ClaudeBubble.signedIn(it.scheme, it.host, it.path) }
             ?: Uri.parse(ClaudeBubble.HOME)
     }
+    /** Opened from the bubble's « plein écran » button: its page in big, no sign-in to watch. */
+    private val pageMode by lazy { intent?.getBooleanExtra(PAGE, false) == true }
+
     /** Signed in, it seems: the bubble's own page is opened here first, to see that claude.ai keeps it. */
     private var proving = false
     private val confirm = Runnable { if (!ended) { journal("connectée, ${target.path} gardée"); end(true) } }
@@ -211,6 +216,7 @@ class SignInActivity : ComponentActivity() {
      * it saw goes to WuOS's journal.
      */
     private fun check(url: String?) {
+        if (pageMode) return
         val u = url?.let(Uri::parse) ?: return
         val view = window.decorView
         if (ClaudeBubble.signIn(u.scheme, u.host, u.path)) {
@@ -253,7 +259,7 @@ class SignInActivity : ComponentActivity() {
         if (ended) return
         ended = true
         runCatching { CookieManager.getInstance().flush() }
-        if (ok) Toast.makeText(this, "Connecté à Claude", Toast.LENGTH_SHORT).show()
+        if (ok && !pageMode) Toast.makeText(this, "Connecté à Claude", Toast.LENGTH_SHORT).show()
         runCatching { startService(Intent(this, BubbleService::class.java).setAction(BubbleService.SIGNED_IN).putExtra(BubbleService.OK, ok)) }
         finish()
     }
@@ -261,7 +267,7 @@ class SignInActivity : ComponentActivity() {
     override fun onDestroy() {
         window.decorView.removeCallbacks(confirm)
         // Left another way (swiped from the recent apps): the bubble is told all the same.
-        if (!ended && isFinishing) end(false)
+        if (!ended && isFinishing) end(pageMode)
         popup?.let { closePopup(it) }
         runCatching { web?.destroy() }
         web = null
@@ -271,5 +277,7 @@ class SignInActivity : ComponentActivity() {
     companion object {
         /** The page the bubble will show: proved here before closing. */
         const val TARGET = "target"
+        /** Just the bubble's page, on a full screen (see [pageMode]). */
+        const val PAGE = "page"
     }
 }

@@ -433,6 +433,19 @@ class BubbleService : Service() {
                 Box(Modifier.size(28.dp)) { WaterBubble(0, false) }
                 Spacer(Modifier.width(8.dp))
                 Text("Claude", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                // The same page on a full screen (a cookie banner or a window too big for this one), the bubble's session kept.
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable(onClickLabel = "Plein écran", role = Role.Button) { later { fullScreen() } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.foundation.Canvas(Modifier.size(16.dp)) {
+                        val w = size.width; val k = w * 0.34f; val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        for ((x, y, dx, dy) in listOf(listOf(0f, 0f, 1f, 1f), listOf(w, 0f, -1f, 1f), listOf(0f, w, 1f, -1f), listOf(w, w, -1f, -1f))) {
+                            val p = androidx.compose.ui.graphics.Path().apply { moveTo(x + dx * k, y); lineTo(x, y); lineTo(x, y + dy * k) }
+                            drawPath(p, Wu.teal, style = st)
+                        }
+                    }
+                }
                 HeadButton("Ouvrir en grand") { openFull() }
                 HeadButton("Réduire") { hideMini() }
             }
@@ -459,6 +472,13 @@ class BubbleService : Service() {
     private fun HeadButton(label: String, onClick: () -> Unit) {
         Text(label, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { later(onClick) }.padding(horizontal = 10.dp, vertical = 8.dp))
+    }
+
+    /** The bubble's page on WuOS's full screen (same session); back in the bubble once closed. */
+    private fun fullScreen() {
+        signingIn = true
+        hideMini()
+        outside(signInIntent().putExtra(SignInActivity.PAGE, true))
     }
 
     /** The Claude app if it is there, else the conversation in the browser. */
