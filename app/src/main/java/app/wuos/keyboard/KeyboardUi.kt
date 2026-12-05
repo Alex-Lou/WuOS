@@ -543,6 +543,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 val c = Offset(tl.x + sz.width / 2, tl.y + sz.height / 2)
                 when (look.face) {
                     Face.CAT -> catFace(c, 24.dp.toPx(), color, 1.9.dp.toPx())
+                    // Néon: a tube in the style's colour (turned to the theme's), or the particles' own colour.
+                    Face.STITCHED -> stitchedWolf(c, 24.dp.toPx(), look.particle ?: look.ring ?: Wu.teal, look.light, 1.7.dp.toPx())
                     else -> themeFace(look.face, c, 24.dp.toPx(), color, look.ring ?: Wu.teal, 1.7.dp.toPx())
                 }
             } else if (key.kind == Kind.SPACE && look.howl) {
@@ -824,9 +826,39 @@ private fun DrawScope.catFace(center: Offset, w: Float, color: Color, stroke: Fl
 }
 
 /**
+ * Néon's emoji key: the Loup style's wolf head bent in a neon tube, its eyes
+ * crossed and its muzzle stitched (as on the mockup). The tube glows in
+ * [tube]: two wide faint strokes under a pale core of the same colour.
+ */
+private fun DrawScope.stitchedWolf(center: Offset, w: Float, tube: Color, light: Boolean, stroke: Float) {
+    val k = w / 24f
+    fun o(x: Float, y: Float) = Offset(center.x + (x - 12f) * k, center.y + (y - 12f) * k)
+    val face = Path().apply {
+        fun m(x: Float, y: Float) = o(x, y).let { moveTo(it.x, it.y) }
+        fun l(x: Float, y: Float) = o(x, y).let { lineTo(it.x, it.y) }
+        fun q(cx: Float, cy: Float, x: Float, y: Float) { val c = o(cx, cy); val e = o(x, y); quadraticTo(c.x, c.y, e.x, e.y) }
+        // The head (the Loup style's).
+        m(5f, 3.5f); l(9f, 8.2f); q(12f, 7.2f, 15f, 8.2f); l(19f, 3.5f); q(20.2f, 8f, 19.6f, 11f)
+        l(21.2f, 13.8f); l(16.4f, 15.6f); l(13.3f, 20.3f); q(12f, 21.2f, 10.7f, 20.3f)
+        l(7.6f, 15.6f); l(2.8f, 13.8f); l(4.4f, 11f); q(3.8f, 8f, 5f, 3.5f); close()
+        // The eyes, crossed.
+        m(7.6f, 10.2f); l(9.8f, 12.4f); m(9.8f, 10.2f); l(7.6f, 12.4f)
+        m(14.2f, 10.2f); l(16.4f, 12.4f); m(16.4f, 10.2f); l(14.2f, 12.4f)
+        // The muzzle, stitched.
+        m(9.6f, 16.4f); l(14.4f, 16.4f)
+        for (x in listOf(10.4f, 12f, 13.6f)) { m(x, 15.4f); l(x, 17.4f) }
+    }
+    fun tubeOf(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(face, tube.copy(alpha = 0.16f), style = tubeOf(stroke * 3.4f))
+    drawPath(face, tube.copy(alpha = 0.32f), style = tubeOf(stroke * 2f))
+    // On light keys a pale core would vanish: the tube's own colour then.
+    drawPath(face, if (light) tube else lerp(tube, Color.White, 0.55f), style = tubeOf(stroke))
+}
+
+/**
  * The emoji key of the other styles, drawn on a 24 grid (as in the mockup):
- * a little wolf (Loup), a visored helmet (Cyber), a neon smile (Néon), a
- * crystal (Verre), a lightning bolt (Carbone). [accent] fills the visor.
+ * a little wolf (Loup), a visored helmet (Cyber), a crystal (Verre), a
+ * lightning bolt (Carbone). [accent] fills the visor.
  */
 private fun DrawScope.themeFace(face: Face, center: Offset, w: Float, color: Color, accent: Color, stroke: Float) {
     val k = w / 24f
@@ -863,13 +895,6 @@ private fun DrawScope.themeFace(face: Face, center: Offset, w: Float, color: Col
             drawRoundRect(accent, o(5.5f, 8.6f), Size(13f * k, 3.8f * k), CornerRadius(0.6f * k))
             drawPath(path(9.5f, 16f, 14.5f, 16f), color, style = line)
         }
-        Face.SMILE -> {
-            drawCircle(color, 8.6f * k, center, style = line)
-            drawPath(path(8.8f, 9.6f, 8.8f, 11f), color, style = line)
-            drawPath(path(15.2f, 9.6f, 15.2f, 11f), color, style = line)
-            val a = o(8f, 14.2f); val q = o(12f, 17.8f); val e = o(16f, 14.2f)
-            drawPath(Path().apply { moveTo(a.x, a.y); quadraticTo(q.x, q.y, e.x, e.y) }, color, style = line)
-        }
         Face.GEM -> {
             drawPath(path(7f, 4f, 17f, 4f, 21f, 9f, 12f, 20f, 3f, 9f, closed = true), color, style = line)
             drawPath(path(3f, 9f, 21f, 9f), color, style = line)
@@ -905,7 +930,7 @@ private fun DrawScope.themeFace(face: Face, center: Offset, w: Float, color: Col
             drawPath(Path().apply { op(moon, bite, androidx.compose.ui.graphics.PathOperation.Difference) }, color, style = line)
             drawPath(path(18.5f, 2.6f, 19.2f, 4.4f, 21f, 5.1f, 19.2f, 5.8f, 18.5f, 7.6f, 17.8f, 5.8f, 16f, 5.1f, 17.8f, 4.4f, closed = true), accent)
         }
-        Face.CAT -> {}
+        Face.CAT, Face.STITCHED -> {}
     }
 }
 
@@ -1129,7 +1154,7 @@ private fun keyPath(tl: Offset, sz: Size, r: CornerRadius, cut: Boolean): Path =
 
 internal enum class Scene { MOON, GRID, WALL, GLASS, WEAVE, BLOOM }
 internal enum class Tap { DROP, MOON, GLITCH, FLARE, SHEEN, LED }
-internal enum class Face { CAT, WOLF, VISOR, SMILE, GEM, BOLT, FLOWER, SHELL, CRESCENT }
+internal enum class Face { CAT, WOLF, VISOR, STITCHED, GEM, BOLT, FLOWER, SHELL, CRESCENT }
 
 /** The keyboard's background: its gradient, or its colour. */
 internal val KeyLook.fill: Brush get() = bgStops?.let { stops ->
@@ -1230,7 +1255,7 @@ private fun styleLook(style: KeyboardStyle, p: app.wuos.ui.Palette): KeyLook {
             action = Color(0xFF0A2229), actionGradient = false,
             text = Color(0xFFFFD1EA), specialText = Color(0xFFBFF6FF), actionText = Color(0xFFBFF6FF),
             light = false, glass = false, glow = NEON_PINK, glow2 = NEON_CYAN, glowLit = NEON_CYAN,
-            corner = 16f, grow = 1f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.SMILE, fx = Fx.BOLT,
+            corner = 16f, grow = 1f, ring = NEON_PINK, inkGlow = true, enterLit = true, scene = Scene.WALL, tap = Tap.FLARE, face = Face.STITCHED, fx = Fx.BOLT,
         )
         // A winter night: the touched key catches the moonlight (a little of the theme's colour in it).
         KeyboardStyle.WOLF -> {
