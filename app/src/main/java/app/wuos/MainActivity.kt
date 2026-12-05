@@ -104,6 +104,12 @@ class MainActivity : ComponentActivity() {
     /** Started by Android's Home (a home task), not from WuOS's icon or another app. */
     private var startedAsHome = false
 
+    /** In front or not (an installer's or a scan's window over WuOS): the updates wait for it. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        model.front.value = hasFocus
+    }
+
     override fun onResume() {
         super.onResume()
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):

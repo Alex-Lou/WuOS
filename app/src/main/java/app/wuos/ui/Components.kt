@@ -425,6 +425,7 @@ fun updatesInProgress(model: WuModel, own: String): String? {
     if (going.isEmpty() && model.waiting.isEmpty()) return null
     val p = going.values.firstOrNull()
     val now = when {
+        p == null && model.settling -> "Fin de l'analyse…"
         p == null -> "Mise à jour…"
         p >= 100 -> "Installation…"
         p < 0 -> "Téléchargement…"

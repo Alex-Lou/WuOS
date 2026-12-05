@@ -33,6 +33,8 @@ import app.wuos.system.Device
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -89,6 +91,16 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var waiting by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /**
+     * WuOS's window in front (no screen of Android or of the phone's maker over
+     * it): told by [app.wuos.MainActivity]. The next update waits for it.
+     */
+    val front = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Between two updates: Android, or the phone's maker (Xiaomi's scan), is still busy with the one before. */
+    var settling by mutableStateOf(false)
+        private set
+
     /** GitHub is being asked (the button "Vérifier" turns). */
     var checking by mutableStateOf(false)
         private set
@@ -97,6 +109,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /** At most one check of our apps every 10 min (each time the home comes back otherwise). */
     private val CHECK_PAUSE_MS = 10 * 60_000L
+
+    /** How long WuOS must stay in front, alone, after an install, before the next one starts. */
+    private val SETTLE_MS = 2_500L
 
     /** False until the apps, layout and settings are read (the splash covers that moment). */
     var ready by mutableStateOf(false)
@@ -240,13 +255,29 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         install(context, todo.first())
     }
 
-    /** The next app waiting its turn, if none is being installed. */
+    /**
+     * The next app waiting its turn, if none is being installed. Android's
+     * answer is not the end: some phones show more screens after it (Xiaomi
+     * scans the app, then asks whether to skip). So the next one starts only
+     * once WuOS has been back in front, alone, for a moment: every screen
+     * of the one before is closed, nothing gets mixed.
+     */
     private fun next() {
-        if (installing.isNotEmpty()) return
-        val pkg = waiting.firstOrNull() ?: return
-        waiting = waiting.drop(1)
-        if (pkg !in updates || releases[pkg] == null) return next()
-        install(getApplication(), pkg)
+        if (installing.isNotEmpty() || settling || waiting.isEmpty()) return
+        settling = true
+        viewModelScope.launch {
+            while (true) {
+                front.first { it }
+                delay(SETTLE_MS)
+                if (front.value) break // Still alone in front: the one before is over.
+            }
+            settling = false
+            if (installing.isNotEmpty()) return@launch
+            val pkg = waiting.firstOrNull() ?: return@launch
+            waiting = waiting.drop(1)
+            if (pkg !in updates || releases[pkg] == null) return@launch next()
+            install(getApplication(), pkg)
+        }
     }
 
     /**
