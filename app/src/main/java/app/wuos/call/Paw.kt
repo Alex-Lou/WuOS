@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -56,7 +57,10 @@ internal val pawHangUp: Color get() = Wu.danger
  * up), a soft glow that breathes when [pulse] (a call to answer).
  */
 @Composable
-internal fun Paw(label: String, color: Color, hangUp: Boolean, pulse: Boolean, size: Dp = 108.dp, onClick: () -> Unit) {
+internal fun Paw(
+    label: String, color: Color, hangUp: Boolean, pulse: Boolean, size: Dp = 108.dp,
+    enabled: Boolean = true, showLabel: Boolean = true, onClick: () -> Unit,
+) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val squeeze by animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.45f), label = "paw")
@@ -66,8 +70,8 @@ internal fun Paw(label: String, color: Color, hangUp: Boolean, pulse: Boolean, s
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(size).scale(squeeze)
-                .clickable(press, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick),
+            Modifier.size(size).scale(squeeze).alpha(if (enabled) 1f else 0.4f)
+                .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
             contentAlignment = Alignment.TopStart,
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -85,7 +89,7 @@ internal fun Paw(label: String, color: Color, hangUp: Boolean, pulse: Boolean, s
                 modifier = Modifier.offset(size * 60 / 120 - icon / 2, size * 82 / 120 - icon / 2).size(icon).rotate(if (hangUp) 135f else 0f),
             )
         }
-        Text(label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+        if (showLabel) Text(label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

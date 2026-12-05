@@ -74,6 +74,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wuos.call.Paw
+import app.wuos.call.pawAnswer
 import app.wuos.phone.CallGroup
 import app.wuos.phone.ContactWrite
 import app.wuos.phone.Person
@@ -345,8 +347,7 @@ private fun Contacts(store: PhoneStore, onOpen: (Person) -> Unit) {
 
 private val keys = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ", "*" to "", "0" to "+", "#" to "")
 
-/** The call button's green, and its icon. */
-private val callBrush = Brush.verticalGradient(listOf(Color(0xFF9FE6D0), Color(0xFF4FB497)))
+/** The dark ink on a green call button. */
 private val CallIcon = Color(0xFF0E2A22)
 
 /**
@@ -437,27 +438,20 @@ private fun Pad(store: PhoneStore, onCall: (String, Sim?) -> Unit, onCreate: (St
         }
         val ready = number.isNotBlank()
         if (sims.size >= 2) {
-            // Two SIMs: one button each, SIM 1 on the left, SIM 2 on the right.
-            Row(Modifier.padding(top = 12.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Two SIMs: one paw each, SIM 1 on the left, SIM 2 on the right, its chip below.
+            Row(Modifier.padding(top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                 sims.take(2).forEach { sim ->
                     val label = sim.label.substringBefore(" ·")
-                    Row(
-                        Modifier.height(64.dp).width(140.dp).clip(RoundedCornerShape(32.dp)).background(callBrush).alpha(if (ready) 1f else 0.4f)
-                            .clickable(enabled = ready, role = Role.Button, onClickLabel = "Appeler avec ${sim.label}") { onCall(number, sim) },
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Call, contentDescription = null, tint = CallIcon, modifier = Modifier.size(26.dp))
-                        Spacer(Modifier.width(8.dp))
-                        SimChip(label, onGreen = true)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Paw("Appeler avec ${sim.label}", pawAnswer, hangUp = false, pulse = ready, size = 88.dp, enabled = ready, showLabel = false) { onCall(number, sim) }
+                        SimChip(label)
                     }
                 }
             }
         } else {
-            Box(
-                Modifier.padding(top = 12.dp, bottom = 20.dp).size(74.dp).clip(CircleShape).background(callBrush).alpha(if (ready) 1f else 0.4f)
-                    .clickable(enabled = ready, role = Role.Button, onClickLabel = "Appeler") { onCall(number, null) },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Call, contentDescription = null, tint = CallIcon, modifier = Modifier.size(32.dp)) }
+            Box(Modifier.padding(top = 8.dp, bottom = 16.dp)) {
+                Paw("Appeler", pawAnswer, hangUp = false, pulse = ready, size = 88.dp, enabled = ready, showLabel = false) { onCall(number, null) }
+            }
         }
     }
 }
