@@ -103,6 +103,11 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
         // The keyboard has its own preview, pinned while one sets below (the home's would only take room from its menus).
         val context = LocalContext.current
         var keyboard by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
+        // Changed meanwhile from the keyboard (space held): read again on each return, so an old copy is never saved over it.
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            keyboard = app.wuos.keyboard.KeyboardChoice.load(context)
+            onPauseOrDispose {}
+        }
         var keyboardChange by remember { mutableStateOf(app.wuos.keyboard.Layer.Change()) }
         val setKeyboard = { c: app.wuos.keyboard.KeyboardChoice ->
             keyboardChange = app.wuos.keyboard.Layer.change(keyboardChange.n + 1, keyboard, c)

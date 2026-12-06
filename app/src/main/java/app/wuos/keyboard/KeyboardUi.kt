@@ -1009,7 +1009,7 @@ private fun DrawScope.tapEffect(look: KeyLook, d: Drop, now: Long, tl: Offset, s
             drawPath(shape, tint.copy(alpha = 0.22f * fade))
             if (d.key?.key?.kind == Kind.CHAR) {
                 val shift = 2.dp.toPx() * if ((p * 9).toInt() % 2 == 0) 1f else -1f
-                for ((dx, col) in listOf(shift to look.hued(Color(0xFFFF2BD6)), -shift to look.hued(CYBER_CYAN))) {
+                for ((dx, col) in listOf(shift to look.accent(1, Color(0xFFFF2BD6)), -shift to look.accent(0, CYBER_CYAN))) {
                     // Measured once in white (kept by the measurer), painted its colour as it fades.
                     val t = measurer.measure(label, TextStyle(color = Color.White, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 23.sp))
                     drawText(t, color = col.copy(alpha = 0.8f * fade), topLeft = Offset(c.x - t.size.width / 2 + dx, c.y - t.size.height / 2))
@@ -1127,10 +1127,15 @@ internal data class KeyLook(
     /** A second colour of particles ([particle] then this one): mixed, or each going from one to the other ([particleFade]). */
     val particle2: Color? = null,
     val particleFade: Boolean = false,
+    /** « Les miennes » with particles: the two colours the style's own drawings (the wall's lights, the grid, the glitch) take instead of theirs. */
+    val accents: List<Color>? = null,
 )
 
 /** A colour of the style's own (a neon tube, the grid's cyan…), in the theme's hues when the style is. */
 internal fun KeyLook.hued(c: Color) = if (shift == 0f) c else hueShift(c, shift)
+
+/** The style's own colour [c] (its [i]th, 0 or 1), or the one chosen in « Les miennes » instead. */
+internal fun KeyLook.accent(i: Int, c: Color) = accents?.get(i) ?: hued(c)
 
 private val NEON_PINK = Color(0xFFFF3EA5)
 private val NEON_CYAN = Color(0xFF00E5FF)
@@ -1151,15 +1156,15 @@ internal fun DrawScope.keyboardBackground(look: KeyLook) {
             // Fine lines every 14 dp, both ways: two repeated gradients, no loop of lines.
             val step = 14.dp.toPx()
             val f = 1f / step
-            val line = look.hued(CYBER_CYAN).copy(alpha = 0.06f)
+            val line = look.accent(0, CYBER_CYAN).copy(alpha = 0.06f)
             drawRect(Brush.horizontalGradient(0f to line, f to line, f to Color.Transparent, 1f to Color.Transparent, startX = 0f, endX = step, tileMode = TileMode.Repeated))
             drawRect(Brush.verticalGradient(0f to line, f to line, f to Color.Transparent, 1f to Color.Transparent, startY = 0f, endY = step, tileMode = TileMode.Repeated))
         }
         Scene.WALL -> {
             val a = Offset(w * 0.2f, 0f)
             val b = Offset(w, h)
-            drawCircle(Brush.radialGradient(listOf(look.hued(NEON_PINK).copy(alpha = 0.10f), Color.Transparent), a, w * 0.7f), w * 0.7f, a)
-            drawCircle(Brush.radialGradient(listOf(look.hued(NEON_CYAN).copy(alpha = 0.08f), Color.Transparent), b, w * 0.7f), w * 0.7f, b)
+            drawCircle(Brush.radialGradient(listOf(look.accent(0, NEON_PINK).copy(alpha = 0.10f), Color.Transparent), a, w * 0.7f), w * 0.7f, a)
+            drawCircle(Brush.radialGradient(listOf(look.accent(1, NEON_CYAN).copy(alpha = 0.08f), Color.Transparent), b, w * 0.7f), w * 0.7f, b)
         }
         Scene.GLASS -> look.blobs?.let { colours ->
             val at = listOf(Offset(w * 0.15f, h * 0.3f), Offset(w * 0.85f, h * 0.2f), Offset(w * 0.6f, h * 0.95f))
@@ -1258,7 +1263,35 @@ private fun KeyLook.withOwn(own: OwnColours): KeyLook {
         val special = lerp(key, if (lightKey) Color.Black else Color.White, 0.12f)
         look = look.copy(key = key, special = special, text = inkOn(key), specialText = inkOn(special), light = lightKey)
     }
-    own.particles?.let { look = look.copy(particle = Color(it.toInt()), particle2 = own.particles2?.let { b -> Color(b.toInt()) }, particleFade = own.mix == ParticleMix.FADE) }
+    own.particles?.let {
+        val a = Color(it.toInt())
+        val second = own.particles2?.let { b -> Color(b.toInt()) }
+        look = look.copy(particle = a, particle2 = second, particleFade = own.mix == ParticleMix.FADE)
+            .accented(a, second ?: a, ownKeys = own.keys != null)
+    }
+    return look
+}
+
+/**
+ * The style's accents in the particles' colours too: its tubes and outlines,
+ * the ring and the touch, Entrée, what is drawn on its background. [a] for
+ * the letters' (Néon's first tube), [b] for the rest (its second).
+ */
+private fun KeyLook.accented(a: Color, b: Color, ownKeys: Boolean): KeyLook {
+    fun keep(c: Color?, to: Color) = c?.let { to.copy(alpha = it.alpha) }
+    // Entrée: a dark key lit by its outline (Néon) stays dark, a shade of [b]; a coloured one takes [b].
+    val darkEnter = action.luminance() < 0.08f
+    // The lights on the background: soft on a light one (Pétale's pink sky), as they are on a dark one.
+    val softBg = bg.luminance() > 0.5f
+    var look = copy(
+        glow = keep(glow, a), glow2 = keep(glow2, b), glowLit = keep(glowLit, b),
+        ring = a, spark = a, pad = keep(pad, a), accents = listOf(a, b),
+        action = if (darkEnter) lerp(Color.Black, b, 0.14f) else b.copy(alpha = action.alpha),
+        actionText = if (darkEnter) lerp(b, Color.White, 0.7f) else inkOn(b), actionGradient = false,
+        blobs = blobs?.mapIndexed { i, c -> (if (i % 2 == 0) a else b).let { k -> if (softBg) lerp(k, Color.White, 0.75f) else k }.copy(alpha = c.alpha) },
+    )
+    // The tubes' letters (Néon, Cyber, Prune), of the style's tint: of these, unless the keys are one's own (then black or white).
+    if (!ownKeys && glow != null) look = look.copy(text = lerp(a, Color.White, 0.8f), specialText = lerp(b, Color.White, 0.7f))
     return look
 }
 
