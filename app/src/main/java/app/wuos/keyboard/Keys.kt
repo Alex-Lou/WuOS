@@ -146,7 +146,7 @@ object Keys {
         if (under == null || !under.isLetter) return under
         // As on an iPhone: the letters around the finger, each likelier the nearer its centre (keys are
         // taller than wide), and one that goes on into a word wins near an edge, never from a key's middle.
-        // Each centre moved to where this person's finger lands on it ([Finger]).
+        // Each centre moved by [aim], if given.
         fun score(k: Placed): Double {
             val a = aim(k.key)
             val dx = (x - k.centerX - (a?.get(0) ?: 0f) * k.width) / (under.width * SPREAD_X)

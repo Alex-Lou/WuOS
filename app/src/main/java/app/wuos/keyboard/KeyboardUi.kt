@@ -115,10 +115,6 @@ interface Typist {
     fun accept(word: String)
     /** [letter] typed now would go on into a known word (the touch leans to it near a key's edge). */
     fun fits(letter: String): Boolean = true
-    /** Where this person's finger lands on [letter], moved from its key's centre (part of the key), or null ([Finger]). */
-    fun aim(letter: String): FloatArray? = null
-    /** [letter] typed by a tap [fx], [fy] from its key's centre (part of the key): learned if the word ends as typed. */
-    fun touched(letter: String, fx: Float, fy: Float) {}
 }
 
 /**
@@ -184,9 +180,6 @@ private val RADIUS = 19.dp
 
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
-    /** Where the finger landed on its letter, from the key's centre (part of the key); NaN once it slid to another. */
-    var fx = Float.NaN
-    var fy = Float.NaN
     var long = false
     var cursor = false
     var steps = 0
@@ -296,7 +289,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                     if (state.shift == KeyboardState.Shift.ONCE) state.shift = KeyboardState.Shift.OFF
                     state.refreshCaps(typist)
                 } else {
-                    if (!t.fx.isNaN()) typist.touched(key.text, t.fx, t.fy)
                     write(key.text)
                 }
                 popup = null
@@ -353,10 +345,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
                                     val hit = Keys.under(placed, pos.x, pos.y, lift)
                                     val t = Touch(hit, pos.x, pos.y)
-                                    if (hit != null && hit.key.kind == Kind.CHAR) {
-                                        t.fx = (pos.x - hit.centerX) / hit.width
-                                        t.fy = (pos.y - lift - hit.centerY) / hit.height
-                                    }
                                     touches[c.id] = t
                                     drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)
                                     if (hit != null) {
@@ -471,7 +459,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         kind == Kind.CHAR && !t.long && Keys.slidOff(pos.x - t.x, pos.y - t.y, t.placed?.width ?: 0f) -> {
                                             val hit = Keys.under(placed, pos.x, pos.y, lift)
                                             if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
-                                                t.fx = Float.NaN
                                                 pressed.remove(t.placed)
                                                 t.placed = hit
                                                 pressed += hit
