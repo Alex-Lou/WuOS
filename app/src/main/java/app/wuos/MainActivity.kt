@@ -149,6 +149,8 @@ class MainActivity : ComponentActivity() {
         if (openVoice) { openVoice = false; model.want = WuModel.Want.VOICE }
         // « Plus dans Personnaliser », from the keyboard's settings (space held): Personnaliser, on the keyboard.
         if (openKeyboard) { openKeyboard = false; model.want = WuModel.Want.KEYBOARD }
+        // An Agenda reminder: the Agenda.
+        if (openAgenda) { openAgenda = false; model.want = WuModel.Want.AGENDA }
         app.wuos.sms.OpenThread.take()?.let { number ->
             if (number.isBlank()) { model.phone.close() } else model.phone.openWith(number)
             app.wuos.sms.OpenThread.draft?.let { model.phone.draft = it; app.wuos.sms.OpenThread.draft = null }
@@ -158,6 +160,7 @@ class MainActivity : ComponentActivity() {
 
     private var openVoice = false
     private var openKeyboard = false
+    private var openAgenda = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -181,6 +184,7 @@ class MainActivity : ComponentActivity() {
         app.wuos.mail.MailOpen.from(intent)
         if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
         if (intent?.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false) == true) openKeyboard = true
+        if (intent?.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false) == true) openAgenda = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
         if (savedInstanceState == null) sayIfUpdated()
@@ -474,6 +478,7 @@ class MainActivity : ComponentActivity() {
         app.wuos.mail.MailOpen.from(intent)
         if (intent.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false)) openVoice = true
         if (intent.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false)) openKeyboard = true
+        if (intent.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false)) openAgenda = true
     }
 
     /**

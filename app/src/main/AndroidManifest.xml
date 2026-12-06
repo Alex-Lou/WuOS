@@ -319,6 +319,16 @@
             </intent-filter>
         </receiver>
         <!-- MMS: Android's answers (downloaded, sent), « Réessayer », and our files handed to its MMS service. -->
+        <!-- Agenda reminders: Android's calendar says one is due; WuOS shows it (and « Plus tard »). -->
+        <receiver
+            android:name=".system.AgendaReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.EVENT_REMINDER" />
+                <data android:scheme="content" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".system.AgendaActionReceiver" android:exported="false" />
         <receiver android:name=".sms.MmsDownloadedReceiver" android:exported="false" />
         <receiver android:name=".sms.MmsSentReceiver" android:exported="false" />
         <receiver android:name=".sms.MmsRetryReceiver" android:exported="false" />

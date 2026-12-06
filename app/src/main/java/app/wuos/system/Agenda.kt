@@ -21,12 +21,17 @@ object Agenda {
 
     /** The events of the visible calendars from yesterday to [days] days ahead (each occurrence of the repeating ones). */
     fun read(context: Context, days: Int = 30): List<Upcoming.Event> {
-        if (!allowed(context)) return emptyList()
         val now = System.currentTimeMillis()
+        // From yesterday: an all-day event of today starts at midnight UTC.
+        return between(context, now - 86_400_000L, now + days * 86_400_000L)
+    }
+
+    /** The events of the visible calendars between [from] and [to] (milliseconds; each occurrence of the repeating ones). */
+    fun between(context: Context, from: Long, to: Long, max: Int = 200): List<Upcoming.Event> {
+        if (!allowed(context)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            // From yesterday: an all-day event of today starts at midnight UTC.
-            ContentUris.appendId(it, now - 86_400_000L)
-            ContentUris.appendId(it, now + days * 86_400_000L)
+            ContentUris.appendId(it, from)
+            ContentUris.appendId(it, to)
         }.build()
         val columns = arrayOf(
             CalendarContract.Instances.EVENT_ID,
@@ -36,12 +41,13 @@ object Agenda {
             CalendarContract.Instances.ALL_DAY,
             CalendarContract.Instances.DISPLAY_COLOR,
             CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Instances.HAS_ALARM,
         )
         val visible = "${CalendarContract.Instances.VISIBLE} = 1"
         return runCatching {
             context.contentResolver.query(uri, columns, visible, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
                 buildList {
-                    while (c.moveToNext() && size < 200) {
+                    while (c.moveToNext() && size < max) {
                         val calendar = c.getString(6).orEmpty().lowercase()
                         add(
                             Upcoming.Event(
@@ -52,6 +58,7 @@ object Agenda {
                                 allDay = c.getInt(4) == 1,
                                 color = c.getInt(5),
                                 birthday = BIRTHDAYS.any { it in calendar },
+                                hasAlarm = c.getInt(7) == 1,
                             ),
                         )
                     }
@@ -121,8 +128,8 @@ object Agenda {
         context.contentResolver.insert(uri, v)
     }
 
-    /** A new event; all day: [begin] is that day (at midnight UTC, as Android wants). True if kept. */
-    fun create(context: Context, calendar: Long, title: String, begin: Long, end: Long, allDay: Boolean, place: String): Boolean = runCatching {
+    /** A new event; all day: [begin] is that day (at midnight UTC, as Android wants). Its id if kept, else null. */
+    fun create(context: Context, calendar: Long, title: String, begin: Long, end: Long, allDay: Boolean, place: String): Long? = runCatching {
         val v = android.content.ContentValues().apply {
             put(CalendarContract.Events.CALENDAR_ID, calendar)
             put(CalendarContract.Events.TITLE, title)
@@ -132,8 +139,73 @@ object Agenda {
             put(CalendarContract.Events.EVENT_TIMEZONE, if (allDay) "UTC" else java.util.TimeZone.getDefault().id)
             if (place.isNotBlank()) put(CalendarContract.Events.EVENT_LOCATION, place)
         }
-        context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, v) != null
+        context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, v)?.let { ContentUris.parseId(it) }
+    }.getOrNull()
+
+    /** What the form shows of an event: [repeats] (its times then stay as they are), [writable] (else read only). */
+    data class Details(
+        val id: Long, val calendar: Long, val calendarName: String, val title: String, val place: String,
+        val begin: Long, val end: Long, val allDay: Boolean, val repeats: Boolean, val writable: Boolean, val reminder: Int?,
+    )
+
+    /** The event [eventId], or null when it is gone. */
+    fun details(context: Context, eventId: Long): Details? = runCatching {
+        context.contentResolver.query(
+            ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
+            arrayOf(
+                CalendarContract.Events.CALENDAR_ID, CalendarContract.Events.CALENDAR_DISPLAY_NAME, CalendarContract.Events.TITLE,
+                CalendarContract.Events.EVENT_LOCATION, CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND,
+                CalendarContract.Events.ALL_DAY, CalendarContract.Events.RRULE, CalendarContract.Events.CALENDAR_ACCESS_LEVEL,
+            ),
+            null, null, null,
+        )?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            Details(
+                id = eventId, calendar = c.getLong(0), calendarName = c.getString(1).orEmpty(), title = c.getString(2).orEmpty(),
+                place = c.getString(3).orEmpty(), begin = c.getLong(4), end = if (c.isNull(5)) c.getLong(4) + 3_600_000L else c.getLong(5),
+                allDay = c.getInt(6) == 1, repeats = !c.getString(7).isNullOrBlank(),
+                writable = c.getInt(8) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR, reminder = reminder(context, eventId),
+            )
+        }
+    }.getOrNull()
+
+    /**
+     * The event changed. A repeating one keeps its times ([begin], [end] and [allDay]
+     * are ignored): moving it here would move every date of the series. True if kept.
+     */
+    fun update(context: Context, d: Details, title: String, begin: Long, end: Long, allDay: Boolean, place: String): Boolean = runCatching {
+        val v = android.content.ContentValues().apply {
+            put(CalendarContract.Events.TITLE, title)
+            put(CalendarContract.Events.EVENT_LOCATION, place)
+            if (!d.repeats) {
+                put(CalendarContract.Events.DTSTART, begin)
+                put(CalendarContract.Events.DTEND, end)
+                put(CalendarContract.Events.ALL_DAY, if (allDay) 1 else 0)
+                put(CalendarContract.Events.EVENT_TIMEZONE, if (allDay) "UTC" else java.util.TimeZone.getDefault().id)
+            }
+        }
+        context.contentResolver.update(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, d.id), v, null, null) > 0
     }.getOrDefault(false)
+
+    /** The minutes before the event its (first) reminder rings, or null without one. */
+    fun reminder(context: Context, eventId: Long): Int? = runCatching {
+        CalendarContract.Reminders.query(context.contentResolver, eventId, arrayOf(CalendarContract.Reminders.MINUTES))?.use { c ->
+            buildList { while (c.moveToNext()) add(c.getInt(0)) }.filter { it >= 0 }.minOrNull()
+        }
+    }.getOrNull()
+
+    /** The event's reminder: [minutes] before (null: none). Its other reminders go. */
+    fun setReminder(context: Context, eventId: Long, minutes: Int?) = runCatching {
+        val r = context.contentResolver
+        r.delete(CalendarContract.Reminders.CONTENT_URI, "${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()))
+        if (minutes != null) r.insert(CalendarContract.Reminders.CONTENT_URI, android.content.ContentValues().apply {
+            put(CalendarContract.Reminders.EVENT_ID, eventId)
+            put(CalendarContract.Reminders.MINUTES, minutes)
+            put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+        })
+        r.update(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId),
+            android.content.ContentValues().apply { put(CalendarContract.Events.HAS_ALARM, if (minutes != null) 1 else 0) }, null, null)
+    }
 
     /** The event (all its occurrences) removed. */
     fun delete(context: Context, eventId: Long): Boolean = runCatching {

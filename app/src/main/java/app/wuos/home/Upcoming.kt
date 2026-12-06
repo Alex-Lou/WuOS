@@ -24,6 +24,8 @@ object Upcoming {
         val color: Int,
         /** From the agenda of birthdays (Google's "Anniversaires"…). */
         val birthday: Boolean = false,
+        /** It has a reminder (the Agenda shows a small bell). */
+        val hasAlarm: Boolean = false,
     )
 
     /**
