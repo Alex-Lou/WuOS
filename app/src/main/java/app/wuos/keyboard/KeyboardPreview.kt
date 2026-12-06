@@ -77,7 +77,7 @@ internal object Layer {
         val a = old.own
         val b = new.own
         if (a.backdrop != b.backdrop || a.bg1 != b.bg1 || a.bg2 != b.bg2 || a.way != b.way) add(BACKGROUND)
-        if (a.keys != b.keys) add(KEYS)
+        if (a.keys != b.keys || a.outline != b.outline || a.outline2 != b.outline2) add(KEYS)
         if (a.particles != b.particles) add(EFFECTS)
     }
 }

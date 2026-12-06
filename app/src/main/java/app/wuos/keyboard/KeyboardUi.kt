@@ -351,7 +351,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     tap()
                                     // Typing fast: the key still held is written now, before this one.
                                     touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
-                                    val hit = Keys.hit(placed, pos.x, pos.y, lift, aim = { typist.aim(it.text) }) { typist.fits(it.text) }
+                                    val hit = Keys.under(placed, pos.x, pos.y, lift)
                                     val t = Touch(hit, pos.x, pos.y)
                                     if (hit != null && hit.key.kind == Kind.CHAR) {
                                         t.fx = (pos.x - hit.centerX) / hit.width
@@ -469,7 +469,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         }
                                         // Sliding to the next key before lifting: that key is meant (a finger rolling as it lands is not a slide).
                                         kind == Kind.CHAR && !t.long && Keys.slidOff(pos.x - t.x, pos.y - t.y, t.placed?.width ?: 0f) -> {
-                                            val hit = Keys.hit(placed, pos.x, pos.y, lift, aim = { typist.aim(it.text) })
+                                            val hit = Keys.under(placed, pos.x, pos.y, lift)
                                             if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
                                                 t.fx = Float.NaN
                                                 pressed.remove(t.placed)
@@ -637,8 +637,10 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             bubble(p.left, p.top, p.cell * p.choices.size, p.height)
             p.choices.forEachIndexed { i, ch ->
                 val x = p.left + i * p.cell
-                if (i == p.selected) drawRoundRect(Wu.teal, Offset(x + gx, p.top + gy), Size(p.cell - 2 * gx, p.height - 2 * gy), r)
-                val text = measurer.measure(ch, TextStyle(color = if (i == p.selected) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 22.sp))
+                // The accent chosen: in the first colour of « Les miennes », else the theme's.
+                val mine = look.accents?.get(0)
+                if (i == p.selected) drawRoundRect(mine ?: Wu.teal, Offset(x + gx, p.top + gy), Size(p.cell - 2 * gx, p.height - 2 * gy), r)
+                val text = measurer.measure(ch, TextStyle(color = if (i == p.selected) mine?.let { inkOn(it) } ?: Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 22.sp))
                 drawText(text, topLeft = Offset(x + (p.cell - text.size.width) / 2, p.top + (p.height - text.size.height) / 2))
             }
         }
@@ -768,20 +770,24 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
     val starts = families.runningFold(0) { at, (_, list) -> at + 1 + list.size }.dropLast(1)
     val grid = rememberLazyGridState()
     val inView by remember(starts) { derivedStateOf { starts.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceAtLeast(0) } }
+    // The family in view: in the colours of « Les miennes », else the theme's.
+    val mine = keyLook(state.style, colours = state.colours, own = state.own).accents
+    val lit = mine?.get(0) ?: Wu.teal
+    val halo = mine?.get(1) ?: Wu.cyan
     Column {
         Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             families.forEachIndexed { i, (name, _) ->
                 val on = i == inView
                 Box(
                     Modifier.weight(1f).fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (on) Wu.teal.copy(alpha = 0.18f) else Color.Transparent)
+                        .background(if (on) lit.copy(alpha = 0.18f) else Color.Transparent)
                         .clickable(onClickLabel = name) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             scope.launch { grid.scrollToItem(starts[i]) }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    familyIcons[name]?.let { WuIconImage(it, 21.dp, if (on) Wu.teal else Wu.text2, if (on) Wu.cyan.copy(alpha = 0.22f) else Color.Transparent) }
+                    familyIcons[name]?.let { WuIconImage(it, 21.dp, if (on) lit else Wu.text2, if (on) halo.copy(alpha = 0.22f) else Color.Transparent) }
                 }
             }
         }
@@ -1270,8 +1276,23 @@ private fun KeyLook.withOwn(own: OwnColours): KeyLook {
         look = look.copy(particle = a, particle2 = second, particleFade = own.mix == ParticleMix.FADE)
             .accented(a, second ?: a, ownKeys = own.keys != null)
     }
+    own.outline?.let {
+        val a = Color(it.toInt())
+        val b = own.outline2?.let { o -> Color(o.toInt()) } ?: a
+        // The style's outlines in these (as faint as its own); a style without any gets a fine one.
+        val tubes = glow != null
+        look = look.copy(
+            glow = a.copy(alpha = look.glow?.alpha ?: OUTLINE), glow2 = b.copy(alpha = look.glow2?.alpha ?: look.glow?.alpha ?: OUTLINE),
+            glowLit = b, halo = look.halo && tubes,
+        )
+        // The tubes' letters (Néon, Cyber, Prune) of their tube's colour, unless the keys are one's own.
+        if (tubes && own.keys == null) look = look.copy(text = lerp(a, Color.White, 0.8f), specialText = lerp(b, Color.White, 0.7f))
+    }
     return look
 }
+
+/** How much a fine outline, added to a style that has none, shows. */
+private const val OUTLINE = 0.9f
 
 /**
  * The style's accents in the particles' colours too: its tubes and outlines,

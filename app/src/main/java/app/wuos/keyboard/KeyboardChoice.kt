@@ -59,13 +59,16 @@ enum class ParticleMix(val label: String, val hint: String) {
  * « Les miennes », over a style ([ColourMode.MINE]): its
  * background ([backdrop], from [bg1], to [bg2] the [way] it goes), its keys,
  * its particles (ARGB; null: the style's own), and a second colour of
- * particles ([particles2], mixed the [mix] way; null: one colour).
+ * particles ([particles2], mixed the [mix] way; null: one colour), its
+ * outlines ([outline] the letters', [outline2] the other keys' and Entrée's;
+ * null: the style's own, or none).
  */
 @Serializable
 data class OwnColours(
     val backdrop: Backdrop = Backdrop.STYLE, val bg1: Long = 0xFF1B1530, val bg2: Long = 0xFF0B2A33, val way: GradientWay = GradientWay.DOWN,
     val keys: Long? = null, val particles: Long? = null,
     val particles2: Long? = null, val mix: ParticleMix = ParticleMix.MIXED,
+    val outline: Long? = null, val outline2: Long? = null,
 )
 
 /**

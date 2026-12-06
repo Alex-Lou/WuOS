@@ -25,4 +25,20 @@ class OwnAccentsTest {
         assertNull(plain.accents)
         assertEquals(keyLook(KeyboardStyle.NEON, colours = ColourMode.ORIGINAL).ring, plain.ring)
     }
+
+    @Test
+    fun ownOutlinesColourTheTubesAndAddAFineOneElsewhere() {
+        val pink = 0xFFFF3EA5; val blue = 0xFF3D7BFF
+        val a = androidx.compose.ui.graphics.Color(pink.toInt()); val b = androidx.compose.ui.graphics.Color(blue.toInt())
+        val neon = keyLook(KeyboardStyle.NEON, colours = ColourMode.MINE, own = OwnColours(outline = pink, outline2 = blue))
+        assertEquals(a, neon.glow); assertEquals(b, neon.glow2); assertEquals(b, neon.glowLit)
+        // Over the particles' colours, if both are chosen: the outline is the outline.
+        val both = keyLook(KeyboardStyle.NEON, colours = ColourMode.MINE, own = OwnColours(particles = 0xFF3DDC84, outline = pink))
+        assertEquals(a, both.glow); assertEquals(a, both.glowLit)
+        // Carbone has none: a fine one, without a halo.
+        val carbon = keyLook(KeyboardStyle.CARBON, colours = ColourMode.MINE, own = OwnColours(outline = pink))
+        assertEquals(a.copy(alpha = 0.9f), carbon.glow)
+        assertEquals(false, carbon.halo)
+        assertNull(keyLook(KeyboardStyle.CARBON, colours = ColourMode.MINE, own = OwnColours()).glow)
+    }
 }

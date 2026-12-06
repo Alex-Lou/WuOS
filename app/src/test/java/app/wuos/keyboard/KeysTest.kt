@@ -126,4 +126,13 @@ class KeysTest {
         assertTrue(Keys.slidOff(40f, 0f, keyWidth = 40f)) // to the middle of the next key: that one
         assertTrue(Keys.slidOff(0f, 30f, keyWidth = 40f))
     }
+
+    @Test fun everyLetterAnswersOnItsWholeKeyAndNoMore() {
+        val placed = Keys.place(Keys.rows(Page.LETTERS), width, rowHeight)
+        // From one edge of its key to the other, whatever the letter (an L as wide as a K), lifted or not.
+        for (k in placed.filter { it.key.kind == Kind.CHAR }) for (x in listOf(k.left + 1f, k.centerX, k.right - 1f)) {
+            assertEquals(k, Keys.under(placed, x, k.centerY))
+            assertEquals(k, Keys.under(placed, x, k.centerY + 5f, lift = 5f))
+        }
+    }
 }

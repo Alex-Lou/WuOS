@@ -1122,11 +1122,11 @@ private fun KeyboardPalettes(choice: app.wuos.keyboard.KeyboardChoice, set: (app
  */
 @Composable
 private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.wuos.keyboard.OwnColours) -> Unit) {
-    // The colour being changed: "bg1", "bg2", "keys", "p1", "p2", or none.
+    // The colour being changed: "bg1", "bg2", "keys", "o1", "o2" (outlines), "p1", "p2", or none.
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    fun colourOf(slot: String) = when (slot) { "bg1" -> own.bg1; "bg2" -> own.bg2; "keys" -> own.keys; "p1" -> own.particles; else -> own.particles2 } ?: 0xFF59D2C3
+    fun colourOf(slot: String) = when (slot) { "bg1" -> own.bg1; "bg2" -> own.bg2; "keys" -> own.keys; "o1" -> own.outline; "o2" -> own.outline2; "p1" -> own.particles; else -> own.particles2 } ?: 0xFF59D2C3
     fun put(slot: String, c: Long) = onChange(when (slot) {
-        "bg1" -> own.copy(bg1 = c); "bg2" -> own.copy(bg2 = c); "keys" -> own.copy(keys = c); "p1" -> own.copy(particles = c); else -> own.copy(particles2 = c)
+        "bg1" -> own.copy(bg1 = c); "bg2" -> own.copy(bg2 = c); "keys" -> own.copy(keys = c); "o1" -> own.copy(outline = c); "o2" -> own.copy(outline2 = c); "p1" -> own.copy(particles = c); else -> own.copy(particles2 = c)
     })
     @Composable
     fun Dots(vararg slots: String) {
@@ -1162,6 +1162,22 @@ private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.w
     own.keys?.let { k ->
         Dots("keys")
         Hint(if (app.wuos.keyboard.KeyPalettes.luminance(k) > 0.4) "Lettres foncées, toutes seules." else "Lettres claires, toutes seules.")
+    }
+
+    OwnLine("Contours")
+    val lines = if (own.outline == null) 0 else if (own.outline2 == null) 1 else 2
+    Segments(listOf(0 to "D'origine", 1 to "1 couleur", 2 to "2 couleurs"), lines) { n ->
+        onChange(when (n) {
+            0 -> own.copy(outline = null, outline2 = null)
+            1 -> own.copy(outline = own.outline ?: 0xFFFF3EA5, outline2 = null)
+            else -> own.copy(outline = own.outline ?: 0xFFFF3EA5, outline2 = own.outline2 ?: 0xFF00E5FF)
+        })
+        editing = null
+    }
+    when (lines) {
+        0 -> Hint("Ceux du style (les tubes du Néon…), ou aucun.")
+        1 -> { Dots("o1"); Hint("Un style sans contour en reçoit un, fin.") }
+        else -> { Dots("o1", "o2"); Hint("La première pour les lettres, la seconde pour les autres touches et Entrée.") }
     }
 
     OwnLine("Particules")

@@ -120,6 +120,18 @@ object Keys {
     }
 
     /**
+     * The key drawn where the finger is (read [lift] higher, as [hit]):
+     * every letter answers on its own key, exactly as wide as it is drawn,
+     * never on a part of its neighbour's.
+     */
+    fun under(placed: List<Placed>, x: Float, y: Float, lift: Float = 0f): Placed? {
+        if (placed.isEmpty()) return null
+        val ay = (y - lift).coerceIn(placed.minOf { it.top }, placed.maxOf { it.bottom } - 0.01f)
+        val row = placed.filter { ay >= it.top && ay < it.bottom }
+        return row.firstOrNull { x >= it.left && x < it.right } ?: row.minByOrNull { minOf(Math.abs(x - it.left), Math.abs(x - it.right)) }
+    }
+
+    /**
      * The key at ([x], [y]). Fingers land a little below where the eye
      * aims: the touch is read [lift] higher (as phones do), never out of
      * the top row.
