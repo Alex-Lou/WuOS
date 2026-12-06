@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 import app.wuos.apps.Family
 import app.wuos.system.Device
 
@@ -78,29 +79,33 @@ object Guide {
         open = !p.getBoolean("done", true)
     }
 
-    fun step(context: Context) = prefs(context).getInt("step", 0)
-    fun setStep(context: Context, step: Int) = prefs(context).edit().putInt("step", step).apply()
+    /** The step she is at, by its name (steps can be added without moving the others). */
+    fun step(context: Context): String? = prefs(context).getString("at", null)
+    fun setStep(context: Context, step: String) = prefs(context).edit().putString("at", step).apply()
 
-    fun finish(context: Context) { prefs(context).edit().putBoolean("done", true).putInt("step", 0).apply(); open = false }
+    fun finish(context: Context) { prefs(context).edit().putBoolean("done", true).remove("at").apply(); open = false }
 
-    fun restart(context: Context) { prefs(context).edit().putBoolean("done", false).putInt("step", 0).apply(); open = true }
+    fun restart(context: Context) { prefs(context).edit().putBoolean("done", false).remove("at").apply(); open = true }
 
     /** Her word of welcome (« Partager mon look » will bring Alex's own); a plain one meanwhile. */
     fun welcome(context: Context): String? = prefs(context).getString("welcome", null)
 }
 
-private enum class GStep { WORD, MIKO, ANDROID, RETURN, END }
+private enum class GStep { WORD, MIKO, ANDROID, KEYBOARD, RETURN, END }
 
 @Composable
 fun GuideScreen(model: WuModel) {
     val context = LocalContext.current
-    var step by remember { mutableStateOf(GStep.entries.getOrElse(Guide.step(context)) { GStep.WORD }) }
-    fun go(s: GStep) { step = s; Guide.setStep(context, s.ordinal) }
-    BackHandler(enabled = step != GStep.WORD) { go(GStep.entries[step.ordinal - 1]) }
+    // « Ton clavier » only when WuPad is already there (WuOS's keyboard then takes over).
+    val steps = remember { GStep.entries.filter { it != GStep.KEYBOARD || app.wuos.system.FromWuPad.present(context) } }
+    var step by remember { mutableStateOf(steps.firstOrNull { it.name == Guide.step(context) } ?: GStep.WORD) }
+    fun go(s: GStep) { step = s; Guide.setStep(context, s.name) }
+    fun next() = go(steps[(steps.indexOf(step) + 1).coerceAtMost(steps.lastIndex)])
+    BackHandler(enabled = step != GStep.WORD) { go(steps[(steps.indexOf(step) - 1).coerceAtLeast(0)]) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 14.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step != GStep.WORD && step != GStep.END) Dots(step.ordinal, GStep.entries.size - 2, Modifier.weight(1f)) else Box(Modifier.weight(1f))
+            if (step != GStep.WORD && step != GStep.END) Dots(steps.indexOf(step), steps.size - 2, Modifier.weight(1f)) else Box(Modifier.weight(1f))
             if (step != GStep.END) Text(
                 "Finir plus tard", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Finir le guide plus tard (Réglages › Refaire le guide)") { Guide.finish(context) }
@@ -112,15 +117,16 @@ fun GuideScreen(model: WuModel) {
                 GStep.WORD -> Word()
                 GStep.MIKO -> MikoHello()
                 GStep.ANDROID -> AndroidSettings(model)
+                GStep.KEYBOARD -> KeyboardFromWuPad(model)
                 GStep.RETURN -> WayBack(model)
                 GStep.END -> End()
             }
         }
         when (step) {
-            GStep.WORD -> Big("On y va") { go(GStep.MIKO) }
-            GStep.MIKO -> Big("C'est parti") { go(GStep.ANDROID) }
-            GStep.ANDROID -> Big("Continuer") { go(GStep.RETURN) }
-            GStep.RETURN -> Big("J'ai compris") { go(GStep.END) }
+            GStep.WORD -> Big("On y va") { next() }
+            GStep.MIKO -> Big("C'est parti") { next() }
+            GStep.ANDROID, GStep.KEYBOARD -> Big("Continuer") { next() }
+            GStep.RETURN -> Big("J'ai compris") { next() }
             GStep.END -> Big("Découvrir mon WuOS") { Guide.finish(context) }
         }
     }
@@ -201,6 +207,68 @@ private fun AndroidSettings(model: WuModel) {
             }
         }
     }
+}
+
+/**
+ * WuPad already there: WuOS's keyboard (the same one, set from WuOS) takes over.
+ * Her settings come along (style, colours, words learned), then « WuOS Clavier »
+ * switched on and chosen, each state read again on each return. WuPad stays installed.
+ */
+@Composable
+private fun KeyboardFromWuPad(model: WuModel) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var taken by remember { mutableStateOf<app.wuos.system.FromWuPad.Taken?>(null) }
+    var taking by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    val on = remember(tick) { runCatching { Device.keyboardOn(context) }.getOrDefault(false) }
+    val chosen = remember(tick) { runCatching { Device.keyboardInUse(context) }.getOrDefault(false) }
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(64.dp))
+        Bubble("Tu as déjà WuPad : WuOS a le même clavier, en mieux rangé. Il reprend tes réglages.", Modifier.weight(1f))
+    }
+    Title("Ton clavier")
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("① Reprendre mes réglages de WuPad", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (taken != null) Text("✓ fait", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        Text(taken?.let { t -> listOfNotNull(if (t.look) "style et couleurs" else null, if (t.words > 0) "${t.words} mots appris" else null, "accents ${if (t.correct) "oui" else "non"}", "kaomoji ${if (t.kaomoji) "oui" else "non"}").joinToString(" · ") }
+            ?: "Le style (Patounes…), les couleurs, les mots appris, les accents et les kaomoji. WuPad n'est pas touché.",
+            color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+        if (taken == null) Pill(if (taking) "Un instant…" else "Reprendre", main = true, Modifier.fillMaxWidth()) {
+            if (taking) return@Pill
+            taking = true
+            scope.launch {
+                val t = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.wuos.system.FromWuPad.take(context)
+                }
+                if (t != null) model.updatePrefs(model.prefs.copy(keyboardCorrect = t.correct, keyboardKaomoji = t.kaomoji))
+                taken = t ?: app.wuos.system.FromWuPad.Taken(false, 0, model.prefs.keyboardCorrect, model.prefs.keyboardKaomoji)
+                taking = false
+            }
+        }
+    }
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("② Allumer « WuOS Clavier »", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (on) Text("✓ fait", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        Text("Dans la liste des claviers d'Android : l'interrupteur de « WuOS Clavier », puis OK. Reviens ici avec Retour.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+        if (!on) Pill("Ouvrir la liste des claviers", main = true, Modifier.fillMaxWidth()) { runCatching { context.startActivity(Device.keyboardSettings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("③ Le choisir", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (chosen) Text("✓ fait", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        Text("Dans la petite fenêtre d'Android, coche « WuOS Clavier ».", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+        if (on && !chosen) Pill("Choisir WuOS Clavier", main = true, Modifier.fillMaxWidth()) { runCatching { Device.chooseKeyboard(context) }; tick++ }
+    }
+    // The picker is a window over WuOS (no return to read it again): looked at a few times after.
+    androidx.compose.runtime.LaunchedEffect(on, chosen) { if (on && !chosen) repeat(20) { kotlinx.coroutines.delay(700); tick++ } }
+    Hint("WuPad peut rester installé : ses réglages sont maintenant dans WuOS. Tu pourras le désinstaller quand tu veux, rien ne se perd.")
 }
 
 @Composable

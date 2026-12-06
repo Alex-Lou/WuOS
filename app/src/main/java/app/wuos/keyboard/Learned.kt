@@ -105,6 +105,13 @@ class Learned {
         dirty = false
     }
 
+    /** [other]'s words and pairs added to these (the higher count kept when both know one): nothing lost on either side. */
+    @Synchronized fun absorb(other: Learned) {
+        other.seen.forEach { (k, v) -> val mine = seen[k]; if (mine == null || mine.count < v.count) seen[k] = v }
+        other.pairs.forEach { (k, n) -> if ((pairs[k] ?: 0) < n) pairs[k] = n }
+        dirty = true
+    }
+
     @Synchronized fun save(file: File) {
         runCatching { file.writeText(write()); dirty = false }
     }

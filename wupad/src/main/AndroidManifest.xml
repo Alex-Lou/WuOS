@@ -39,6 +39,12 @@
             android:name="app.wupad.UpdateResult"
             android:exported="false" />
 
+        <!-- WuPad's keyboard settings, read by WuOS (same key only) when its keyboard takes over. -->
+        <provider
+            android:name="app.wupad.KeyboardShare"
+            android:authorities="app.wupad.keyboard"
+            android:exported="true" />
+
         <!-- The keyboard itself: WuOS's, the same files. Used only once chosen in Android's settings. -->
         <service
             android:name="app.wuos.keyboard.WuKeyboard"

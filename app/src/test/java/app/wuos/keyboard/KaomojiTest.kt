@@ -70,3 +70,16 @@ class KaomojiTest {
         assertNull(Kaomoji.parse("hello"))
     }
 }
+
+class LearnedAbsorbTest {
+    @Test fun nothingLostOnEitherSide() {
+        val mine = Learned.read("w\tAnya\t3\nw\tbisou\t2\np\tje t'aime\t4\n")
+        val theirs = Learned.read("w\tbisou\t5\nw\tMiko\t2\np\tbonne nuit\t3\n")
+        mine.absorb(theirs)
+        val text = mine.write()
+        assertTrue("w\tAnya\t3" in text)
+        assertTrue("w\tbisou\t5" in text) // the higher count kept
+        assertTrue("w\tMiko\t2" in text)
+        assertTrue("p\tje t'aime\t4" in text && "p\tbonne nuit\t3" in text)
+    }
+}
