@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -51,136 +53,60 @@ internal sealed interface ImportStep {
     class Choose(val items: List<Pair<Plain, Fresh>>, val file: Uri?) : ImportStep
 }
 
-/** What a guide's button opens. */
-private enum class Opens { PASSWORD_SETTINGS, NYX_SEND, NYX_GOOGLE, NYX, CHROME, WEB }
-
-private class Source(val name: String, val steps: List<String>, val button: String? = null, val opens: Opens? = null, val best: Boolean = false)
-
 /**
- * Android lets no app read another app's passwords (Google's, Chrome's…): each one exports them, and
- * on the phone their « Exporter » hands the file to « Partager », where WuOS is: the list to tick then
- * opens here by itself. So, for each, the shortest way to « Exporter ».
+ * « Services Google » (Google's own settings screen, where its password manager is); if this phone has
+ * none under that name, Android's settings, where « Google » is a line. False when nothing opened.
  */
-private val sources = listOf(
-    Source(
-        "Google, sur ce téléphone", best = true,
-        steps = listOf(
-            "Touchez « Ouvrir » : « Services Google » s'ouvre (sinon : Paramètres du téléphone › Google).",
-            "En haut, touchez « Tous les services ».",
-            "Descendez jusqu'à « Saisie automatique et mots de passe », puis touchez « Saisie automatique avec Google ».",
-            "Touchez « Gestionnaire de mots de passe Google ».",
-            "Touchez ⚙ (Paramètres, en haut), puis « Exporter les mots de passe » › « Exporter ». Le téléphone demande votre empreinte ou votre code.",
-            "Dans la liste « Partager », choisissez « WuOS · Mots de passe » : la liste à cocher s'ouvre ici.",
-        ),
-        button = "Ouvrir Services Google", opens = Opens.PASSWORD_SETTINGS,
-    ),
-    Source(
-        "Les mots de passe gardés par Nyx",
-        steps = listOf("Un toucher : Nyx vous demande, chez lui, s'il peut les envoyer à WuOS. Ceux que WuOS a déjà ne bougent pas."),
-        button = "Récupérer depuis Nyx", opens = Opens.NYX_SEND,
-    ),
-    Source(
-        "Google, dans Nyx",
-        steps = listOf(
-            "Touchez « Ouvrir dans Nyx » : la page des mots de passe de Google s'ouvre dans Nyx (connectez-vous à Google si elle le demande).",
-            "⚙ Paramètres › « Exporter les mots de passe » › « Exporter ».",
-            "Nyx propose « Partager » : choisissez « WuOS · Mots de passe ».",
-        ),
-        button = "Ouvrir dans Nyx", opens = Opens.NYX_GOOGLE,
-    ),
-    Source(
-        "Chrome, sur ce téléphone",
-        steps = listOf(
-            "Chrome › ⋮ › Paramètres › Gestionnaire de mots de passe Google › ⚙ Paramètres.",
-            "« Exporter les mots de passe », puis « Exporter ».",
-            "Dans « Partager », choisissez « WuOS · Mots de passe ».",
-        ),
-        button = "Ouvrir Chrome", opens = Opens.CHROME,
-    ),
-    Source(
-        "passwords.google.com dans Chrome",
-        steps = listOf(
-            "⚙ Paramètres › Exporter. Le fichier arrive dans Téléchargements : touchez ensuite « Choisir le fichier exporté ».",
-        ),
-        button = "Ouvrir dans Chrome", opens = Opens.WEB,
-    ),
-    Source("Firefox", listOf("Menu › Mots de passe › ⋯ › Exporter les mots de passe, puis « Choisir le fichier exporté ».")),
-    Source("Bitwarden, Proton Pass, KeePass, LastPass…", listOf("Dans leurs réglages : Exporter au format CSV, puis « Choisir le fichier exporté »."))
-    ,
+private fun openGoogle(context: Context): Boolean {
+    fun start(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+    return start(Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")) || start(Intent(Settings.ACTION_SETTINGS))
+}
+
+/** The way to Google's « Exporter », in the words the phone shows (big: read by anyone, not only the techies). */
+private val googleSteps = listOf(
+    "Touchez « Ouvrir Google » ci-dessous.",
+    "En haut, touchez « Tous les services ».",
+    "Touchez « Saisie automatique avec Google », puis « Gestionnaire de mots de passe Google ».",
+    "Touchez ⚙ en haut, puis « Exporter les mots de passe » et « Exporter ».",
+    "Le téléphone demande où l'envoyer : choisissez « WuOS ». C'est fini, WuOS s'ouvre tout seul.",
 )
 
-/** Opens the place a guide points to; false when the phone has none (the steps still say how). */
-private fun open(context: Context, opens: Opens): Boolean {
-    fun start(intent: Intent?) = intent != null && runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
-    val google = Uri.parse("https://passwords.google.com/options")
-    return when (opens) {
-        // « Services Google » (Google's own settings screen), where its password manager is; else Android's
-        // settings, where « Google » is a line.
-        Opens.PASSWORD_SETTINGS -> start(Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")) ||
-            start(Intent(Settings.ACTION_SETTINGS))
-        // Nyx, our browser, straight on Google's export page (it hands the file to « Partager »).
-        Opens.NYX_GOOGLE -> start(Intent(Intent.ACTION_VIEW, google).setPackage(app.wuos.apps.Family.BROWSER))
-        Opens.NYX -> start(context.packageManager.getLaunchIntentForPackage(app.wuos.apps.Family.BROWSER))
-        Opens.NYX_SEND -> false // asked by the screen itself (it waits for Nyx's answer): see onFromNyx
-        Opens.CHROME -> start(context.packageManager.getLaunchIntentForPackage("com.android.chrome"))
-        Opens.WEB -> start(Intent(Intent.ACTION_VIEW, google).setPackage("com.android.chrome")) || start(Intent(Intent.ACTION_VIEW, google))
-    }
-}
-
 /**
- * Asking Nyx for its passwords: Nyx shows its own small window (« Envoyer vos mots de passe à WuOS ? »),
- * sends them to WuOS's provider ([app.wuos.passwords.NyxProvider]) and answers with how many ([NYX_ADDED]).
+ * Bringing the passwords in: Google's way only (Chrome's, passwords.google.com's… all lead to the same
+ * manager), in five big steps; any other manager's file in one line below. Nyx's come by themselves.
  */
-internal const val NYX_SEND_ACTION = "io.nyx.action.SEND_PASSWORDS_TO_WUOS"
-internal const val NYX_ADDED = "added"
-internal const val NYX_ERROR = "error"
-
-/** What to say when [opens] found nothing to open. */
-private fun missing(opens: Opens) = when (opens) {
-    Opens.NYX_GOOGLE, Opens.NYX, Opens.NYX_SEND -> "Nyx n'est pas installé (Applications › Nyx)"
-    Opens.CHROME -> "Chrome n'est pas installé"
-    else -> "Impossible de l'ouvrir : suivez les étapes"
-}
-
 @Composable
-internal fun ImportSources(onPick: () -> Unit, onFromNyx: () -> Unit, onCancel: () -> Unit) {
+internal fun ImportSources(onPick: () -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Text("Importer vos mots de passe", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.semantics { heading() })
+            Text("Vos mots de passe Google", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp, modifier = Modifier.semantics { heading() })
         }
-        item {
-            Text(
-                "Aucune appli ne peut lire les mots de passe d'une autre : on les exporte, et WuOS les reçoit. Vous choisissez ensuite lesquels entrer.",
-                color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
-            )
-        }
-        items(sources, key = { it.name }) { s ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (s.best) Wu.teal.copy(alpha = 0.10f) else Wu.surface).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(s.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    if (s.best) Text("Le plus simple", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                }
-                s.steps.forEachIndexed { i, step ->
-                    Text(if (s.steps.size > 1) "${i + 1}. $step" else step, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
-                }
-                if (s.button != null && s.opens != null) TextButton(onClick = {
-                    if (s.opens == Opens.NYX_SEND) onFromNyx()
-                    else if (!open(context, s.opens)) android.widget.Toast.makeText(context, missing(s.opens), android.widget.Toast.LENGTH_LONG).show()
-                }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(s.button, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+        googleSteps.forEachIndexed { i, step ->
+            item(key = "step$i") {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Wu.teal), contentAlignment = Alignment.Center) {
+                        Text("${i + 1}", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                    Text(step, color = Wu.text, fontFamily = Fonts.body, fontSize = 18.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f).padding(top = 4.dp))
                 }
             }
         }
         item {
-            Text("Le fichier est lu sur ce téléphone seulement, jamais envoyé. WuOS propose de le supprimer ensuite.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+            ImportButton("Ouvrir Google") {
+                if (!openGoogle(context)) android.widget.Toast.makeText(context, "Ouvrez les Paramètres du téléphone, puis « Google »", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
-        item { ImportButton("Choisir le fichier exporté", onClick = onPick) }
         item {
-            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Fermer", color = Wu.text2, fontFamily = Fonts.body) }
+            Text("Les mots de passe de Nyx arrivent tout seuls dans WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 22.sp)
+        }
+        item {
+            TextButton(onClick = onPick, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Un autre gestionnaire (Firefox, Bitwarden…) ? Choisir son fichier", color = Wu.teal, fontFamily = Fonts.body, fontSize = 16.sp)
+            }
+        }
+        item {
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Fermer", color = Wu.text2, fontFamily = Fonts.body, fontSize = 16.sp) }
         }
     }
 }
@@ -190,7 +116,7 @@ internal fun ImportSources(onPick: () -> Unit, onFromNyx: () -> Unit, onCancel: 
 internal fun ImportCard(big: Boolean, onImport: () -> Unit) {
     if (!big) {
         TextButton(onClick = onImport, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Importer des mots de passe (Google, Chrome, Nyx…)", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Importer mes mots de passe Google", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         }
         return
     }
@@ -198,8 +124,8 @@ internal fun ImportCard(big: Boolean, onImport: () -> Unit) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.surface).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Vos mots de passe de Google, en 2 minutes", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.semantics { heading() })
-        Text("WuOS vous guide jusqu'à « Exporter », reçoit le fichier, et vous choisissez ce qui entre.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+        Text("Vos mots de passe Google, en 2 minutes", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.semantics { heading() })
+        Text("WuOS vous guide pas à pas. Ceux de Nyx arrivent tout seuls.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 16.sp)
         ImportButton("Importer mes mots de passe", onClick = onImport)
     }
 }
@@ -280,5 +206,5 @@ private fun ImportButton(text: String, enabled: Boolean = true, onClick: () -> U
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(if (enabled) Wu.teal else Wu.elev3)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(12.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (enabled) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+    ) { Text(text, color = if (enabled) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 17.sp) }
 }

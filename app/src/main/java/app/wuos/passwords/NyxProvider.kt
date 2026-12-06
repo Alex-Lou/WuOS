@@ -13,6 +13,7 @@ import app.wuos.dash.Journal
  * Nyx hands its saved passwords to WuOS, once, so WuOS keeps the only vault:
  *   call("ping")                         → { "v": 1 }
  *   call("import", extras "csv": text)   → { "added": n }, or { "error": reason } (nothing changed)
+ *     + "replace": true → those WuOS already has get Nyx's password (a login just changed in Nyx)
  * [csv]: Google's columns (name, url, username, password, note), 512 kB at most. What WuOS already
  * has is never replaced; the rest is added (and sealed, with its rescue copy, as any other login).
  * Only Nyx may call, and only the real one: signed with Nyx's release certificate ([Sites.pinned]);
@@ -37,7 +38,8 @@ class NyxProvider : ContentProvider() {
                 require(csv.length <= MAX) { "too big" }
                 val items = Csv.logins(csv) ?: throw IllegalArgumentException("not a password CSV")
                 // Binder threads: Keychain's lock keeps it in order with the screen and the autofill.
-                val added = Keychain(context!!).merge(items, replace = false)
+                // Nyx sends by itself (family): once all, then each login saved or changed (replace).
+                val added = Keychain(context!!).merge(items, replace = extras?.getBoolean("replace", false) == true)
                 runCatching { Journal.info(context!!, "Mots de passe", "Nyx a transmis ${items.size} mots de passe ($added ajoutés)") }
                 Bundle().apply { putInt("added", added) }
             } catch (e: Exception) {
