@@ -27,6 +27,12 @@ class Learned {
 
     @Synchronized fun knows(word: String) = (seen[key(word)]?.count ?: 0) >= LEARNED
 
+    /** One of the person's own words starts with [start] (their names, their words: never « corrected » away). */
+    @Synchronized fun starts(start: String): Boolean {
+        val k = key(start)
+        return k.isNotEmpty() && seen.any { (w, s) -> s.count >= LEARNED && w.startsWith(k) }
+    }
+
     /** The learned word as the person writes it (« Android »), or null. */
     @Synchronized fun form(word: String): String? = seen[key(word)]?.takeIf { it.count >= LEARNED }?.form
 

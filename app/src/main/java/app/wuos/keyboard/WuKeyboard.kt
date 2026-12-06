@@ -197,6 +197,20 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun before(): CharSequence = justBefore?.takeLast(4)
             ?: currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
+        // The word being typed (French AZERTY with the corrector on, as for the corrections): "" otherwise.
+        override fun wordSoFar(): String {
+            if (!(correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting)) return ""
+            val before = justBefore ?: currentInputConnection?.getTextBeforeCursor(40, 0) ?: return ""
+            return lastWord(before) ?: ""
+        }
+
+        // The person's own words first (their names: never pushed away), then the dictionary.
+        override fun likely(start: String): Int? {
+            val s = speller ?: return null
+            if (learned.starts(start)) return 20
+            return s.prefixWeight(start)
+        }
+
         override fun newLine() { own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
         override fun openSettings() {

@@ -95,6 +95,10 @@ interface Typist {
     fun moveCursor(steps: Int)
     /** The few characters before the cursor. */
     fun before(): CharSequence
+    /** The letters of the word being typed, before the cursor ("" at a word's start). */
+    fun wordSoFar(): String = ""
+    /** How much a word goes on as [start] (0 to 20; -1: none does); null when the keyboard can't tell (no dictionary, other language). */
+    fun likely(start: String): Int? = null
     /** The keyboard's other language (🌐). */
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
@@ -341,7 +345,10 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     tap()
                                     // Typing fast: the key still held is written now, before this one.
                                     touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
-                                    val hit = Keys.under(placed, pos.x, pos.y, lift)
+                                    // The letter meant: near a border, the one that goes on with a word (on the letters only).
+                                    val so = if (state.page == Page.LETTERS) typist.wordSoFar() else ""
+                                    val hit = if (so.isEmpty()) Keys.under(placed, pos.x, pos.y, lift)
+                                    else Keys.aim(placed, pos.x, pos.y, lift) { c -> typist.likely(so + c.lowercaseChar()) }
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t
                                     drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)

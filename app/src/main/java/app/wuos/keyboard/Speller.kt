@@ -25,6 +25,25 @@ class Speller private constructor(private val words: Array<String>, private val 
 
     fun isWord(word: String) = frequency(word) >= 0
 
+    /**
+     * How likely a word goes on as [start]: the frequency (0 to 20) of the most used word starting so,
+     * -1 if none does. Looks at a few hundred words at most (it runs at each touch).
+     */
+    fun prefixWeight(start: String): Int {
+        val s = norm(start)
+        if (s.isEmpty()) return -1
+        val i = index(s)
+        var at = if (i >= 0) i else -i - 1
+        var best = -1
+        var seen = 0
+        while (at < words.size && seen < 400 && words[at].startsWith(s)) {
+            if (freq[at] > best) best = freq[at].toInt()
+            if (best >= 20) break
+            at++; seen++
+        }
+        return best
+    }
+
     /** Some word starts with [start]: it may still be being typed. */
     fun startsAWord(start: String): Boolean {
         val s = norm(start)

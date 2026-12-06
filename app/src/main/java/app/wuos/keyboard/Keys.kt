@@ -133,6 +133,37 @@ object Keys {
     }
 
     /**
+     * The letter meant, not only the one drawn under the finger: when the finger lands near the border
+     * between letters (beside, above or below), the nearest that also goes on with a real word wins, as on
+     * Gboard or an iPhone. Well inside a key ([SURE] of its size from its middle), always that key; the
+     * first letter of a word, or no dictionary ([likely] null for all): always the key drawn there.
+     * [likely]: for a letter, how much a word goes on with it (null: unknown; -1: no word does; 0 to 20).
+     */
+    fun aim(placed: List<Placed>, x: Float, y: Float, lift: Float, likely: (Char) -> Int?): Placed? {
+        val drawn = under(placed, x, y, lift) ?: return null
+        if (drawn.key.kind != Kind.CHAR) return drawn
+        val ay = y - lift
+        if (Math.abs(x - drawn.centerX) < drawn.width * SURE && Math.abs(ay - drawn.centerY) < drawn.height * SURE) return drawn
+        val letters = placed.filter { it.key.kind == Kind.CHAR }
+        // A letter's usual width (the first and last of a row stretch to the edges: not their real size).
+        val unit = letters.map { it.width }.sorted().let { it[it.size / 2] }
+        val near = letters.filter { Math.abs(x - it.centerX) < unit * 1.5f && Math.abs(ay - it.centerY) < it.height * 1.5f }
+        val weights = near.associateWith { k -> k.key.text.firstOrNull()?.let(likely) }
+        if (weights.values.distinct().size <= 1) return drawn // nothing tells them apart: the key drawn
+        fun score(k: Placed): Double {
+            val dx = (Math.abs(x - k.centerX) - (k.width - unit) / 2).coerceAtLeast(0f) / (unit * 0.5f)
+            val dy = Math.abs(ay - k.centerY) / (k.height * 0.5f)
+            val near1 = Math.exp(-0.5 * (dx * dx + dy * dy))
+            val word = when (val w = weights[k]) { null -> 1.0; -1 -> 0.3; else -> 1.0 + w / 10.0 }
+            return near1 * word
+        }
+        return near.maxByOrNull(::score) ?: drawn
+    }
+
+    /** Within this share of a key's size from its middle, the key touched is never second-guessed. */
+    const val SURE = 0.3f
+
+    /**
      * A finger held on a letter moved ([dx], [dy]) from where it landed: a
      * real slide to another key (more than 60 % of a key's [keyWidth]), not
      * the finger rolling a little as it lands, which keeps the key touched.
