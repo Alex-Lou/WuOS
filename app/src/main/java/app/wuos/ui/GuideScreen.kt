@@ -89,9 +89,41 @@ object Guide {
 
     /** Her word of welcome (« Partager mon look » will bring Alex's own); a plain one meanwhile. */
     fun welcome(context: Context): String? = prefs(context).getString("welcome", null)
+
+    /**
+     * Stepped aside for a task elsewhere in WuOS (« Mots de passe », to bring a file in):
+     * the guide is not shown, its step is kept, and [comeBack] shows it again where it was.
+     */
+    var away by mutableStateOf(false)
+        private set
+
+    /** The guide steps aside: WuOS's screen for the task shows instead. */
+    fun stepAside() { if (open) away = true }
+
+    /** The task is over (done or given up): the guide again, at its step. */
+    fun comeBack() { away = false }
+
+    /** The passwords' place she was sent to (« google », « brave »), until its file comes back. */
+    fun waitingFor(context: Context): String? = prefs(context).getString("pw.waiting", null)
+    fun sentTo(context: Context, source: String) = prefs(context).edit().putString("pw.waiting", source).putBoolean("pw.picked", false).apply()
+
+    /** The file picker was already opened once for this trip (never twice by itself). */
+    fun pickerShown(context: Context) = prefs(context).getBoolean("pw.picked", false)
+    fun markPicker(context: Context) = prefs(context).edit().putBoolean("pw.picked", true).apply()
+
+    /** [count] passwords brought in from the place she was sent to (or a file of hers). */
+    fun imported(context: Context, count: Int) {
+        val p = prefs(context)
+        val source = p.getString("pw.waiting", null) ?: "file"
+        p.edit().putInt("pw.done.$source", count).remove("pw.waiting").apply()
+    }
+
+    /** How many came from [source], or null while not done. */
+    fun importedFrom(context: Context, source: String): Int? = prefs(context).let { if (it.contains("pw.done.$source")) it.getInt("pw.done.$source", 0) else null }
+    fun markImported(context: Context, source: String, count: Int) = prefs(context).edit().putInt("pw.done.$source", count).apply()
 }
 
-private enum class GStep { WORD, MIKO, TRY, ANDROID, KEYBOARD, RETURN, END }
+private enum class GStep { WORD, MIKO, TRY, ANDROID, PASSWORDS, KEYBOARD, RETURN, END }
 
 @Composable
 fun GuideScreen(model: WuModel) {
@@ -118,6 +150,7 @@ fun GuideScreen(model: WuModel) {
                 GStep.MIKO -> MikoHello()
                 GStep.TRY -> TryWuos(onNext = { next() })
                 GStep.ANDROID -> AndroidSettings(model)
+                GStep.PASSWORDS -> Passwords(model)
                 GStep.KEYBOARD -> KeyboardFromWuPad(model)
                 GStep.RETURN -> WayBack(model)
                 GStep.END -> End()
@@ -127,7 +160,7 @@ fun GuideScreen(model: WuModel) {
             GStep.WORD -> Big("On y va") { next() }
             GStep.MIKO -> Big("C'est parti") { next() }
             GStep.TRY -> {} // Its own two choices.
-            GStep.ANDROID, GStep.KEYBOARD -> Big("Continuer") { next() }
+            GStep.ANDROID, GStep.PASSWORDS, GStep.KEYBOARD -> Big("Continuer") { next() }
             GStep.RETURN -> Big("J'ai compris") { next() }
             GStep.END -> Big("Découvrir mon WuOS") { Guide.finish(context) }
         }
@@ -157,7 +190,7 @@ private fun MikoHello() {
         Bubble("Coucou ! Moi c'est Miko. Je t'accompagne jusqu'au bout. (◕‿◕)", Modifier.weight(1f))
     }
     Title("Voilà ce qu'on va faire")
-    listOf("① Essayer WuOS, tout de suite", "② Quelques « oui » à Android, un à la fois", "③ Le chemin pour revenir à ton Android", "④ Et c'est à toi").forEach { Card { Text(it, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp) } }
+    listOf("① Essayer WuOS, tout de suite", "② Quelques « oui » à Android, un à la fois", "③ Tes mots de passe, ramenés dans WuOS", "④ Le chemin pour revenir à ton Android", "⑤ Et c'est à toi").forEach { Card { Text(it, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp) } }
     Hint("Chaque étape peut attendre : « Plus tard », et le guide se retrouve dans Réglages.")
 }
 
@@ -225,7 +258,6 @@ private fun AndroidSettings(model: WuModel) {
         add(AndroidRole("Mots de passe", "WuOS remplit tes mots de passe à la place de Google.", ::autofillIsWuos, {
             Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:" + it.packageName))
         }))
-        if (model.isInstalled(Family.BROWSER)) add(AndroidRole("Navigateur : Nyx", "Les liens s'ouvrent dans Nyx. Dans la page d'Android : Navigateur › Nyx.", { Device.browser(it) == Family.BROWSER }, { Device.defaultAppsSettings }))
     }
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Miko(MikoMood.CALM, Modifier.size(64.dp))
@@ -251,6 +283,119 @@ private fun AndroidSettings(model: WuModel) {
                 }
                 Pill("Plus tard", main = false, Modifier.weight(1f)) { later.value = later.value + r.title }
             }
+        }
+    }
+}
+
+private const val BRAVE = "com.brave.browser"
+/** Nyx's own ways, when its version has them (else the guide falls back): the browser role, and its passwords handed to WuOS. */
+private const val NYX_DEFAULT = "io.nyx.browser.action.BECOME_DEFAULT_BROWSER"
+private const val NYX_GIVE = "io.nyx.browser.action.GIVE_PASSWORDS_TO_WUOS"
+
+/** The file picker, opened on « Téléchargements » (a hint: a phone may open elsewhere). */
+private class PickPasswordFile : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent = super.createIntent(context, input).putExtra(
+        android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+        android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"),
+    )
+}
+private val CSV_TYPES = arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "application/octet-stream")
+
+/**
+ * Her passwords, brought into WuOS: Nyx made the browser (one « Oui »), then each
+ * place her passwords are (Google, Brave, Nyx), one button each that opens the right
+ * app, with what to touch there. Their file comes back by itself: shared to WuOS, or
+ * saved, and then the picker opens on return. « Mots de passe » takes it (fingerprint,
+ * the list, the file deleted after), and the guide comes back at this step.
+ */
+@Composable
+private fun Passwords(model: WuModel) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val nyx = model.isInstalled(Family.BROWSER)
+    val brave = model.isInstalled(BRAVE)
+    fun resolves(action: String) = runCatching { context.packageManager.resolveActivity(Intent(action).setPackage(Family.BROWSER), 0) != null }.getOrDefault(false)
+    val pick = rememberLauncherForActivityResult(PickPasswordFile()) { uri ->
+        if (uri != null) { app.wuos.passwords.PasswordsInbox.put(uri, null); Guide.stepAside(); model.want = WuModel.Want.PASSWORDS }
+    }
+    val nyxDefault = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
+    val nyxGive = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) Guide.markImported(context, "nyx", r.data?.getIntExtra("added", 0) ?: 0)
+        tick++
+    }
+    LifecycleResumeEffect(Unit) {
+        tick++
+        // Back from Google or Brave with the file saved (not shared to WuOS): the picker opens by itself, once a trip.
+        if (Guide.waitingFor(context) != null && !Guide.pickerShown(context) && !app.wuos.passwords.PasswordsInbox.waiting()) {
+            Guide.markPicker(context)
+            runCatching { pick.launch(CSV_TYPES) }
+        }
+        onPauseOrDispose { }
+    }
+    val nyxIsBrowser = remember(tick) { runCatching { Device.browser(context) == Family.BROWSER }.getOrDefault(false) }
+    val waiting = remember(tick) { Guide.waitingFor(context) }
+
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(64.dp))
+        Bubble("Tes mots de passe, je les ramène ici. Tu n'as qu'à toucher où je te dis.", Modifier.weight(1f))
+    }
+    Title("Tes mots de passe")
+    if (nyx) Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Nyx, ton navigateur", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (nyxIsBrowser) Text("✓ fait", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        Text("Les liens s'ouvrent dans Nyx.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+        if (!nyxIsBrowser) {
+            val oneTouch = resolves(NYX_DEFAULT)
+            if (!oneTouch) Text("Dans la page d'Android : « Navigateur », puis « Nyx ». Ensuite, Retour.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+            Pill("Oui", main = true, Modifier.fillMaxWidth()) {
+                if (oneTouch) runCatching { nyxDefault.launch(Intent(NYX_DEFAULT).setPackage(Family.BROWSER)) }.onFailure { tick++ }
+                else runCatching { context.startActivity(Device.defaultAppsSettings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+    }
+    PasswordSource(
+        "Google (et Chrome)", Guide.importedFrom(context, "google"),
+        "① Touche « Ouvrir Google ».\n② En haut, ⚙ (Paramètres), puis « Exporter les mots de passe » et « Exporter ».\n③ Si « WuOS » est proposé, touche-le. Sinon « Enregistrer », puis reviens ici : WuOS ouvre le fichier tout seul.",
+        "Ouvrir Google",
+    ) {
+        Guide.sentTo(context, "google")
+        if (!openGoogle(context)) android.widget.Toast.makeText(context, "Ouvre les Paramètres du téléphone, puis « Google »", android.widget.Toast.LENGTH_LONG).show()
+    }
+    if (brave) PasswordSource(
+        "Brave", Guide.importedFrom(context, "brave"),
+        "① Touche « Ouvrir Brave ».\n② ⋮ › Paramètres › Gestionnaire de mots de passe.\n③ ⋮ en haut › « Exporter les mots de passe ».\n④ Si « WuOS » est proposé, touche-le. Sinon « Enregistrer », puis reviens ici.",
+        "Ouvrir Brave",
+    ) {
+        Guide.sentTo(context, "brave")
+        if (!app.wuos.apps.Installed.launch(context, BRAVE)) android.widget.Toast.makeText(context, "Brave ne s'ouvre pas", android.widget.Toast.LENGTH_LONG).show()
+    }
+    if (nyx) {
+        val got = remember(tick) { Guide.importedFrom(context, "nyx") }
+        if (resolves(NYX_GIVE)) PasswordSource("Ceux de Nyx", got, "Un toucher : Nyx les donne à WuOS. Rien ne sort du téléphone.", "Les reprendre") {
+            runCatching { nyxGive.launch(Intent(NYX_GIVE).setPackage(Family.BROWSER)) }.onFailure { tick++ }
+        } else Good("Ceux de Nyx arrivent tout seuls dans WuOS.")
+    }
+    if (waiting != null && Guide.importedFrom(context, waiting) == null) Card {
+        Text("Le fichier est enregistré ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Touche-le dans la liste : WuOS le lit, puis propose de l'effacer.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+        Pill("Choisir le fichier", main = true, Modifier.fillMaxWidth()) { runCatching { pick.launch(CSV_TYPES) } }
+    }
+    Hint("Le fichier exporté n'est pas chiffré : WuOS propose de l'effacer juste après l'avoir lu.")
+}
+
+/** One place her passwords are: what to touch there, its button, and « ✓ » with how many once brought in. */
+@Composable
+private fun PasswordSource(title: String, done: Int?, how: String, button: String, onOpen: () -> Unit) {
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (done != null) Text(if (done == 0) "✓ déjà là" else "✓ $done repris", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        if (done == null) {
+            Text(how, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 22.sp)
+            Pill(button, main = true, Modifier.fillMaxWidth(), onClick = onOpen)
         }
     }
 }

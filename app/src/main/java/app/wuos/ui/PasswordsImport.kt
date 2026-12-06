@@ -54,12 +54,17 @@ internal sealed interface ImportStep {
 }
 
 /**
- * « Services Google » (Google's own settings screen, where its password manager is); if this phone has
- * none under that name, Android's settings, where « Google » is a line. False when nothing opened.
+ * Google's password manager itself, where this phone lets it be opened directly (its screen in Google
+ * Play services: not a public door, so it may be closed on some phones); else « Services Google »
+ * (Google's own settings screen, where the manager is); else Android's settings, where « Google » is a
+ * line. False when nothing opened.
  */
-private fun openGoogle(context: Context): Boolean {
+internal fun openGoogle(context: Context): Boolean {
     fun start(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
-    return start(Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")) || start(Intent(Settings.ACTION_SETTINGS))
+    val manager = Intent().setClassName("com.google.android.gms", "com.google.android.gms.credential.manager.PasswordManagerActivity")
+    return start(manager) ||
+        start(Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")) ||
+        start(Intent(Settings.ACTION_SETTINGS))
 }
 
 /** The way to Google's « Exporter », in the words the phone shows (big: read by anyone, not only the techies). */

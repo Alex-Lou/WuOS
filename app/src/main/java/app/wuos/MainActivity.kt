@@ -169,7 +169,12 @@ class MainActivity : ComponentActivity() {
         // An Agenda reminder: the Agenda.
         if (openAgenda) { openAgenda = false; model.want = WuModel.Want.AGENDA }
         // A password file shared to WuOS (Google's « Exporter »): Mots de passe, on the list to tick.
-        if (app.wuos.passwords.PasswordsInbox.waiting() && openPasswords) { openPasswords = false; model.want = WuModel.Want.PASSWORDS }
+        if (app.wuos.passwords.PasswordsInbox.waiting() && openPasswords) {
+            openPasswords = false
+            // During the guide (its passwords step): it steps aside for « Mots de passe », and comes back after.
+            app.wuos.ui.Guide.stepAside()
+            model.want = WuModel.Want.PASSWORDS
+        }
         // « Mise à jour de WuOS » touched: the update starts at once (the home's pill shows how far).
         if (app.wuos.update.UpdateWatch.installAsked) {
             app.wuos.update.UpdateWatch.installAsked = false
@@ -337,7 +342,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // The guide (a new install, or « Refaire le guide »): over everything until it ends.
-                    if (app.wuos.ui.Guide.open) {
+                    if (app.wuos.ui.Guide.open && !app.wuos.ui.Guide.away) {
                         app.wuos.ui.GuideScreen(model)
                         return@WuBackground
                     }
@@ -346,6 +351,13 @@ class MainActivity : ComponentActivity() {
                     val carry = remember { Carry() }
                     // The menu opened by the long press closes when the finger slides on (the app follows it instead).
                     LaunchedEffect(carry.slides) { if (carry.slides > 0) sheet = null }
+                    // The guide stepped aside for « Mots de passe »: any way out of it (Home button too) brings the guide back.
+                    // (Only on leaving it: the guide steps aside a moment before « Mots de passe » shows.)
+                    var inPasswords by remember { mutableStateOf(false) }
+                    LaunchedEffect(screen) {
+                        if (screen == Screen.Passwords) inPasswords = true
+                        else if (inPasswords) { inPasswords = false; app.wuos.ui.Guide.comeBack() }
+                    }
                     LaunchedEffect(carry.active) {
                         if (carry.active && carry.from == null) {
                             query = ""
@@ -458,7 +470,17 @@ class MainActivity : ComponentActivity() {
                                 Screen.Agenda -> AgendaScreen(onBack = { screen = Screen.Home })
                                 Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
                                 Screen.Calc -> CalcScreen(onBack = { screen = Screen.Home })
-                                Screen.Passwords -> app.wuos.ui.PasswordsScreen(onBack = { screen = Screen.Home })
+                                Screen.Passwords -> app.wuos.ui.PasswordsScreen(
+                                    // Sent by the guide: back to it (at its step), once the file is in or given up.
+                                    onBack = { app.wuos.ui.Guide.comeBack(); screen = Screen.Home },
+                                    onImported = { n ->
+                                        if (app.wuos.ui.Guide.away) {
+                                            app.wuos.ui.Guide.imported(this@MainActivity, n)
+                                            app.wuos.ui.Guide.comeBack()
+                                            screen = Screen.Home
+                                        }
+                                    },
+                                )
                                 Screen.Mail -> MailScreen(admin = model.security.admin, onBack = { screen = Screen.Home })
                                 Screen.Voice -> VoiceScreen(onBack = { screen = Screen.Home })
                                 Screen.Gallery -> GalleryScreen(onBack = { screen = Screen.Home })

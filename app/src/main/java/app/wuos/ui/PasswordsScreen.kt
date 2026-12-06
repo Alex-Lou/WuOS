@@ -120,7 +120,7 @@ private sealed interface PwAsk {
  * filling passwords in every app. No screenshot while it is shown.
  */
 @Composable
-fun PasswordsScreen(onBack: () -> Unit) {
+fun PasswordsScreen(onBack: () -> Unit, onImported: (Int) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keychain = remember { Keychain(context) }
@@ -387,8 +387,9 @@ fun PasswordsScreen(onBack: () -> Unit) {
                     val gone = runCatching { DocumentsContract.deleteDocument(context.contentResolver, a.csv) }.getOrDefault(false)
                     Toast.makeText(context, if (gone) "Fichier supprimé" else "Supprimez-le dans vos fichiers (Fold-Up)", Toast.LENGTH_LONG).show()
                 }
+                onImported(a.count)
             },
-            onDismiss = { ask = null },
+            onDismiss = { ask = null; onImported(a.count) },
         )
         is PwAsk.Delete -> InfoDialog(
             "Supprimer « ${a.login.title} » ?", "Ce mot de passe sera effacé du coffre. Ce n'est pas réversible.",
