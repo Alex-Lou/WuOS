@@ -15,7 +15,8 @@ import java.security.MessageDigest
  * names, signed by someone else, is never one of us.
  *
  * Each app keeps its own key: a key lost or leaked touches one app, not all.
- * Not here yet (their APKs aren't public): Patotube, RPSLS: checked by name only, as before.
+ * Not here yet, checked by name only as before: Patotube (its releases are signed with a debug key, not a
+ * release one: to be fixed in Patotube first), RPSLS (its APK's name to find).
  */
 object FamilyTrust {
     val CERTS: Map<String, String> = mapOf(
