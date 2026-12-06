@@ -54,6 +54,23 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun type(text: String) {
             val started = System.nanoTime()
             try { typeNow(text) } finally { slow("Une touche", started, 40) }
+            if (kaoHere && state.proposal == null) lookKaomoji()
+        }
+
+        override fun pickKaomoji(choice: String) {
+            val offer = state.kaomoji ?: return
+            state.kaomoji = null
+            val ic = currentInputConnection ?: return
+            // Only if the text is still as it was (the cursor not moved meanwhile).
+            if (ic.getTextBeforeCursor(offer.typed.length, 0)?.toString() != offer.typed) return
+            own = true
+            justBefore = null
+            undo = null
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(offer.typed.length, 0)
+            ic.commitText(choice + if (offer.spaced(choice)) " " else "", 1)
+            ic.endBatchEdit()
+            state.refreshCaps(this)
         }
 
         private fun typeNow(text: String) {
@@ -336,7 +353,31 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         if (prev != null && (s.isWord(prev) || learned.knows(prev))) learned.pair(prev, word)
     }
 
+    /** MemoChat's kaomoji: on for this field (Réglages › Clavier, a text that is not a password), and their list. */
+    private var kaoHere = false
+    @Volatile private var kaoData: Kaomoji.Data? = null
+    private var kaoLoading = false
+
+    /** The kaomoji for what was just typed, on the bar (looked for on the phone only). */
+    private fun lookKaomoji() {
+        val data = kaoData ?: return
+        val before = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString() ?: return
+        state.kaomoji = Kaomoji.offer(data, before, cybwuji = editor in Kaomoji.CYB_APPS)
+    }
+
+    /** Its list, once (the APK's copy or the newer one kept), and the server's newer one at most once a day. */
+    private fun readKaomoji() {
+        if (kaoLoading) return
+        kaoLoading = true
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            if (kaoData == null) kaoData = Kaomoji.load(this@WuKeyboard)
+            Kaomoji.refresh(this@WuKeyboard)?.let { kaoData = it }
+            kaoLoading = false
+        }
+    }
+
     private fun forgetProposal() {
+        state.kaomoji = null
         proposing?.cancel()
         proposing = null
         around?.cancel()
@@ -593,6 +634,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // The app asks for no suggestions (a code, a name to type exactly): no correction either.
         val noSuggestions = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         correct = prefs.keyboardCorrect && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
+        val password = variation in setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )
+        kaoHere = prefs.keyboardKaomoji && cls == InputType.TYPE_CLASS_TEXT && !password
+        if (kaoHere) readKaomoji()
         undo = null
         kept = null
         justBefore = null

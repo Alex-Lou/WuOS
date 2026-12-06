@@ -3,6 +3,7 @@ package app.wuos.keyboard
 import app.wuos.ui.WuIconImage
 import app.wuos.ui.WuIcons
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
@@ -99,6 +100,8 @@ interface Typist {
     fun wordSoFar(): String = ""
     /** How much a word goes on as [start] (0 to 20; -1: none does); null when the keyboard can't tell (no dictionary, other language). */
     fun likely(start: String): Int? = null
+    /** Writes [choice] (a kaomoji or a Cybwuji code of the bar) instead of what it answers to. */
+    fun pickKaomoji(choice: String) {}
     /** The keyboard's other language (🌐). */
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
@@ -165,6 +168,8 @@ class KeyboardState {
     /** The corrector is on for this field. */
     var suggesting by mutableStateOf(false)
     var proposal by mutableStateOf<Proposal?>(null)
+    /** MemoChat's kaomoji for what was just typed (Réglages › Clavier › « Kaomoji »). */
+    var kaomoji by mutableStateOf<Kaomoji.Offer?>(null)
 
     /** After each change of the text: a capital for a new sentence, unless the shift is locked. */
     fun refreshCaps(typist: Typist) {
@@ -211,6 +216,7 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
             state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(48.dp + ROW * Keys.rows(state.page, state.layout, state.globe).size))
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
+            state.kaomoji != null -> KaomojiBar(state.kaomoji!!, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
             // Nothing to show: the band stays (empty), so the keyboard never changes height and the app never jumps.
             else -> Box(Modifier.fillMaxWidth().height(48.dp))
@@ -1447,6 +1453,30 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+/** MemoChat's kaomoji for the word (or sign) just typed: a row that scrolls, one touch writes it. */
+@Composable
+private fun KaomojiBar(offer: Kaomoji.Offer, typist: Typist) {
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp)
+            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        offer.choices.forEach { choice ->
+            Box(
+                Modifier.fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(Wu.teal.copy(alpha = 0.12f))
+                    .clickable(onClickLabel = "Écrire $choice") {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        typist.pickKaomoji(choice)
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(choice, color = Wu.text, fontSize = 17.sp, maxLines = 1) }
         }
     }
 }
