@@ -531,7 +531,7 @@ class MainActivity : ComponentActivity() {
         val seen = getSharedPreferences("wuos", MODE_PRIVATE)
         val last = seen.getInt("build", 0)
         val now = BuildConfig.BUILD_NUMBER
-        if (last != 0 && now > last) Toast.makeText(this, "WuOS mis à jour (build $now)", Toast.LENGTH_LONG).show()
+        if (last != 0 && now > last) Toast.makeText(this, "WuOS mis à jour (version ${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
         if (last != now) seen.edit().putInt("build", now).apply()
     }
 }

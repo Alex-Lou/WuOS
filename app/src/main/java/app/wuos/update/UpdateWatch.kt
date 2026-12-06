@@ -70,7 +70,7 @@ object UpdateWatch {
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Mise à jour de WuOS disponible")
-            .setContentText("Build $build · touchez pour mettre à jour")
+            .setContentText("WuOS ${UpdateCheck.versionOfTag(release.tag) ?: build} · touchez pour mettre à jour")
             .setAutoCancel(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Mettre à jour", open).build())

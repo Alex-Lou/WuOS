@@ -133,7 +133,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             // The admin's secret way in: 5 taps here open MemoCat's sign-in.
             var taps by remember { mutableStateOf(0) }
             Text(
-                "WuOS by CybWu · build ${BuildConfig.BUILD_NUMBER}",
+                "WuOS ${BuildConfig.VERSION_NAME} by CybWu · build ${BuildConfig.BUILD_NUMBER}",
                 color = Wu.muted, fontFamily = Fonts.mono, fontSize = 11.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
                     .clickable(interactionSource = null, indication = null) { if (++taps >= 5) { taps = 0; onSecurity() } },
@@ -151,7 +151,7 @@ private sealed interface Check {
     data object Idle : Check
     data object Asking : Check
     data class UpToDate(val remembered: Boolean) : Check
-    data class Newer(val build: Int, val apkUrl: String) : Check
+    data class Newer(val build: Int, val apkUrl: String, val version: String) : Check
     data object Failed : Check
 }
 
@@ -170,7 +170,7 @@ private fun Updates(model: WuModel, fold: Fold) {
         val latest = UpdateCheck.latest(context)
         check = when {
             latest == null -> Check.Failed
-            UpdateCheck.isNewer(latest) -> Check.Newer(UpdateCheck.buildOfTag(latest.tag) ?: 0, latest.apkUrl)
+            UpdateCheck.isNewer(latest) -> Check.Newer(UpdateCheck.buildOfTag(latest.tag) ?: 0, latest.apkUrl, UpdateCheck.versionOfTag(latest.tag) ?: "")
             else -> Check.UpToDate(latest.remembered)
         }
     }
@@ -199,26 +199,26 @@ private fun Updates(model: WuModel, fold: Fold) {
                     color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 )
                 Text(
-                    if (newer != null) "Build ${newer.build} disponible · vous avez le ${BuildConfig.BUILD_NUMBER}" else "WuOS redémarre tout seul ensuite",
+                    if (newer != null) "WuOS ${newer.version} disponible · vous avez la ${BuildConfig.VERSION_NAME}" else "WuOS redémarre tout seul ensuite",
                     color = Wu.onTeal.copy(alpha = 0.8f), fontFamily = Fonts.body, fontSize = 13.sp,
                 )
             }
         }
         return
     }
-    Box(Modifier.padding(top = 12.dp)) { Category(WuIcons.update, "Mise à jour de WuOS", "Version ${BuildConfig.BUILD_NUMBER}", fold.open, fold.toggle) {
+    Box(Modifier.padding(top = 12.dp)) { Category(WuIcons.update, "Mise à jour de WuOS", "Version ${BuildConfig.VERSION_NAME}", fold.open, fold.toggle) {
         when {
             !BuildConfig.FROM_CI -> Note("Build local : il ne cherche pas de mise à jour.")
             progress != null -> Note(if (progress < 100) "Téléchargement… $progress %" else "Installation…")
             else -> when (val c = check) {
                 Check.Asking -> Note("Vérification…")
-                is Check.Newer -> Line("Mettre à jour vers le build ${c.build}", color = Wu.teal) {
+                is Check.Newer -> Line("Mettre à jour vers WuOS ${c.version}", color = Wu.teal) {
                     model.install(context, context.packageName, c.apkUrl)
                 }
                 else -> {
                     if (c is Check.UpToDate) Note(
-                        if (c.remembered) "Pas de réponse en ligne pour l'instant. D'après la dernière vérification, WuOS est à jour (build ${BuildConfig.BUILD_NUMBER})."
-                        else "WuOS est à jour (build ${BuildConfig.BUILD_NUMBER}).",
+                        if (c.remembered) "Pas de réponse en ligne pour l'instant. D'après la dernière vérification, WuOS est à jour (version ${BuildConfig.VERSION_NAME})."
+                        else "WuOS est à jour (version ${BuildConfig.VERSION_NAME}).",
                     )
                     if (c == Check.Failed) Note("Vérification impossible : vérifie la connexion et réessaie.")
                     Line("Vérifier maintenant") { scope.launch { ask() } }

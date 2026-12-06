@@ -12,6 +12,9 @@ object UpdateCheck {
 
     fun buildOfTag(tag: String?): Int? = tag?.let { Regex("-build\\.(\\d+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
+    /** The version people see, from a tag (« v1.2.5-build.241 » → « 1.2.5 »). */
+    fun versionOfTag(tag: String?): String? = tag?.removePrefix("v")?.substringBefore("-build.")?.takeIf { it.isNotBlank() }
+
     /** The last release found and when: asked again after a minute at most. A failure is not kept, the next time asks again. */
     // Written by the home, Réglages and the 15-minute look (another thread): always seen fresh.
     @Volatile private var last: Release? = null

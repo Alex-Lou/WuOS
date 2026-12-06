@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,6 +13,11 @@ plugins {
 val ciBuildNumber = (findProperty("buildNumber") as String?)?.toIntOrNull()
 val buildNumber = ciBuildNumber ?: 1
 
+// The version people see (version.properties): MAJOR.MINOR, and PATCH = builds since this MINOR began.
+val release = Properties().apply { rootProject.file("version.properties").reader().use { load(it) } }
+val shownVersion = if (ciBuildNumber == null) "${release["major"]}.${release["minor"]}.0-local"
+    else "${release["major"]}.${release["minor"]}.${maxOf(0, buildNumber - (release["since"] as String).toInt())}"
+
 android {
     namespace = "app.wuos"
     compileSdk = 35
@@ -20,7 +27,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "0.1.$buildNumber"
+        versionName = shownVersion
         buildConfigField("int", "BUILD_NUMBER", buildNumber.toString())
         buildConfigField("boolean", "FROM_CI", (ciBuildNumber != null).toString())
     }

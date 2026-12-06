@@ -76,19 +76,25 @@ jobs:
           test -f "$pad" || { echo "::error::signed WuPad APK not found"; exit 1; }
           "$tools/apksigner" verify --print-certs "$pad"
           cp "$pad" WuPad.apk
-          echo "tag=v0.1.${{ github.run_number }}-build.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          # The version people see (version.properties): MAJOR.MINOR.PATCH, PATCH = builds since this MINOR began.
+          # The tag keeps « -build.N »: what every WuOS compares to offer an update.
+          n=${{ github.run_number }}
+          major=$(grep -E '^major=' version.properties | cut -d= -f2); minor=$(grep -E '^minor=' version.properties | cut -d= -f2)
+          since=$(grep -E '^since=' version.properties | cut -d= -f2); patch=$(( n > since ? n - since : 0 ))
+          echo "version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
+          echo "tag=v$major.$minor.$patch-build.$n" >> "$GITHUB_OUTPUT"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
-          name: WuOS ${{ steps.apk.outputs.tag }}
+          name: WuOS ${{ steps.apk.outputs.version }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ github.ref_name != github.event.repository.default_branch }}
           make_latest: ${{ github.ref_name == github.event.repository.default_branch }}
           files: WuOS.apk
           body: |
-            Build ${{ github.run_number }} depuis `${{ github.ref_name }}` @ `${{ github.sha }}`.
+            WuOS ${{ steps.apk.outputs.version }} (build ${{ github.run_number }}) depuis `${{ github.ref_name }}` @ `${{ github.sha }}`.
             S'installe par-dessus la version existante ; tes tiroirs sont gardés.
 
       # Our server (apps.memocat.fr, MemoCat's VPS): phones ask it first.
@@ -116,7 +122,7 @@ jobs:
           mkdir -p out/apk && cp WuOS.apk "out/apk/$apk"
           sha=$(sha256sum "out/apk/$apk" | cut -d' ' -f1)
           size=$(stat -c%s "out/apk/$apk")
-          printf '{ "version": "0.1.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$apk" "$sha" "$size" > out/latest.json
+          printf '{ "version": "%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "${{ steps.apk.outputs.version }}" "$n" "$apk" "$sha" "$size" > out/latest.json
           cat out/latest.json
           # Sent as a folder: rsync creates wuos/ on the first run.
           rsync -e "$ssh_cmd" -r out/apk/ "$to:wuos/"
