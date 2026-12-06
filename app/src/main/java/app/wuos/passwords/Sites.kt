@@ -78,6 +78,8 @@ object Sites {
         val domain = form.webDomain?.takeIf { it.isNotBlank() } ?: return null
         if (form.pkg !in browsers) return null
         if (form.webScheme != null && !form.webScheme.equals("https", true)) return null
+        // One of ours (Nyx): its certificate in the family's registry is the proof, however it was installed.
+        if (form.pkg in app.wuos.apps.FamilyTrust.CERTS) return domain.takeIf { app.wuos.apps.FamilyTrust.isFamily(context, form.pkg) }
         return domain.takeIf { genuine(context, form.pkg) && samePin(context, form.pkg) }
     }
 

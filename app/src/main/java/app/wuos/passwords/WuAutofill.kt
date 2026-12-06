@@ -65,6 +65,12 @@ class WuAutofill : AutofillService() {
         val found = runCatching { keychain.logins(WAIT_MS) }.getOrDefault(emptyList())
             .filter { Sites.matches(it.site, it.app, form.pkg, domain) }
             .take(MAX)
+        // Where it went wrong, if it does: who asked, whether the page was believed, how many offered (never the site).
+        runCatching {
+            Journal.info(this, "Mots de passe", "Saisie : ${form.pkg} · " +
+                (if (form.pkg in Sites.browsers) (if (domain != null) "page reconnue" else if (form.webDomain.isNullOrBlank()) "page sans adresse" else "page non crue") else "appli") +
+                " · ${found.size} proposé(s)")
+        }
 
         val builder = FillResponse.Builder()
         found.forEach { login ->
