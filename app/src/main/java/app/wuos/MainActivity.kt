@@ -23,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +147,8 @@ class MainActivity : ComponentActivity() {
         if (app.wuos.mail.MailOpen.pending != null) model.want = WuModel.Want.MAIL
         // The Dictaphone's notification: back to the Dictaphone.
         if (openVoice) { openVoice = false; model.want = WuModel.Want.VOICE }
+        // « Plus dans Personnaliser », from the keyboard's settings (space held): Personnaliser, on the keyboard.
+        if (openKeyboard) { openKeyboard = false; model.want = WuModel.Want.KEYBOARD }
         app.wuos.sms.OpenThread.take()?.let { number ->
             if (number.isBlank()) { model.phone.close() } else model.phone.openWith(number)
             app.wuos.sms.OpenThread.draft?.let { model.phone.draft = it; app.wuos.sms.OpenThread.draft = null }
@@ -154,6 +157,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var openVoice = false
+    private var openKeyboard = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,6 +180,7 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         app.wuos.mail.MailOpen.from(intent)
         if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
+        if (intent?.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false) == true) openKeyboard = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
         if (savedInstanceState == null) sayIfUpdated()
@@ -235,6 +240,8 @@ class MainActivity : ComponentActivity() {
                     var later by rememberSaveable { mutableStateOf(false) }
                     // Personnaliser goes back where it was opened from (the home or the settings).
                     var customizeFrom by rememberSaveable { mutableStateOf(Screen.Home) }
+                    // The category Personnaliser opens on (the keyboard's, from the keyboard), then none.
+                    var customizeStart by remember { mutableStateOf<String?>(null) }
                     // The security console too (from its widget on the home, or from the settings).
                     var securityFrom by rememberSaveable { mutableStateOf(Screen.Home) }
                     // Dash's tab (kept when coming back from the labyrinth or the report).
@@ -257,6 +264,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.VOICE -> screen = Screen.Voice
                             WuModel.Want.GALLERY -> screen = Screen.Gallery
                             WuModel.Want.DRAWINGS -> screen = Screen.Drawings
+                            WuModel.Want.KEYBOARD -> { customizeStart = "keyboard"; customizeFrom = Screen.Home; screen = Screen.Customize }
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
@@ -381,7 +389,7 @@ class MainActivity : ComponentActivity() {
                                     onSecurity = { securityFrom = Screen.Settings; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
                                     onApps = { appsStart = null; screen = Screen.Apps },
                                 )
-                                Screen.Customize -> CustomizeScreen(model, onBack = { screen = customizeFrom })
+                                Screen.Customize -> key(customizeStart) { CustomizeScreen(model, start = customizeStart, onBack = { customizeStart = null; screen = customizeFrom }) }
                                 Screen.Security -> DashScreen(
                                     model.security, dashTab, { dashTab = it }, onBack = { screen = securityFrom },
                                     onOpenLabyrinth = { screen = Screen.Labyrinth }, onOpenReport = { screen = Screen.Report },
@@ -465,6 +473,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         app.wuos.mail.MailOpen.from(intent)
         if (intent.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false)) openVoice = true
+        if (intent.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false)) openKeyboard = true
     }
 
     /**

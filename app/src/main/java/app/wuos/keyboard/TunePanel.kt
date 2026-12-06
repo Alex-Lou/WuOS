@@ -1,0 +1,179 @@
+package app.wuos.keyboard
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wuos.ui.ACCENTS
+import app.wuos.ui.BUBBLE_COLORS
+import app.wuos.ui.Fonts
+import app.wuos.ui.KEYBOARD_BACKGROUNDS
+import app.wuos.ui.MiniKeys
+import app.wuos.ui.Wu
+
+/** Asks WuOS to open Personnaliser on the keyboard (from [TunePanel]). */
+const val EXTRA_KEYBOARD_SETTINGS = "app.wuos.KEYBOARD_SETTINGS"
+
+private val TABS = listOf("Style", "Effets", "Couleurs")
+
+/**
+ * The keyboard's settings, opened by holding the space bar 3 s: in place of
+ * the keys, at their height (the app never moves), on the keyboard's own
+ * background and in its colours, so each change shows at once. Its style,
+ * its effects, its colours, as in Personnaliser → Clavier (the same file,
+ * keyboard.json); « Plus dans Personnaliser » for the rest.
+ */
+@Composable
+internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modifier: Modifier) {
+    val context = LocalContext.current
+    var choice by remember { mutableStateOf(KeyboardChoice.load(context)) }
+    var tab by remember { mutableIntStateOf(0) }
+    fun set(c: KeyboardChoice) {
+        choice = c
+        runCatching { KeyboardChoice.save(context, c) }
+        state.style = c.style
+        state.particles = c.particles
+        state.colours = c.colours
+        state.own = c.own
+    }
+    val ink = look.text
+    val soft = ink.copy(alpha = 0.68f)
+
+    Column(modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Clavier", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(start = 4.dp).weight(1f))
+            Text(
+                "Plus dans Personnaliser", color = soft, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { typist.openSettings() }.padding(horizontal = 8.dp, vertical = 10.dp),
+            )
+            Text(
+                "Terminé", color = look.actionText, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(look.action).clickable(role = Role.Button) { state.tuning = false }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+        // The three tabs, as one strip.
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(look.key.copy(alpha = look.key.alpha * 0.45f)).padding(3.dp)) {
+            TABS.forEachIndexed { i, name ->
+                val on = i == tab
+                Text(
+                    name, color = if (on) ink else soft, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if (on) look.key else Color.Transparent)
+                        .clickable(role = Role.Tab) { tab = i }.padding(vertical = 8.dp),
+                )
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (tab) {
+                0 -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KeyboardStyle.shown.forEach { st ->
+                        val on = st == choice.style
+                        Column(
+                            Modifier.width(78.dp).clip(RoundedCornerShape(14.dp)).border(2.dp, if (on) look.action else ink.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                                .clickable(role = Role.RadioButton) { set(choice.copy(style = st)) }.padding(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            MiniKeys(keyLook(st, Wu.palette, choice.colours, choice.own))
+                            Text(st.label, color = ink, fontFamily = Fonts.body, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp,
+                                maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                }
+                1 -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Particles.entries.forEach { p ->
+                            Segment(p.label, "${(p.strength * 100).toInt()} %", p == choice.particles, look) { set(choice.copy(particles = p)) }
+                        }
+                    }
+                    Hint("Pétales, éclairs, étincelles… L'anneau de la touche et la grande lettre restent toujours.", soft)
+                }
+                else -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ColourMode.entries.forEach { m -> Segment(m.label, null, m == choice.colours, look) { set(choice.copy(colours = m)) } }
+                    }
+                    Hint(choice.colours.hint, soft)
+                    if (choice.colours == ColourMode.MINE) {
+                        val own = choice.own
+                        Swatches("Fond", if (own.backdrop == Backdrop.SOLID) own.bg1 else null, KEYBOARD_BACKGROUNDS, look,
+                            origin = { set(choice.copy(own = own.copy(backdrop = Backdrop.STYLE))) }) { set(choice.copy(own = own.copy(backdrop = Backdrop.SOLID, bg1 = it))) }
+                        Swatches("Touches", own.keys, BUBBLE_COLORS, look, origin = { set(choice.copy(own = own.copy(keys = null))) }) { set(choice.copy(own = own.copy(keys = it))) }
+                        Swatches("Particules", own.particles, ACCENTS + 0xFFFFFFFF, look, origin = { set(choice.copy(own = own.copy(particles = null))) }) { set(choice.copy(own = own.copy(particles = it))) }
+                        Hint("Un fond en dégradé : dans Personnaliser.", soft)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One choice of a row: its name (and a word under it), filled in the action colour when chosen. */
+@Composable
+private fun RowScope.Segment(name: String, under: String?, on: Boolean, look: KeyLook, onClick: () -> Unit) {
+    val ink = if (on) look.actionText else look.text
+    Column(
+        Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp)).background(if (on) look.action else look.key)
+            .clickable(role = Role.RadioButton, onClick = onClick).padding(vertical = 5.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Text(name, color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+        under?.let { Text(it, color = ink.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1) }
+    }
+}
+
+/** A line of « Les miennes »: its name, « D'origine », then its colours (the chosen one ringed). */
+@Composable
+private fun Swatches(name: String, chosen: Long?, colours: List<Long>, look: KeyLook, origin: () -> Unit, onPick: (Long) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, color = look.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.width(76.dp).padding(start = 2.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            val none = chosen == null
+            Text(
+                "D'origine", color = if (none) look.actionText else look.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (none) look.action else look.key).clickable(role = Role.RadioButton, onClick = origin)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+            colours.forEach { c ->
+                val on = c == chosen
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape).border(if (on) 2.5.dp else 1.dp, if (on) look.action else look.text.copy(alpha = 0.25f), CircleShape)
+                        .padding(if (on) 4.dp else 0.dp).clip(CircleShape).background(Color(c)).clickable(role = Role.RadioButton) { onPick(c) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String, colour: Color) =
+    Text(text, color = colour, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 2.dp))

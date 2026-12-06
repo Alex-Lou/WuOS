@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +105,8 @@ interface Typist {
     fun dismissClip(id: Long)
     /** The next style (☺ held down), kept for the next times. */
     fun nextStyle()
+    /** WuOS's Personnaliser, on the keyboard (« Plus dans Personnaliser » of the settings held on the space bar). */
+    fun openSettings()
     /** A new line, even where the enter key sends (held down). */
     fun newLine()
     /** Two spaces quickly: the space just typed becomes « . ». */
@@ -154,6 +157,10 @@ class KeyboardState {
     var clips by mutableStateOf<List<ClipItem>>(emptyList())
     /** A word shown a moment on the space bar (the new style's name). */
     var notice by mutableStateOf<String?>(null)
+    /** The space bar held 3 s: the keyboard's settings, in place of the keys ([TunePanel]). */
+    var tuning by mutableStateOf(false)
+    /** The space bar filling while held, 0 to 1, before the settings open. */
+    var holding by mutableFloatStateOf(0f)
     var enterIsAction by mutableStateOf(false)
     /** The corrector is on for this field. */
     var suggesting by mutableStateOf(false)
@@ -203,13 +210,15 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
         val proposal = state.proposal
         val clips = state.clips
         when {
+            // The settings take the band's and the keys' place, at their height: the app never jumps.
+            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(48.dp + ROW * Keys.rows(state.page, state.layout, state.globe).size))
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
             // Nothing to show: the band stays (empty), so the keyboard never changes height and the app never jumps.
             else -> Box(Modifier.fillMaxWidth().height(48.dp))
         }
-        if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
+        if (state.tuning) Unit else if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
     }
 }
 
@@ -268,6 +277,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
 
     fun release(t: Touch) {
         t.job?.cancel()
+        if (t.placed?.key?.kind == Kind.SPACE) state.holding = 0f
         pressed.remove(t.placed)
         if (t.done) return
         t.done = true
@@ -285,7 +295,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 }
                 popup = null
             }
-            Kind.SPACE -> if (!t.cursor) {
+            // Held past half a second (the bar filling): no space, the finger changed its mind.
+            Kind.SPACE -> if (!t.cursor && !t.long) {
                 // Always a space: two spaces never become a full stop (it came by itself when typing fast).
                 typist.type(" ")
                 // As on an iPhone: a space after numbers or symbols goes back to the letters.
@@ -393,6 +404,19 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                             tap()
                                             typist.nextStyle()
                                         }
+                                        // Space held 3 s without sliding: the keyboard's settings. The bar fills from half a second;
+                                        // sliding before is the cursor, as always.
+                                        Kind.SPACE -> t.job = scope.launch {
+                                            delay(500)
+                                            t.long = true
+                                            val start = withFrameMillis { it }
+                                            while (state.holding < 1f) state.holding = withFrameMillis { (it - start) / 2500f }.coerceAtMost(1f)
+                                            state.holding = 0f
+                                            t.done = true
+                                            pressed.remove(t.placed)
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            state.tuning = true
+                                        }
                                         // 🌐 held down: Android's window to choose another keyboard (Gboard…).
                                         Kind.GLOBE -> t.job = scope.launch {
                                             delay(420)
@@ -427,7 +451,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                         t.long && p != null -> p.selected = (1 + Math.round((pos.x - p.origin) / p.cell)).coerceIn(0, p.choices.lastIndex)
                                         kind == Kind.SPACE -> {
                                             val dx = pos.x - t.x
-                                            if (!t.cursor && Math.abs(dx) > slide) t.cursor = true
+                                            if (!t.cursor && Math.abs(dx) > slide) { t.cursor = true; t.job?.cancel(); state.holding = 0f }
                                             if (t.cursor) {
                                                 val steps = (dx / step).toInt()
                                                 if (steps != t.steps) {
@@ -501,6 +525,11 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                 // The halo inside the key, never in the gap: each key keeps its air around it.
                 if (look.halo) drawPath(keyPath(tl + Offset(2 * px, 2 * px), Size(sz.width - 4 * px, sz.height - 4 * px), kr, look.cut), g.copy(alpha = 0.18f), style = Stroke(3 * px))
                 drawPath(keyPath(tl, sz, kr, look.cut), g.copy(alpha = if (lit) 1f else g.alpha * 0.75f), style = Stroke(if (look.halo) 1.3f * px else px))
+            }
+            // The space bar held: it fills from the left, in the action colour, until the settings open.
+            if (key.kind == Kind.SPACE && state.holding > 0f) clipPath(keyPath(tl, sz, kr, look.cut)) {
+                drawRect(Brush.horizontalGradient(listOf(look.action.copy(alpha = 0f), look.action.copy(alpha = 0.6f)), tl.x, tl.x + sz.width * state.holding),
+                    tl, Size(sz.width * state.holding, sz.height))
             }
             // Touched: a ring round the key (the style's colour, else the theme's), so the finger sees which one it is on.
             if (isPressed) drawPath(keyPath(tl, sz, kr, look.cut), look.ring ?: Wu.teal, style = Stroke(2.dp.toPx()))

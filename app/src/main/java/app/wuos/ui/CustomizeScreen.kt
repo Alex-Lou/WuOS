@@ -86,7 +86,7 @@ import kotlin.math.sin
  * icon switches, and the home's widgets. One app on its own: long press on it.
  */
 @Composable
-fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
+fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
     val prefs = model.prefs
     val set = model::updatePrefs
 
@@ -97,8 +97,8 @@ fun CustomizeScreen(model: WuModel, onBack: () -> Unit) {
             }
             Text("Personnaliser", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
         }
-        // One category open at a time; all closed on arrival.
-        var open by rememberSaveable { mutableStateOf<String?>(null) }
+        // One category open at a time; all closed on arrival (but the keyboard's, from the keyboard).
+        var open by rememberSaveable { mutableStateOf(start) }
         fun toggle(id: String) { open = if (open == id) null else id }
         // The keyboard has its own preview: the home's would only take room from its menus.
         if (open != "keyboard") Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -1064,7 +1064,7 @@ private fun <T> Segments(options: List<Pair<T, String>>, selected: T, under: ((T
 }
 
 /** The keyboard's backgrounds: nights, then lights, then the bright colours. */
-private val KEYBOARD_BACKGROUNDS = listOf(
+internal val KEYBOARD_BACKGROUNDS = listOf(
     0xFF0F141C, 0xFF1B1530, 0xFF0B2A33, 0xFF12241A, 0xFF2A1410, 0xFF2E1733,
     0xFFFFFFFF, 0xFFF2E9DA, 0xFFFFF6F3, 0xFFF1EEF8, 0xFFD6E3E8, 0xFFDBE3D8,
 ) + ACCENTS
@@ -1106,7 +1106,7 @@ private fun OwnLine(name: String) =
 
 /** A style in small: three keys and the action key, on the keyboard's background. */
 @Composable
-private fun MiniKeys(look: app.wuos.keyboard.KeyLook) {
+internal fun MiniKeys(look: app.wuos.keyboard.KeyLook) {
     Canvas(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).drawBehind { keyboardBackground(look) }) {
         val w = size.width * 0.88f / 4.36f
         val h = size.height * 0.55f

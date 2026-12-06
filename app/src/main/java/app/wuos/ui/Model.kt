@@ -73,7 +73,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     val remote = Remote(app, viewModelScope)
 
     /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
-    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA, REMOTE, CALC, MAIL, VOICE, GALLERY, DRAWINGS }
+    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA, REMOTE, CALC, MAIL, VOICE, GALLERY, DRAWINGS, KEYBOARD }
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */

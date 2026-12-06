@@ -233,6 +233,15 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun newLine() { finger.kept(); own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
+        override fun openSettings() {
+            state.tuning = false
+            requestHideSelf(0)
+            runCatching {
+                startActivity(android.content.Intent(this@WuKeyboard, app.wuos.MainActivity::class.java)
+                    .putExtra(EXTRA_KEYBOARD_SETTINGS, true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+
         // Only among WuOS Clavier's own languages, never to another keyboard.
         override fun chooseKeyboard() { imm()?.showInputMethodPicker() }
 
@@ -646,6 +655,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        // The settings never stay open for the next field.
+        state.tuning = false
+        state.holding = 0f
         saveLearned()
         finger.dropped()
         if (finger.dirty) { val text = finger.text(); val file = fingerFile(); scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { file.writeText(text) } } }
