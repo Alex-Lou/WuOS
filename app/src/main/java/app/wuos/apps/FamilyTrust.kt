@@ -15,8 +15,8 @@ import java.security.MessageDigest
  * names, signed by someone else, is never one of us.
  *
  * Each app keeps its own key: a key lost or leaked touches one app, not all.
- * Not here yet, checked by name only as before: Patotube (its releases are signed with a debug key, not a
- * release one: to be fixed in Patotube first), RPSLS (its APK's name to find).
+ * Patotube and RPSLS share one key named « Android Debug » (the same from their first release on, so their
+ * updates are safe); a real release key would be better one day (Android 9+ key rotation keeps updates).
  */
 object FamilyTrust {
     val CERTS: Map<String, String> = mapOf(
@@ -31,7 +31,12 @@ object FamilyTrust {
         "app.memoclock" to "A5:00:45:71:4C:BD:A7:3E:15:F1:32:34:16:9D:EA:DE:32:31:99:9F:5D:A4:E9:51:CA:9F:10:6E:CA:C2:90:1F",
         "app.wushell" to "26:E2:0E:88:49:BE:6B:BD:7F:8C:A0:5B:86:A7:D3:A0:93:45:F0:7E:7B:9F:2F:8C:1A:90:53:90:60:31:0E:C8",
         "app.kitnnote.notes" to "14:11:4B:5B:57:C5:33:EA:FF:48:5F:24:CB:14:35:51:75:62:56:20:54:FE:16:04:11:FB:2B:2A:65:03:FE:73",
+        // Checked on their releases v0.1.0 to today: always this one.
+        "io.patotube.app" to PATO_RPSLS,
+        "com.alex.rpsls" to PATO_RPSLS,
     )
+
+    private const val PATO_RPSLS = "4D:A6:47:BE:F3:13:1A:9B:09:62:F6:50:5D:BB:1E:78:4F:EE:27:70:4E:43:45:B8:96:06:7B:8C:34:C4:27:AF"
 
     private const val MEMOCAT = "79:9F:8C:51:1F:76:36:E5:30:A5:BD:21:DC:4A:59:D2:69:4D:AB:05:DE:5F:B2:45:3C:CA:A7:44:78:36:84:DC"
 
