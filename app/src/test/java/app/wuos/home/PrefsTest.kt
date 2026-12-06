@@ -34,4 +34,13 @@ class PrefsTest {
         val prefs = Prefs(bubbles = mapOf("x" to Prefs.Bubble(Prefs.Shape.STAR, 0xFFF5D04C)), accent = 0xFF36C7FF)
         assertEquals(prefs, json.decodeFromString(Prefs.serializer(), json.encodeToString(Prefs.serializer(), prefs)))
     }
+
+    @Test fun sectionsAreOpenUntilFoldedAndTheFoldIsKept() {
+        val old = json.decodeFromString(Prefs.serializer(), """{"theme":"BRAISE","showFrequent":true}""")
+        assertEquals(emptySet<String>(), old.folded) // Saved before the arrows: everything open.
+        val folded = old.fold(Prefs.Folds.FAVORITES)
+        assertEquals(setOf(Prefs.Folds.FAVORITES), folded.folded)
+        assertEquals(folded, json.decodeFromString(Prefs.serializer(), json.encodeToString(Prefs.serializer(), folded)))
+        assertEquals(old, folded.fold(Prefs.Folds.FAVORITES)) // The same arrow opens it again.
+    }
 }

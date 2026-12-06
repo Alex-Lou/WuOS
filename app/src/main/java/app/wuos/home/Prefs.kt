@@ -25,6 +25,8 @@ data class Prefs(
     /** The camera was put in the dock once (taken out afterwards, it stays out). */
     val cameraDocked: Boolean = false,
     val showFrequent: Boolean = true,
+    /** The home's sections folded on one line (their small arrow): [Folds]' keys. All open by default. */
+    val folded: Set<String> = emptySet(),
     /** Hands instead of digits (the ⇄ button on the home). */
     val analogClock: Boolean = false,
     val bigIcons: Boolean = false,
@@ -72,6 +74,17 @@ data class Prefs(
 ) {
     /** The bubble [pkg] is drawn in. */
     fun bubbleOf(pkg: String): Bubble = bubbles[pkg] ?: bubble
+
+    /** The section [key] folded, or open again. */
+    fun fold(key: String): Prefs = copy(folded = if (key in folded) folded - key else folded + key)
+
+    /** The home's sections that fold (kept by these names). */
+    object Folds {
+        const val FAVORITES = "favorites"
+        const val FREQUENT = "frequent"
+        const val FREE = "free"
+        const val SHELVES = "shelves"
+    }
 
 
     /** Braise (warm rose and amber), Nébuleuse (Kit-nNote's night), Papier (light), CybWu (turquoise night). */

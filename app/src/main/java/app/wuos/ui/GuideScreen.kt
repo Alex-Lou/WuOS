@@ -282,8 +282,9 @@ private fun WayBack(model: WuModel) {
     Card {
         Text("① Touche 3 fois vite juste sous la tête du loup, en haut à droite de l'accueil (là où sont les Réglages).", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
         Text("② Une petite croix ✕ apparaît : touche-la.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
-        Text("③ « Juste pour l'instant » : l'accueil d'Android s'ouvre, le bouton Accueil ramène WuOS. « Pour de bon » : Android demande quel accueil garder.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
+        Text("③ « Faire un tour sur Android » : Android s'ouvre, le bouton Accueil te ramène. « Revenir à Android pour de bon » : Android demande quel accueil garder.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
     }
+    Body("Tu veux l'essayer maintenant, ou on continue ?")
     Pill("Essayer maintenant", main = false, Modifier.fillMaxWidth()) { if (!model.leaveNow(context)) model.leave(context) }
     Hint("Après l'essai, le bouton Accueil te ramène ici, au même endroit du guide.")
     Good("Si WuOS plante ou se fige, le téléphone revient tout seul à Android, avec un message.")

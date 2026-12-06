@@ -81,6 +81,7 @@ class Carry {
 
     fun end() {
         pkg = null
+        frozen.clear()
     }
 
     private fun rectOf(c: LayoutCoordinates?): Rect? = c?.takeIf { it.isAttached }?.boundsInRoot()
@@ -88,10 +89,42 @@ class Carry {
     /** The zone under [at] (a little margin around each, fingers are wide). */
     fun zoneAt(at: Offset): Zone? = Zone.entries.firstOrNull { z -> rectOf(zones[z])?.inflate(12f)?.contains(at) == true }
 
+    /**
+     * Where the tiles of each zone were before a place opened among them
+     * (from the zone's corner, so a scroll moves them too): the place shown
+     * under the finger pushes the tiles, and reading where to drop from the
+     * pushed ones would make it jump back and forth.
+     */
+    private val frozen = mutableMapOf<Zone, Map<String, Rect>>()
+
+    /** The tiles of [zone] in [order] as laid out now, the carried app left out; null while one is not on screen. */
+    private fun live(zone: Zone, order: List<String>): List<Pair<String, Rect>>? {
+        val known = cells[zone] ?: return null
+        val keys = order.filter { it != pkg }
+        val rects = keys.mapNotNull { k -> rectOf(known[k])?.let { k to it } }
+        return rects.takeIf { it.size == keys.size }
+    }
+
     /** The tiles of [zone] in [order], with where they are; the carried app left out. */
     private fun placed(zone: Zone, order: List<String>): List<Pair<String, Rect>> {
-        val known = cells[zone] ?: return emptyList()
-        return order.filter { it != pkg }.mapNotNull { k -> rectOf(known[k])?.let { k to it } }
+        val origin = rectOf(zones[zone])?.topLeft
+        val kept = frozen[zone]
+        if (origin != null && kept != null) return order.filter { it != pkg }.mapNotNull { k -> kept[k]?.let { k to it.translate(origin) } }
+        val now = live(zone, order) ?: return cells[zone]?.let { known -> order.filter { it != pkg }.mapNotNull { k -> rectOf(known[k])?.let { k to it } } }.orEmpty()
+        if (origin != null) frozen[zone] = now.associate { (k, r) -> k to r.translate(-origin) }
+        return now
+    }
+
+    /**
+     * Where a place opens under the finger in [zone] ([order] its apps), or
+     * null: not over it, or its tiles not known yet as they were (no place
+     * opened before that, so they are read untouched).
+     */
+    fun gapIndex(zone: Zone, order: List<String>): Int? {
+        if (!active || zoneAt(pointer) != zone) return null
+        if (frozen[zone] == null) placed(zone, order)
+        if (frozen[zone] == null) return null
+        return insertIndex(zone, order, pointer)
     }
 
     /** Where in [order] the app would go if dropped at [at]: before the first tile it is before (reading order). */

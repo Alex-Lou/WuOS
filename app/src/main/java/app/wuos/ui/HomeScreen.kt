@@ -47,6 +47,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.derivedStateOf
+import app.wuos.home.AppInfo
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -353,16 +356,98 @@ private fun FreshChoice(text: String, modifier: Modifier, enabled: Boolean = tru
 
 /** A zone that lights up while an app is carried, a little more when the finger is over it. */
 @Composable
-private fun Modifier.dropZone(zone: Zone, shape: RoundedCornerShape): Modifier {
+private fun Modifier.dropZone(zone: Zone, shape: RoundedCornerShape): Modifier = dropArea(zone).dropLight(zone, shape)
+
+/** Where an app can be let go on [zone] (its title included, for a section). */
+@Composable
+private fun Modifier.dropArea(zone: Zone): Modifier {
     val carry = LocalCarry.current
-    val over = carry.active && carry.zoneAt(carry.pointer) == zone
-    return onGloballyPositioned { carry.zones[zone] = it }.then(
+    return onGloballyPositioned { carry.zones[zone] = it }
+}
+
+/** The finger over [zone] while carrying. Through derivedStateOf: what reads it changes when the finger comes in or goes out, not at each move. */
+@Composable
+private fun overZone(zone: Zone): Boolean {
+    val carry = LocalCarry.current
+    val over by remember(carry, zone) { derivedStateOf { carry.active && carry.zoneAt(carry.pointer) == zone } }
+    return over
+}
+
+/** The zone's light while an app is carried, brighter under the finger. */
+@Composable
+private fun Modifier.dropLight(zone: Zone, shape: RoundedCornerShape): Modifier {
+    val carry = LocalCarry.current
+    val over = overZone(zone)
+    return then(
         when {
             over -> Modifier.background(Wu.teal.copy(alpha = 0.13f), shape).border(2.dp, Wu.teal, shape)
             carry.active -> Modifier.background(Wu.teal.copy(alpha = 0.06f), shape).border(1.5.dp, Wu.teal.copy(alpha = 0.4f), shape)
             else -> Modifier
         },
     )
+}
+
+/** The empty place shown where a carried app would land. */
+private val GAP = AppInfo("\u0000gap", "")
+
+/** [apps] with the place opened at [gap] (the carried one taken out), or as they are. */
+private fun withGap(apps: List<AppInfo>, carried: String?, gap: Int?): List<AppInfo> =
+    if (gap == null) apps else apps.filter { it.pkg != carried }.toMutableList().apply { add(gap.coerceIn(0, size), GAP) }
+
+/** The place opened for a carried app: an empty dashed tile. */
+@Composable
+private fun GapFace(bare: Boolean = false) {
+    val icon = LocalTileSizes.current.icon
+    if (bare) Box(Modifier.padding(vertical = 8.dp)) { Box(Modifier.size(icon * 0.88f).dashedBorder()) }
+    else TileFace("", dashed = true) { Box(Modifier.size(icon)) }
+}
+
+/**
+ * A section's title, and at its right a small arrow to fold it on one line
+ * (its number of apps and their little icons then) or open it again.
+ * Remembered in [Prefs.folded]; open by default.
+ */
+@Composable
+private fun SectionHead(model: WuModel, title: String, key: String, apps: List<String> = emptyList()) {
+    val folded = key in model.prefs.folded
+    val turn by animateFloatAsState(if (folded) 180f else 0f, label = "fold")
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 11.dp, bottom = if (folded) 0.dp else 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MonoLabel(title)
+        if (folded && apps.isNotEmpty()) {
+            Text(apps.size.toString(), color = Wu.muted, fontFamily = Fonts.digits, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            Row(Modifier.padding(start = 8.dp).weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                apps.take(6).forEach { AppIcon(it, 18.dp, badge = false) }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        val ink = Wu.muted
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = if (folded) "Déplier $title" else "Replier $title", role = Role.Button) { model.updatePrefs(model.prefs.fold(key)) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(12.dp).graphicsLayer { rotationZ = turn }) {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(size.width * 0.1f, size.height * 0.7f)
+                    lineTo(size.width * 0.5f, size.height * 0.3f)
+                    lineTo(size.width * 0.9f, size.height * 0.7f)
+                }
+                drawPath(path, ink, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+/** Folded, but open for now while an app is carried over it (to let it go among the others). */
+@Composable
+private fun shut(model: WuModel, key: String, zone: Zone?): Boolean {
+    if (key !in model.prefs.folded) return false
+    return zone == null || !overZone(zone)
 }
 
 /** Hands a tile of [from] over to the carry (null: from a drawer). */
@@ -548,25 +633,36 @@ private fun Favorites(model: WuModel, onAppMenu: (String) -> Unit) {
     val carry = LocalCarry.current
     val apps = remember(model.layout, model.apps) { favorites(model.layout, model.apps) }
     val hand = carryFrom(Zone.FAVORITES)
-    MonoLabel("Favoris", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
-    val shape = RoundedCornerShape(18.dp)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 0.dp).dropZone(Zone.FAVORITES, shape).padding(vertical = 2.dp)) {
-        if (apps.isEmpty()) {
-            Text(
-                "Glisse une app ici, ou appui long puis « Ajouter aux favoris » : elle restera à portée de main.",
-                color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
-            )
-            return@Box
+    // The place opened under the finger (not when full: the app would go in the free zone).
+    val gap by remember(carry, model) {
+        derivedStateOf {
+            val l = model.layout
+            if (carry.pkg in l.favorites || l.favorites.size < FAVORITES_MAX) carry.gapIndex(Zone.FAVORITES, l.favorites) else null
         }
-        ReorderTiles(
-            apps, key = { it.pkg }, label = { it.label },
-            onOpen = { model.open(context, it.pkg) },
-            onMenu = { onAppMenu(it.pkg) },
-            onReorder = { model.update(reorderFavorites(model.layout, it)) },
-            onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
-            register = carry.cells.getOrPut(Zone.FAVORITES) { mutableMapOf() },
-            arrange = { list, cell -> TileGrid(list) { cell(it) } },
-        ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
+    }
+    Column(Modifier.fillMaxWidth().dropArea(Zone.FAVORITES)) {
+        SectionHead(model, "Favoris", Prefs.Folds.FAVORITES, apps.map { it.pkg })
+        if (shut(model, Prefs.Folds.FAVORITES, Zone.FAVORITES)) return@Column
+        Spacer(Modifier.height(7.dp))
+        val shape = RoundedCornerShape(18.dp)
+        Box(Modifier.fillMaxWidth().dropLight(Zone.FAVORITES, shape).padding(vertical = 2.dp)) {
+            if (apps.isEmpty()) {
+                Text(
+                    "Glisse une app ici, ou appui long puis « Ajouter aux favoris » : elle restera à portée de main.",
+                    color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                )
+                return@Box
+            }
+            ReorderTiles(
+                withGap(apps, carry.pkg, gap), key = { it.pkg }, label = { it.label },
+                onOpen = { if (it !== GAP) model.open(context, it.pkg) },
+                onMenu = { if (it !== GAP) onAppMenu(it.pkg) },
+                onReorder = { model.update(reorderFavorites(model.layout, it)) },
+                onCarry = { app, at, grab -> app !== GAP && hand(app.pkg, app.label, at, grab) },
+                register = carry.cells.getOrPut(Zone.FAVORITES) { mutableMapOf() },
+                arrange = { list, cell -> TileGrid(list) { cell(it) } },
+            ) { app -> if (app === GAP) GapFace() else TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
+        }
     }
 }
 
@@ -603,7 +699,10 @@ private fun Frequent(model: WuModel, onAppMenu: (String) -> Unit) {
     val carry = LocalCarry.current
     val hand = carryFrom(Zone.FREQUENT)
     val apps = remember(model.layout, model.apps) { frequent(model.layout, model.apps, 8) }
-    MonoLabel("Souvent utilisées", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
+    SectionHead(model, "Souvent utilisées", Prefs.Folds.FREQUENT, apps.map { it.pkg })
+    // Never a place to drop on: folded stays folded.
+    if (shut(model, Prefs.Folds.FREQUENT, null)) return
+    Spacer(Modifier.height(7.dp))
     if (apps.isEmpty()) {
         Text(
             "Les apps que tu ouvres depuis WuOS viendront se mettre ici.",
@@ -667,43 +766,48 @@ private fun FreeZone(model: WuModel, onAppMenu: (String) -> Unit) {
     val apps = remember(free, byPkg) { free.mapNotNull { p -> p?.let(byPkg::get) } }
     val cells = (free.size / FREE_COLUMNS + 1) * FREE_COLUMNS
     val tile = LocalTileSizes.current.tile
-    MonoLabel("Zone libre", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
-    if (apps.isEmpty() && !carry.active) {
-        Text(
-            "Glisse une app ici : elle reste à la place où tu la poses.",
-            color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-        )
-    }
-    val shape = RoundedCornerShape(18.dp)
-    val target = if (carry.active && carry.zoneAt(carry.pointer) == Zone.FREE) carry.freeCellAt(carry.pointer) else null
-    Box(Modifier.fillMaxWidth().dropZone(Zone.FREE, shape).padding(vertical = 6.dp)) {
-        ReorderTiles(
-            apps, key = { it.pkg }, label = { it.label },
-            onOpen = { model.open(context, it.pkg) },
-            onMenu = { onAppMenu(it.pkg) },
-            onReorder = null, // A slide carries it: to another cell, or elsewhere.
-            onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
-            register = carry.cells.getOrPut(Zone.FREE) { mutableMapOf() },
-            arrange = { list, cell ->
-                val shown = list.associateBy { it.pkg }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    (0 until cells).chunked(FREE_COLUMNS).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            row.forEach { i ->
-                                val app = free.getOrNull(i)?.let { shown[it] }
-                                Box(
-                                    Modifier.width(tile).onGloballyPositioned { carry.freeCells[i] = it }
-                                        .then(if (i == target) Modifier.background(Wu.teal.copy(alpha = 0.16f), RoundedCornerShape(12.dp)) else Modifier),
-                                    contentAlignment = Alignment.TopCenter,
-                                ) {
-                                    if (app != null) cell(app) else TileFace("", dashed = true) { Box(Modifier.size(LocalTileSizes.current.icon)) }
+    Column(Modifier.fillMaxWidth().dropArea(Zone.FREE)) {
+        SectionHead(model, "Zone libre", Prefs.Folds.FREE, apps.map { it.pkg })
+        if (shut(model, Prefs.Folds.FREE, Zone.FREE)) return@Column
+        Spacer(Modifier.height(7.dp))
+        if (apps.isEmpty() && !carry.active) {
+            Text(
+                "Glisse une app ici : elle reste à la place où tu la poses.",
+                color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+            )
+        }
+        val shape = RoundedCornerShape(18.dp)
+        // The cell under the finger: read through derivedStateOf, the zone redraws when it changes, not at each move.
+        val target by remember(carry) { derivedStateOf { if (carry.active && carry.zoneAt(carry.pointer) == Zone.FREE) carry.freeCellAt(carry.pointer) else null } }
+        Box(Modifier.fillMaxWidth().dropLight(Zone.FREE, shape).padding(vertical = 6.dp)) {
+            ReorderTiles(
+                apps, key = { it.pkg }, label = { it.label },
+                onOpen = { model.open(context, it.pkg) },
+                onMenu = { onAppMenu(it.pkg) },
+                onReorder = null, // A slide carries it: to another cell, or elsewhere.
+                onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
+                register = carry.cells.getOrPut(Zone.FREE) { mutableMapOf() },
+                arrange = { list, cell ->
+                    val shown = list.associateBy { it.pkg }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        (0 until cells).chunked(FREE_COLUMNS).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                row.forEach { i ->
+                                    val app = free.getOrNull(i)?.let { shown[it] }
+                                    Box(
+                                        Modifier.width(tile).onGloballyPositioned { carry.freeCells[i] = it }
+                                            .then(if (i == target) Modifier.background(Wu.teal.copy(alpha = 0.16f), RoundedCornerShape(12.dp)) else Modifier),
+                                        contentAlignment = Alignment.TopCenter,
+                                    ) {
+                                        if (app != null) cell(app) else TileFace("", dashed = true) { Box(Modifier.size(LocalTileSizes.current.icon)) }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            },
-        ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
+                },
+            ) { app -> TileFace(app.label, Modifier.alpha(if (carry.pkg == app.pkg) 0f else 1f)) { AppIcon(app.pkg) } }
+        }
     }
 }
 
@@ -724,63 +828,68 @@ private fun Categories(model: WuModel, onAppMenu: (String) -> Unit) {
         REST -> rest.map { it.pkg }
         else -> shelves.firstOrNull { it.drawer.id == id }?.apps.orEmpty().map { it.pkg }
     }
-    MonoLabel("Catégories", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
-    val over = if (carry.active && carry.zoneAt(carry.pointer) == Zone.SHELF) carry.shelfAt(carry.pointer) else null
-    Column(
-        Modifier.fillMaxWidth().onGloballyPositioned { carry.zones[Zone.SHELF] = it },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        fronts.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { f ->
-                    val shape = RoundedCornerShape(18.dp)
-                    val lit = open == f.id || over == f.id
-                    Column(
-                        Modifier.weight(1f).clip(shape).background(Wu.front)
-                            .border(if (over == f.id) 2.dp else 1.dp, if (lit) f.color else Wu.line, shape)
-                            // A place to put an app away (not « Applications »: ours stay there).
-                            .then(if (f.id != OURS) Modifier.onGloballyPositioned { carry.shelves[f.id] = it } else Modifier)
-                            .clickable(onClickLabel = if (open == f.id) "Fermer ${f.name}" else "Ouvrir ${f.name}", role = Role.Button) {
-                                open = if (open == f.id) null else f.id
-                            }
-                            .padding(10.dp),
-                    ) {
-                        val first = appsOf(f.id).take(4)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            (0 until 4).chunked(2).forEach { r ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    r.forEach { j ->
-                                        val p = first.getOrNull(j)
-                                        if (p != null) AppIcon(p, 22.dp, badge = false)
-                                        else Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(Wu.elev2))
+    // The card under the finger: read through derivedStateOf, the cards redraw when it changes, not at each move.
+    val over by remember(carry) { derivedStateOf { if (carry.active && carry.zoneAt(carry.pointer) == Zone.SHELF) carry.shelfAt(carry.pointer) else null } }
+    Column(Modifier.fillMaxWidth().dropArea(Zone.SHELF)) {
+        SectionHead(model, "Catégories", Prefs.Folds.SHELVES)
+        if (shut(model, Prefs.Folds.SHELVES, Zone.SHELF)) return@Column
+        Spacer(Modifier.height(7.dp))
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            fronts.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { f ->
+                        val shape = RoundedCornerShape(18.dp)
+                        val lit = open == f.id || over == f.id
+                        Column(
+                            Modifier.weight(1f).clip(shape).background(Wu.front)
+                                .border(if (over == f.id) 2.dp else 1.dp, if (lit) f.color else Wu.line, shape)
+                                // A place to put an app away (not « Applications »: ours stay there).
+                                .then(if (f.id != OURS) Modifier.onGloballyPositioned { carry.shelves[f.id] = it } else Modifier)
+                                .clickable(onClickLabel = if (open == f.id) "Fermer ${f.name}" else "Ouvrir ${f.name}", role = Role.Button) {
+                                    open = if (open == f.id) null else f.id
+                                }
+                                .padding(10.dp),
+                        ) {
+                            val first = appsOf(f.id).take(4)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                (0 until 4).chunked(2).forEach { r ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        r.forEach { j ->
+                                            val p = first.getOrNull(j)
+                                            if (p != null) AppIcon(p, 22.dp, badge = false)
+                                            else Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(Wu.elev2))
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(f.color))
-                            Text(f.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).weight(1f))
-                            Text(f.count.toString(), color = Wu.muted, fontFamily = Fonts.digits, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(f.color))
+                                Text(f.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).weight(1f))
+                                Text(f.count.toString(), color = Wu.muted, fontFamily = Fonts.digits, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                            }
                         }
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
-        }
-        val o = fronts.firstOrNull { it.id == open }
-        if (o != null) {
-            val shape = RoundedCornerShape(18.dp)
-            Column(Modifier.fillMaxWidth().clip(shape).background(Wu.front).border(1.dp, o.color.copy(alpha = 0.45f), shape).padding(12.dp)) {
-                Text(o.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-                when (o.id) {
-                    OURS -> OurApps(model, onAppMenu)
-                    REST -> AppsGrid(model, rest, onAppMenu)
-                    else -> AppsGrid(
-                        model, shelves.firstOrNull { it.drawer.id == o.id }?.apps.orEmpty(), onAppMenu,
-                        empty = "Vide pour l'instant : glisse une app sur sa carte pour la ranger ici.",
-                        onReorder = { model.update(app.wuos.home.reorderDrawer(model.layout, o.id, it)) },
-                    )
+            val o = fronts.firstOrNull { it.id == open }
+            if (o != null) {
+                val shape = RoundedCornerShape(18.dp)
+                Column(Modifier.fillMaxWidth().clip(shape).background(Wu.front).border(1.dp, o.color.copy(alpha = 0.45f), shape).padding(12.dp)) {
+                    Text(o.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+                    when (o.id) {
+                        OURS -> OurApps(model, onAppMenu)
+                        REST -> AppsGrid(model, rest, onAppMenu)
+                        else -> AppsGrid(
+                            model, shelves.firstOrNull { it.drawer.id == o.id }?.apps.orEmpty(), onAppMenu,
+                            empty = "Vide pour l'instant : glisse une app sur sa carte pour la ranger ici.",
+                            onReorder = { model.update(app.wuos.home.reorderDrawer(model.layout, o.id, it)) },
+                        )
+                    }
                 }
             }
         }
@@ -812,16 +921,29 @@ private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
         }
         return
     }
-    // A full dock: the tile under the carried app steps back (they will swap).
+    // A full dock: the tile under the carried app steps back (they will swap). Room left: a place opens under the finger.
+    // Both read through derivedStateOf: the dock redraws when they change, not at each move of the finger.
     val full = model.layout.dock.size >= DOCK_MAX && carry.pkg !in model.layout.dock
-    val bare = apps.size >= DOCK_MAX
-    val target = if (carry.active && full && carry.zoneAt(carry.pointer) == Zone.DOCK) carry.nearest(Zone.DOCK, model.layout.dock, carry.pointer) else null
+    val target by remember(carry, model) {
+        derivedStateOf {
+            val dock = model.layout.dock
+            if (carry.active && dock.size >= DOCK_MAX && carry.pkg !in dock && carry.zoneAt(carry.pointer) == Zone.DOCK) carry.nearest(Zone.DOCK, dock, carry.pointer) else null
+        }
+    }
+    val gap by remember(carry, model) {
+        derivedStateOf {
+            val dock = model.layout.dock
+            if (dock.size < DOCK_MAX || carry.pkg in dock) carry.gapIndex(Zone.DOCK, dock) else null
+        }
+    }
+    val shown = withGap(apps, carry.pkg, if (full) null else gap)
+    val bare = shown.size >= DOCK_MAX
     ReorderTiles(
-        apps, key = { it.pkg }, label = { it.label },
-        onOpen = { model.open(context, it.pkg) },
-        onMenu = { onAppMenu(it.pkg) },
+        shown, key = { it.pkg }, label = { it.label },
+        onOpen = { if (it !== GAP) model.open(context, it.pkg) },
+        onMenu = { if (it !== GAP) onAppMenu(it.pkg) },
         onReorder = { model.update(reorderDock(model.layout, it)) },
-        onCarry = { app, at, grab -> hand(app.pkg, app.label, at, grab) },
+        onCarry = { app, at, grab -> app !== GAP && hand(app.pkg, app.label, at, grab) },
         register = carry.cells.getOrPut(Zone.DOCK) { mutableMapOf() },
         modifier = zone.padding(vertical = 8.dp),
         // Equal cells: 5 tiles fit too (a cell narrower than a tile cuts the label, never overlaps).
@@ -831,6 +953,7 @@ private fun Dock(model: WuModel, onAppMenu: (String) -> Unit) {
             }
         },
     ) { app ->
+        if (app === GAP) { GapFace(bare); return@ReorderTiles }
         val bump = app.pkg == target
         val look = Modifier.graphicsLayer {
             val s = if (bump) 0.84f else 1f
@@ -927,27 +1050,45 @@ private fun QuitDialog(onNow: () -> Unit, onForGood: () -> Unit, onCancel: () ->
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onCancel,
         containerColor = Wu.elev1,
-        title = { Text("Revenir à Android ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        title = { Text("Quitter WuOS ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("« Juste pour l'instant » : l'accueil d'Android s'ouvre ; le bouton Accueil ramène WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
-                Text("« Pour de bon » : Android demande quel accueil garder ; choisis le tien. Pour revenir à WuOS plus tard : ouvre l'appli WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+                Text("Rien n'est effacé. Tu choisis juste où tu veux être.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+                QuitChoice(
+                    "Faire un tour sur Android",
+                    "Android s'ouvre. WuOS reste ton accueil : un appui sur le bouton Accueil et tu reviens ici.",
+                    main = true, onClick = onNow,
+                )
+                QuitChoice(
+                    "Revenir à Android pour de bon",
+                    "Android te demande quel accueil garder. WuOS reste installé : pour revenir, ouvre l'appli WuOS.",
+                    main = false, onClick = onForGood,
+                )
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onNow, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Juste pour l'instant", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = {
-            Row {
-                androidx.compose.material3.TextButton(onClick = onForGood, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Pour de bon", color = Wu.text, fontFamily = Fonts.body)
-                }
-                androidx.compose.material3.TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Annuler", color = Wu.text2, fontFamily = Fonts.body)
-                }
+            androidx.compose.material3.TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Rester dans WuOS", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
             }
         },
     )
+}
+
+/** One of the two ways out: what it is, and what happens then. */
+@Composable
+private fun QuitChoice(title: String, what: String, main: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Wu.elev2)
+            .border(1.dp, if (main) Wu.teal else Wu.line, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(title, color = if (main) Wu.teal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(what, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.5.sp, lineHeight = 19.sp)
+    }
 }

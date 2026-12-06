@@ -593,7 +593,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      * phone's own home. Opening that home directly did nothing on a real
      * phone (Android keeps sending Home to the default one, WuOS).
      */
-    /** « Juste pour l'instant »: Android's own home now; the Home button brings WuOS back. False if there is none. */
+    /** « Faire un tour sur Android »: Android's own home now; the Home button brings WuOS back. False if there is none. */
     fun leaveNow(context: Context): Boolean {
         val home = Device.otherHomeIntent(context) ?: return false
         if (runCatching { context.startActivity(home) }.isFailure) return false
@@ -601,7 +601,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** « Pour de bon »: Android's page of home screens, to choose its own one (Android does not let an app do it itself). */
+    /** « Revenir à Android pour de bon »: Android's page of home screens, to choose its own one (Android does not let an app do it itself). */
     fun leave(context: Context) {
         val other = Device.otherHomeName(context)
         if (other == null) {
