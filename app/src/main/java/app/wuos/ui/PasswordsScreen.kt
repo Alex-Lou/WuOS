@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -319,6 +320,8 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 ImportChoose(step.items, onCancel = { importing = null }) { chosen ->
                     work {
                         val n = keychain.merge(chosen)
+                        // Done once: the list stops offering Google's import (it stays in ⋮).
+                        context.getSharedPreferences("passwords", Context.MODE_PRIVATE).edit().putBoolean("imported", true).apply()
                         withContext(Dispatchers.Main) { importing = null; reload() }
                         ask = PwAsk.Imported(n, step.file)
                     }
@@ -332,6 +335,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
             )
             else -> VaultList(
                 logins, query, filling, health, mail,
+                imported = logins.size >= 20 || context.getSharedPreferences("passwords", Context.MODE_PRIVATE).getBoolean("imported", false),
                 onShowCode = { work { val code = keychain.rescueCode() ?: return@work; ask = PwAsk.ShowCode(code) } },
                 onImport = { importing = ImportStep.Sources },
                 onQuery = { query = it },
@@ -484,30 +488,65 @@ private const val CLIP_LABEL = "WuOS mot de passe"
 
 // ------------------------------------------------------------------ list
 
+/** From how many the list is shown by letter (folded). */
+private const val GROUP_FROM = 12
+
+/** The letter a login is filed under: its name's first letter, accents off; « # » for the rest. */
+private fun letterOf(title: String): String {
+    val c = java.text.Normalizer.normalize(title.trim().take(1), java.text.Normalizer.Form.NFD).firstOrNull()?.uppercaseChar() ?: return "#"
+    return if (c in 'A'..'Z') c.toString() else "#"
+}
+
 @Composable
 private fun VaultList(
     logins: List<Login>, query: String, filling: Boolean, health: Health?, mail: MailState?,
+    imported: Boolean,
     onShowCode: () -> Unit,
     onImport: () -> Unit,
     onQuery: (String) -> Unit, onUseWuos: () -> Unit, onOpen: (Login) -> Unit, onCopy: (Login) -> Unit, onAdd: () -> Unit,
 ) {
     val q = query.trim().lowercase()
     val shown = if (q.isEmpty()) logins else logins.filter { l -> listOf(l.title, l.site, l.app, l.username).any { q in it.lowercase() } }
+    var unfolded by remember { mutableStateOf<Set<String>>(emptySet()) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { SearchField(query, onQuery, "Rechercher un site, une appli…") }
             item { if (filling) FillingBanner() else Activation(onUseWuos) }
             if (health != null) item { Protection(health, mail, onShowCode) }
-            // Bringing the passwords in, in sight (never only in the ⋮ menu): big while the vault is nearly empty.
-            item { ImportCard(big = logins.size < 5, onImport) }
+            // Bringing the passwords in, in sight until done once (then only in ⋮): big while the vault is nearly empty.
+            if (!imported) item { ImportCard(big = logins.size < 5, onImport) }
+            // Many: by letter, each letter folded or unfolded; a search shows its finds flat.
+            val grouped = q.isEmpty() && shown.size > GROUP_FROM
+            val groups = if (grouped) shown.groupBy { letterOf(it.title) }.toSortedMap() else sortedMapOf()
             item {
-                Text(
-                    if (logins.isEmpty()) "Aucun mot de passe pour l'instant" else "${shown.size} mot${if (shown.size > 1) "s" else ""} de passe",
-                    color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 6.dp, start = 2.dp).semantics { heading() },
-                )
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (logins.isEmpty()) "Aucun mot de passe pour l'instant" else "${shown.size} mot${if (shown.size > 1) "s" else ""} de passe",
+                        color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                        modifier = Modifier.weight(1f).padding(start = 2.dp).semantics { heading() },
+                    )
+                    if (grouped) TextButton(onClick = { unfolded = if (unfolded.size == groups.size) emptySet() else groups.keys }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(if (unfolded.size == groups.size) "Tout replier" else "Tout déplier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    }
+                }
             }
-            items(shown, key = { it.id }) { l -> LoginRow(l, onOpen = { onOpen(l) }, onCopy = { onCopy(l) }) }
+            if (!grouped) items(shown, key = { it.id }) { l -> LoginRow(l, onOpen = { onOpen(l) }, onCopy = { onCopy(l) }) }
+            else groups.forEach { (letter, list) ->
+                val open = letter in unfolded
+                item(key = "letter-$letter") {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).background(Wu.elev2)
+                            .clickable(onClickLabel = if (open) "Replier" else "Déplier") { unfolded = if (open) unfolded - letter else unfolded + letter }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(letter, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.width(36.dp))
+                        Text("${list.size}", color = Wu.text2, fontFamily = Fonts.body, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text(if (open) "▾" else "▸", color = Wu.text, fontSize = 20.sp)
+                    }
+                }
+                if (open) items(list, key = { it.id }) { l -> LoginRow(l, onOpen = { onOpen(l) }, onCopy = { onCopy(l) }) }
+            }
         }
         Box(
             Modifier.align(Alignment.BottomEnd).padding(20.dp).size(60.dp).clip(RoundedCornerShape(18.dp)).background(Wu.teal)
@@ -529,11 +568,11 @@ private fun LoginRow(l: Login, onOpen: () -> Unit, onCopy: () -> Unit) {
             Text(l.title.take(1).uppercase(), color = color, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         }
         Column(Modifier.weight(1f)) {
-            Text(l.title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(l.username.ifEmpty { l.site.ifEmpty { l.app } }, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(l.title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(l.username.ifEmpty { l.site.ifEmpty { l.app } }, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = onCopy, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         }
     }
 }
