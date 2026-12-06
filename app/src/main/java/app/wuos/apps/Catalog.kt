@@ -89,7 +89,7 @@ object Catalog {
 
     /**
      * The newest published APK among GitHub's [releases] (the API's JSON
-     * list): a release, not a draft, whose tag starts with [tag], holding
+     * list): a release, not a draft nor a pre-release, whose tag starts with [tag], holding
      * an asset whose name matches [asset]. Null if none.
      */
     fun latest(releases: String, tag: String, asset: String): Release? {
@@ -97,6 +97,8 @@ object Catalog {
         val pattern = Regex(asset)
         return list.mapNotNull { it as? JsonObject }.mapNotNull { r ->
             if (r["draft"]?.jsonPrimitive?.booleanOrNull == true) return@mapNotNull null
+            // A pre-release is a test build (RPSLS's are debug, ~286 MB): never offered as the app's version.
+            if (r["prerelease"]?.jsonPrimitive?.booleanOrNull == true) return@mapNotNull null
             val name = r["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             if (!name.startsWith(tag)) return@mapNotNull null
             val at = r["published_at"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }

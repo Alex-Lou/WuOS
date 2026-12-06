@@ -65,6 +65,18 @@ class CatalogTest {
     }
 
     @Test
+    fun aPreReleaseIsNeverTheAppsVersion() {
+        // RPSLS: v0.4.48 a test build (pre-release, debug), v0.4.33 the public one.
+        val json = """[
+          {"tag_name":"v0.4.48","draft":false,"prerelease":true,"published_at":"2026-06-20T10:42:30Z",
+           "assets":[{"name":"rpsls-android-arm64.apk","browser_download_url":"https://g/48.apk"}]},
+          {"tag_name":"v0.4.33","draft":false,"prerelease":false,"published_at":"2026-06-05T13:14:13Z",
+           "assets":[{"name":"rpsls-android-arm64.apk","browser_download_url":"https://g/33.apk"}]}
+        ]"""
+        assertEquals("v0.4.33", Catalog.latest(json, "v", """\.apk$""")!!.tag)
+    }
+
+    @Test
     fun aReleaseIsNewerOnlyWhenPublishedWellAfterTheInstall() {
         val release = Release("v1", "u", publishedAt = 10_000_000L)
         assertTrue(Catalog.isNewer(release, installedAt = 0L))
