@@ -7,6 +7,9 @@ import android.view.inputmethod.InputMethodManager
 import app.wuos.BuildConfig
 import app.wuos.home.JsonStore
 import app.wuos.home.Prefs
+import app.wuos.keyboard.ColourMode
+import app.wuos.keyboard.KeyboardChoice
+import app.wuos.keyboard.KeyboardStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -62,6 +65,15 @@ object Setup {
     private fun store(context: Context) = JsonStore(context, "prefs.json", Prefs.serializer())
     fun keyboardPrefs(context: Context): Prefs = store(context).load() ?: Prefs(keyboardCorrect = true).also { store(context).save(it) }
     fun saveKeyboardPrefs(context: Context, p: Prefs) = store(context).save(p)
+
+    /**
+     * The first time (no keyboard.json yet): the « Patounes » style in its own colours,
+     * written before the keyboard ever opens, so it shows from the very first try.
+     */
+    fun firstLook(context: Context) {
+        if (java.io.File(context.filesDir, "keyboard.json").exists()) return
+        KeyboardChoice.save(context, KeyboardChoice(style = KeyboardStyle.PAWS, colours = ColourMode.ORIGINAL))
+    }
 
     // ── Updates: our server, as for our other apps ──
 

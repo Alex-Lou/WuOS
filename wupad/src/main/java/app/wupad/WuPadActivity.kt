@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,10 +59,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.BuildConfig
 import app.wuos.home.Prefs
+import app.wuos.keyboard.Backdrop
+import app.wuos.keyboard.ColourMode
+import app.wuos.keyboard.GradientWay
 import app.wuos.keyboard.KeyboardChoice
+import app.wuos.keyboard.OwnColours
+import app.wuos.keyboard.Particles
+import app.wuos.keyboard.TryKeyboard
 import app.wuos.keyboard.KeyboardStyle
 import app.wuos.keyboard.keyLook
 import app.wuos.ui.Fonts
+import app.wuos.ui.ACCENTS
+import app.wuos.ui.BUBBLE_COLORS
+import app.wuos.ui.KEYBOARD_BACKGROUNDS
 import app.wuos.ui.MiniKeys
 import app.wuos.ui.Wu
 import app.wuos.ui.applyLook
@@ -78,6 +88,7 @@ class WuPadActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         applyLook(Setup.keyboardPrefs(this))
+        Setup.firstLook(this)
         setContent { WuPad() }
     }
 }
@@ -243,6 +254,13 @@ private fun KeyboardSettings() {
     Line("Français, espagnol ou les deux") { Setup.openLanguages(context) }
     Hint("Avec les deux, la touche 🌐 passe de l'un à l'autre.")
 
+    Small("APPARENCE")
+    // The real keyboard, at its size: it changes with each choice below (what is typed stays here).
+    TryKeyboard(choice, onNextStyle = {
+        val styles = KeyboardStyle.shown
+        pick(choice.copy(style = styles[(styles.indexOf(choice.style) + 1) % styles.size]))
+    }, modifier = Modifier.fillMaxWidth().height(266.dp))
+
     Small("STYLE")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         KeyboardStyle.shown.chunked(3).forEach { row ->
@@ -264,7 +282,35 @@ private fun KeyboardSettings() {
             }
         }
     }
-    Hint("Sur le clavier aussi : garde le doigt sur ☺ pour passer au style suivant, ou sur la barre d'espace pour tout régler sans quitter l'appli.")
+
+    Small("COULEURS")
+    Segments(listOf(ColourMode.ORIGINAL to "D'origine", ColourMode.MINE to "Les miennes"), choice.colours.takeIf { it != ColourMode.THEME } ?: ColourMode.ORIGINAL) {
+        pick(choice.copy(colours = it))
+    }
+    if (choice.colours == ColourMode.MINE) {
+        val own = choice.own
+        fun setOwn(o: OwnColours) = pick(choice.copy(own = o))
+        Label("Fond")
+        Segments(Backdrop.entries.map { it to if (it == Backdrop.GRADIENT) "Dégradé" else it.label }, own.backdrop) { setOwn(own.copy(backdrop = it)) }
+        when (own.backdrop) {
+            Backdrop.STYLE -> {}
+            Backdrop.SOLID -> Swatches(own.bg1, KEYBOARD_BACKGROUNDS) { setOwn(own.copy(bg1 = it)) }
+            Backdrop.GRADIENT -> {
+                Label("De")
+                Swatches(own.bg1, KEYBOARD_BACKGROUNDS) { setOwn(own.copy(bg1 = it)) }
+                Label("Vers")
+                Swatches(own.bg2, KEYBOARD_BACKGROUNDS) { setOwn(own.copy(bg2 = it)) }
+                Label("Sens")
+                Segments(GradientWay.entries.map { it to it.label }, own.way) { setOwn(own.copy(way = it)) }
+            }
+        }
+        Label("Touches")
+        Swatches(own.keys, BUBBLE_COLORS, origin = { setOwn(own.copy(keys = null)) }) { setOwn(own.copy(keys = it)) }
+        Label("Particules")
+        Swatches(own.particles, ACCENTS + 0xFFFFFFFF, origin = { setOwn(own.copy(particles = null)) }) { setOwn(own.copy(particles = it)) }
+    }
+    Label("Effets quand on tape")
+    Segments(Particles.entries.map { it to it.label }, choice.particles) { pick(choice.copy(particles = it)) }
 
     Small("CONFORT")
     Toggle("Remettre les accents (français)", "ca → ça, deja → déjà, jai → j'ai. Le bon mot est proposé au-dessus des touches.", prefs.keyboardCorrect) { set(prefs.copy(keyboardCorrect = it)) }
@@ -272,6 +318,48 @@ private fun KeyboardSettings() {
 }
 
 // ───────────────────────────── Pieces ──
+
+/** One choice among a few, side by side (the one chosen filled). */
+@Composable
+private fun <T> Segments(items: List<Pair<T, String>>, chosen: T, onPick: (T) -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.elev1).padding(3.dp),
+) {
+    items.forEach { (v, name) ->
+        val on = v == chosen
+        Text(
+            name, color = if (on) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, textAlign = TextAlign.Center, maxLines = 1,
+            modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) Wu.teal else Color.Transparent)
+                .clickable(role = Role.RadioButton) { onPick(v) }.padding(vertical = 11.dp),
+        )
+    }
+}
+
+/** A row of colours (scrolls); [origin]: a first « D'origine » (the style's own). */
+@Composable
+private fun Swatches(chosen: Long?, colours: List<Long>, origin: (() -> Unit)? = null, onPick: (Long) -> Unit) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    if (origin != null) {
+        val none = chosen == null
+        Text(
+            "D'origine", color = if (none) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (none) Wu.teal else Wu.elev2).clickable(role = Role.RadioButton, onClick = origin)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+        )
+    }
+    colours.forEach { c ->
+        val on = c == chosen
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).border(if (on) 3.dp else 1.dp, if (on) Wu.teal else Wu.line, CircleShape)
+                .padding(if (on) 5.dp else 0.dp).clip(CircleShape).background(Color(c))
+                .clickable(role = Role.RadioButton, onClickLabel = "Cette couleur") { onPick(c) },
+        )
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
 
 @Composable
 private fun TryField() {
