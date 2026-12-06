@@ -344,6 +344,8 @@ class MainActivity : ComponentActivity() {
 
                     // An app carried out of a drawer: the home comes up to take it.
                     val carry = remember { Carry() }
+                    // The menu opened by the long press closes when the finger slides on (the app follows it instead).
+                    LaunchedEffect(carry.slides) { if (carry.slides > 0) sheet = null }
                     LaunchedEffect(carry.active) {
                         if (carry.active && carry.from == null) {
                             query = ""

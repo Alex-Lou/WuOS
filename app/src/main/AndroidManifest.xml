@@ -8,6 +8,8 @@
     <!-- Install and update our own apps from their GitHub releases. Android still
          asks first (and asks once to allow WuOS to install apps). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- « Désinstaller »: without it (Android 9+), Android's confirmation closes at once, silently. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- « Applications »: the size and use of each app, once the person gives
          Android's « accès aux données d'utilisation » (never asked otherwise). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />

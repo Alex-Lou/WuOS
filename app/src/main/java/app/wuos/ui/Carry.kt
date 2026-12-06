@@ -71,6 +71,16 @@ class Carry {
 
     val active get() = pkg != null
 
+    /**
+     * Counts the tiles that started sliding after a long press: the app's
+     * menu opened under the finger then closes (the app follows the finger
+     * instead).
+     */
+    var slides by mutableStateOf(0)
+        private set
+
+    fun slid() { slides++ }
+
     fun start(pkg: String, label: String, pointer: Offset, grab: Offset, from: Zone?) {
         this.label = label
         this.pointer = pointer

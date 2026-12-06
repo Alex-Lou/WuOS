@@ -34,9 +34,9 @@ import androidx.compose.ui.unit.toSize
 import kotlin.math.roundToInt
 
 /**
- * Tiles you can put in another order: tap opens, long-press then slide
- * moves the tile (the others make room), long-press and let go without
- * sliding opens the menu.
+ * Tiles you can put in another order: tap opens, a long press opens the
+ * menu at once (the finger still down), and sliding on from there closes
+ * it and moves the tile (the others make room).
  *
  * One gesture handler for the whole group, not one per tile: while you
  * drag, tiles change rows, and a per-tile handler would be dropped with
@@ -68,6 +68,7 @@ fun <T> ReorderTiles(
     face: @Composable (T) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val slides = LocalCarry.current
     val state = remember { DragState() }
     val current by rememberUpdatedState(items)
     val open by rememberUpdatedState(onOpen)
@@ -102,6 +103,8 @@ fun <T> ReorderTiles(
 
                     // Long press: from now on the finger is ours (no scroll, no swipe).
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    // The menu opens at once, the finger still down; sliding on closes it ([Carry.slides]) and moves the app.
+                    current.firstOrNull { key(it) == hit }?.let(menu)
                     val start = state.rectOf(hit) ?: return@awaitEachGesture
                     state.order = current.map(key)
                     state.dragged = hit
@@ -115,7 +118,10 @@ fun <T> ReorderTiles(
                         change.consume()
                         if (!change.pressed) break
                         state.pointer = change.position
-                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                        if (!moved && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moved = true
+                            if (reorder != null || carry != null) slides.slid()
+                        }
                         if (!moved) continue
                         val area = state.area?.takeIf { it.isAttached }
                         val outside = area != null && !Rect(Offset.Zero, area.size.toSize()).inflate(margin).contains(change.position)
@@ -131,11 +137,8 @@ fun <T> ReorderTiles(
                     }
                     val order = state.order
                     state.reset()
-                    when {
-                        handedOver -> {}
-                        !moved -> current.firstOrNull { key(it) == hit }?.let(menu)
-                        order != null && order != current.map(key) -> reorder?.invoke(order)
-                    }
+                    // Not moved: the menu is already open (at the long press).
+                    if (!handedOver && order != null && order != current.map(key)) reorder?.invoke(order)
                 }
             },
     ) {
