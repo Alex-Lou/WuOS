@@ -15,8 +15,8 @@ import app.wuos.dash.Journal
  *   call("import", extras "csv": text)   → { "added": n }, or { "error": reason } (nothing changed)
  * [csv]: Google's columns (name, url, username, password, note), 512 kB at most. What WuOS already
  * has is never replaced; the rest is added (and sealed, with its rescue copy, as any other login).
- * Only Nyx may call, and only the real one ([Sites.genuine]: installed by WuOS or a known store, or
- * signed like WuOS); anyone else gets a SecurityException. In the autofill process: never WuOS's home.
+ * Only Nyx may call, and only the real one: signed with Nyx's release certificate ([Sites.pinned]);
+ * anyone else gets a SecurityException. In the autofill process: never WuOS's home.
  */
 class NyxProvider : ContentProvider() {
     override fun onCreate() = true
@@ -24,7 +24,8 @@ class NyxProvider : ContentProvider() {
     private fun check() {
         val ctx = context ?: throw SecurityException("Not allowed")
         val packages = ctx.packageManager.getPackagesForUid(Binder.getCallingUid())?.toList().orEmpty()
-        if (packages != listOf(Family.BROWSER) || !Sites.genuine(ctx, Family.BROWSER)) throw SecurityException("Not allowed")
+        // Nyx alone, signed with Nyx's own release certificate (pinned in Sites).
+        if (packages != listOf(Family.BROWSER) || !Sites.pinned(ctx, Family.BROWSER)) throw SecurityException("Not allowed")
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
