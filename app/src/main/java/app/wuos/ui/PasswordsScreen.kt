@@ -236,10 +236,10 @@ fun PasswordsScreen(onBack: () -> Unit) {
     }
 
     // Import: Google's CSV or a WuOS backup (read in memory only).
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    /** A file chosen or shared to WuOS ([uri]), or its text: a WuOS copy, a backup, or a password CSV to tick. */
+    fun importFrom(uri: Uri?, shared: String?) {
         work {
-            val text = readSmall(context, uri)
+            val text = shared ?: readSmall(context, uri ?: return@work)
             if (Rescue.isFile(text)) { ask = PwAsk.RescueCode(listOf(text)); return@work }
             if (Backup.isBackup(text)) { ask = PwAsk.RestorePhrase(text); return@work }
             val found = Csv.logins(text) ?: run { ask = PwAsk.Message("Ce fichier n'est pas un export de mots de passe (CSV) ni une copie WuOS."); return@work }
@@ -252,6 +252,9 @@ fun PasswordsScreen(onBack: () -> Unit) {
             }
         }
     }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importFrom(uri, null) }
+    // A file shared to WuOS (« Exporter » of Google or Chrome › WuOS): read once the vault is open.
+    LaunchedEffect(open) { if (open) app.wuos.passwords.PasswordsInbox.take()?.let { (uri, text) -> importFrom(uri, text) } }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) ask = PwAsk.ExportPhrase(uri)
     }
@@ -310,7 +313,6 @@ fun PasswordsScreen(onBack: () -> Unit) {
             })
             importing is ImportStep.Sources -> ImportSources(
                 onPick = { importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*")) },
-                onOpen = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                 onCancel = { importing = null },
             )
             importing is ImportStep.Choose -> (importing as ImportStep.Choose).let { step ->
@@ -331,6 +333,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
             else -> VaultList(
                 logins, query, filling, health, mail,
                 onShowCode = { work { val code = keychain.rescueCode() ?: return@work; ask = PwAsk.ShowCode(code) } },
+                onImport = { importing = ImportStep.Sources },
                 onQuery = { query = it },
                 onUseWuos = ::useWuos,
                 onOpen = { l -> work { val p = keychain.reveal(l); withContext(Dispatchers.Main) { editing = l to p } } },
@@ -485,6 +488,7 @@ private const val CLIP_LABEL = "WuOS mot de passe"
 private fun VaultList(
     logins: List<Login>, query: String, filling: Boolean, health: Health?, mail: MailState?,
     onShowCode: () -> Unit,
+    onImport: () -> Unit,
     onQuery: (String) -> Unit, onUseWuos: () -> Unit, onOpen: (Login) -> Unit, onCopy: (Login) -> Unit, onAdd: () -> Unit,
 ) {
     val q = query.trim().lowercase()
@@ -494,6 +498,8 @@ private fun VaultList(
             item { SearchField(query, onQuery, "Rechercher un site, une appli…") }
             item { if (filling) FillingBanner() else Activation(onUseWuos) }
             if (health != null) item { Protection(health, mail, onShowCode) }
+            // Bringing the passwords in, in sight (never only in the ⋮ menu): big while the vault is nearly empty.
+            item { ImportCard(big = logins.size < 5, onImport) }
             item {
                 Text(
                     if (logins.isEmpty()) "Aucun mot de passe pour l'instant" else "${shown.size} mot${if (shown.size > 1) "s" else ""} de passe",

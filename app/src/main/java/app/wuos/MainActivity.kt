@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity() {
         if (openKeyboard) { openKeyboard = false; model.want = WuModel.Want.KEYBOARD }
         // An Agenda reminder: the Agenda.
         if (openAgenda) { openAgenda = false; model.want = WuModel.Want.AGENDA }
+        // A password file shared to WuOS (Google's « Exporter »): Mots de passe, on the list to tick.
+        if (app.wuos.passwords.PasswordsInbox.waiting() && openPasswords) { openPasswords = false; model.want = WuModel.Want.PASSWORDS }
         // « Mise à jour de WuOS » touched: the update starts at once (the home's pill shows how far).
         if (app.wuos.update.UpdateWatch.installAsked) {
             app.wuos.update.UpdateWatch.installAsked = false
@@ -177,6 +179,7 @@ class MainActivity : ComponentActivity() {
     private var openVoice = false
     private var openKeyboard = false
     private var openAgenda = false
+    private var openPasswords = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -202,6 +205,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false) == true) openKeyboard = true
         if (intent?.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false) == true) openAgenda = true
         if (intent?.getBooleanExtra(app.wuos.update.UpdateWatch.EXTRA_INSTALL, false) == true) app.wuos.update.UpdateWatch.installAsked = true
+        if (intent?.getBooleanExtra(app.wuos.passwords.PasswordsInbox.EXTRA, false) == true) openPasswords = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
         // A new WuOS: Android looks every 15 minutes too, even WuOS closed.
@@ -501,6 +505,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false)) openKeyboard = true
         if (intent.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false)) openAgenda = true
         if (intent.getBooleanExtra(app.wuos.update.UpdateWatch.EXTRA_INSTALL, false)) app.wuos.update.UpdateWatch.installAsked = true
+        if (intent.getBooleanExtra(app.wuos.passwords.PasswordsInbox.EXTRA, false)) openPasswords = true
     }
 
     /**

@@ -178,6 +178,31 @@
                 android:name="android.autofill"
                 android:resource="@xml/autofill_service" />
         </service>
+        <!-- « Exporter les mots de passe » of Google or Chrome, shared to WuOS: the list to tick opens in WuOS. -->
+        <activity
+            android:name=".passwords.ImportShareActivity"
+            android:exported="true"
+            android:label="WuOS · Mots de passe"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/csv" />
+                <data android:mimeType="application/vnd.ms-excel" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/csv" />
+            </intent-filter>
+        </activity>
         <!-- Nyx hands its saved passwords to WuOS once (only the real Nyx; nothing ever goes out). -->
         <provider
             android:name=".passwords.NyxProvider"

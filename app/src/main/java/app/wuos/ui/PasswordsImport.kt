@@ -1,6 +1,10 @@
 package app.wuos.ui
 
 import android.net.Uri
+import android.provider.Settings
+import android.os.Build
+import android.content.Intent
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +33,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -46,48 +51,120 @@ internal sealed interface ImportStep {
     class Choose(val items: List<Pair<Plain, Fresh>>, val file: Uri?) : ImportStep
 }
 
-private class Source(val name: String, val steps: String, val link: String? = null)
+/** What a guide's button opens. */
+private enum class Opens { PASSWORD_SETTINGS, CHROME, WEB }
+
+private class Source(val name: String, val steps: List<String>, val button: String? = null, val opens: Opens? = null, val best: Boolean = false)
 
 /**
- * Android lets no app read another app's passwords (Google's, Chrome's…): each
- * one exports them to a file, WuOS reads that file. So: how, for each.
+ * Android lets no app read another app's passwords (Google's, Chrome's…): each one exports them, and
+ * on the phone their « Exporter » hands the file to « Partager », where WuOS is: the list to tick then
+ * opens here by itself. So, for each, the shortest way to « Exporter ».
  */
 private val sources = listOf(
-    Source("Google (Android, Chrome)", "Sur passwords.google.com : ⚙ Paramètres › Exporter les mots de passe. Le fichier arrive dans Téléchargements.", "https://passwords.google.com/options"),
-    Source("Chrome sur un ordinateur", "⋮ › Mots de passe et saisie automatique › Gestionnaire de mots de passe Google › Paramètres › Exporter. Puis mettez le fichier sur le téléphone."),
-    Source("Firefox", "Menu › Mots de passe › ⋯ › Exporter les mots de passe."),
-    Source("Bitwarden, Proton Pass, KeePass, LastPass…", "Dans leurs réglages : Exporter, au format CSV."),
-    Source("Nyx", "Bientôt : Nyx donnera ses mots de passe directement à WuOS, sans fichier."),
+    Source(
+        "Google, sur ce téléphone", best = true,
+        steps = listOf(
+            "Touchez « Ouvrir » : les réglages des mots de passe d'Android s'ouvrent.",
+            "Touchez Google (ou ⚙ à côté), puis ⚙ Paramètres.",
+            "« Exporter les mots de passe », puis « Exporter » (Android demande l'empreinte).",
+            "Dans « Partager », choisissez « WuOS · Mots de passe » : la liste à cocher s'ouvre ici.",
+        ),
+        button = "Ouvrir", opens = Opens.PASSWORD_SETTINGS,
+    ),
+    Source(
+        "Chrome, sur ce téléphone",
+        steps = listOf(
+            "Chrome › ⋮ › Paramètres › Gestionnaire de mots de passe Google › ⚙ Paramètres.",
+            "« Exporter les mots de passe », puis « Exporter ».",
+            "Dans « Partager », choisissez « WuOS · Mots de passe ».",
+        ),
+        button = "Ouvrir Chrome", opens = Opens.CHROME,
+    ),
+    Source(
+        "passwords.google.com (navigateur)",
+        steps = listOf(
+            "Dans Chrome (Nyx ne garde pas encore ce fichier) : ⚙ Paramètres › Exporter.",
+            "Le fichier arrive dans Téléchargements : touchez ensuite « Choisir le fichier exporté ».",
+        ),
+        button = "Ouvrir la page", opens = Opens.WEB,
+    ),
+    Source("Firefox", listOf("Menu › Mots de passe › ⋯ › Exporter les mots de passe, puis « Choisir le fichier exporté ».")),
+    Source("Bitwarden, Proton Pass, KeePass, LastPass…", listOf("Dans leurs réglages : Exporter au format CSV, puis « Choisir le fichier exporté »."))
+    ,
+    Source("Nyx", listOf("Dans Nyx : Paramètres › Coffre › « Envoyer mes mots de passe à WuOS ». Rien d'autre à faire.")),
 )
 
+/** Opens the place a guide points to; false when the phone has none (the steps still say how). */
+private fun open(context: Context, opens: Opens): Boolean = runCatching {
+    val intent = when (opens) {
+        // Android 14+: « Mots de passe, clés d'accès et comptes », where Google's manager is one touch away.
+        // (Its name is public from Android 15; tried from 14, else the settings: see the fallback below.)
+        Opens.PASSWORD_SETTINGS -> if (Build.VERSION.SDK_INT >= 34) Intent("android.settings.CREDENTIAL_PROVIDER") else Intent(Settings.ACTION_SETTINGS)
+        Opens.CHROME -> context.packageManager.getLaunchIntentForPackage("com.android.chrome") ?: return@runCatching false
+        Opens.WEB -> Intent(Intent.ACTION_VIEW, Uri.parse("https://passwords.google.com/options")).setPackage("com.android.chrome")
+            .takeIf { it.resolveActivity(context.packageManager) != null } ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://passwords.google.com/options"))
+    }
+    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+}.getOrDefault(false) || runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+
 @Composable
-internal fun ImportSources(onPick: () -> Unit, onOpen: (String) -> Unit, onCancel: () -> Unit) {
+internal fun ImportSources(onPick: () -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Importer vos mots de passe", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.semantics { heading() })
         }
         item {
             Text(
-                "Android ne laisse aucune appli lire les mots de passe d'une autre. Chacune sait les exporter dans un fichier : WuOS le lit, vous choisissez ce qui entre, puis le fichier est supprimé.",
+                "Aucune appli ne peut lire les mots de passe d'une autre : on les exporte, et WuOS les reçoit. Vous choisissez ensuite lesquels entrer.",
                 color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
             )
         }
         items(sources, key = { it.name }) { s ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(s.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(s.steps, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
-                if (s.link != null) TextButton(onClick = { onOpen(s.link) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Ouvrir passwords.google.com", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (s.best) Wu.teal.copy(alpha = 0.10f) else Wu.surface).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(s.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    if (s.best) Text("Le plus simple", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+                s.steps.forEachIndexed { i, step ->
+                    Text(if (s.steps.size > 1) "${i + 1}. $step" else step, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+                }
+                if (s.button != null && s.opens != null) TextButton(onClick = { open(context, s.opens) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(s.button, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
         item {
-            Text("Le fichier est lu sur ce téléphone seulement, jamais envoyé.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+            Text("Le fichier est lu sur ce téléphone seulement, jamais envoyé. WuOS propose de le supprimer ensuite.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
         }
         item { ImportButton("Choisir le fichier exporté", onClick = onPick) }
         item {
-            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) }
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Fermer", color = Wu.text2, fontFamily = Fonts.body) }
         }
+    }
+}
+
+/** In the list, always in sight: big while the vault is nearly empty, one line after. */
+@Composable
+internal fun ImportCard(big: Boolean, onImport: () -> Unit) {
+    if (!big) {
+        TextButton(onClick = onImport, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Importer des mots de passe (Google, Chrome, Nyx…)", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Vos mots de passe de Google, en 2 minutes", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.semantics { heading() })
+        Text("WuOS vous guide jusqu'à « Exporter », reçoit le fichier, et vous choisissez ce qui entre.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+        ImportButton("Importer mes mots de passe", onClick = onImport)
     }
 }
 
