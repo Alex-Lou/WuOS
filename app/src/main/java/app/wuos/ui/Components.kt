@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -376,15 +377,16 @@ fun WordMark(size: Int) {
 @Composable
 fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var available by remember { mutableStateOf(false) }
-    // Asked each time the home comes back, and every 10 minutes while it stays on screen (WuOS stays open for days).
+    // Shown as soon as any look finds a newer WuOS (here, Réglages, or the background one).
+    val found by UpdateCheck.found.collectAsState()
+    // Asked each time the home comes back, and every 2 minutes while it stays on screen (our server's latest.json: a few bytes).
     LaunchedEffect(resumed) {
         while (true) {
-            available = UpdateCheck.isUpdateAvailable(context)
-            kotlinx.coroutines.delay(10 * 60_000L)
+            UpdateCheck.isUpdateAvailable(context)
+            kotlinx.coroutines.delay(2 * 60_000L)
         }
     }
-    if (!available) return
+    if (!UpdateCheck.isNewer(found)) return
     // Downloading WuOS itself: the pill says how far, and breathes.
     val progress = model.installing[context.packageName]
     Text(

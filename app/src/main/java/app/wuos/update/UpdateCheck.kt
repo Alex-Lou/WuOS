@@ -12,11 +12,14 @@ object UpdateCheck {
 
     fun buildOfTag(tag: String?): Int? = tag?.let { Regex("-build\\.(\\d+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
-    /** The last release found and when: the home asks at most every 10 min. A failure is not kept, the next time asks again. */
+    /** The last release found and when: asked again after a minute at most. A failure is not kept, the next time asks again. */
     // Written by the home, Réglages and the 15-minute look (another thread): always seen fresh.
     @Volatile private var last: Release? = null
     @Volatile private var lastAt = 0L
-    private const val PAUSE_MS = 10 * 60_000L
+    private const val PAUSE_MS = 60_000L
+
+    /** The last release found, by whoever asked (home, Réglages, the background look): the home's pill follows it at once. */
+    val found = kotlinx.coroutines.flow.MutableStateFlow<Release?>(null)
 
     /** The APK to install: the one the last check found (our server or GitHub), else GitHub's latest. */
     val apkUrl: String get() = last?.apkUrl ?: APK_URL
@@ -42,6 +45,7 @@ object UpdateCheck {
         if (release != null) {
             last = release
             if (!release.remembered) lastAt = System.currentTimeMillis()
+            found.value = release
         }
         return release
     }
