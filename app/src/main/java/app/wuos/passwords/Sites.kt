@@ -78,7 +78,36 @@ object Sites {
         val domain = form.webDomain?.takeIf { it.isNotBlank() } ?: return null
         if (form.pkg !in browsers) return null
         if (form.webScheme != null && !form.webScheme.equals("https", true)) return null
-        return domain.takeIf { genuine(context, form.pkg) }
+        return domain.takeIf { genuine(context, form.pkg) && samePin(context, form.pkg) }
+    }
+
+    /**
+     * The browser's signing certificate is the one seen the first time WuOS believed it (« trust on first use »):
+     * an app later put in its place under its name, signed by someone else, is not believed. Nothing to do for
+     * the person; a browser whose certificate rotates (Android 9+ keeps the history) still passes.
+     */
+    private fun samePin(context: Context, pkg: String): Boolean = runCatching {
+        val prefs = context.getSharedPreferences("passwords_browsers", Context.MODE_PRIVATE)
+        val pm = context.packageManager
+        val pinned = prefs.getString(pkg, null)
+        if (pinned == null) {
+            signers(context, pkg).firstOrNull()?.let { prefs.edit().putString(pkg, it).apply() }
+            return@runCatching true
+        }
+        if (Build.VERSION.SDK_INT >= 28) pm.hasSigningCertificate(pkg, pinned.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), PackageManager.CERT_INPUT_SHA256)
+        else pinned in signers(context, pkg)
+    }.getOrDefault(false)
+
+    /** SHA-256 of each certificate the app is signed with now. */
+    private fun signers(context: Context, pkg: String): List<String> {
+        val pm = context.packageManager
+        val certs = if (Build.VERSION.SDK_INT >= 28) {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
+            if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION") pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures
+        }
+        return certs.orEmpty().map { sig -> java.security.MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }
     }
 
     /** The app really is the one its name says: on the phone from the start, signed like WuOS, or installed by WuOS or a known store. */

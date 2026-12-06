@@ -178,6 +178,12 @@
                 android:name="android.autofill"
                 android:resource="@xml/autofill_service" />
         </service>
+        <!-- Nyx hands its saved passwords to WuOS once (only the real Nyx; nothing ever goes out). -->
+        <provider
+            android:name=".passwords.NyxProvider"
+            android:authorities="app.wuos.passwords"
+            android:exported="true"
+            android:process=":autofill" />
         <!-- The fingerprint (or the phone's code) before a password is shown or filled. -->
         <activity
             android:name=".passwords.UnlockActivity"
