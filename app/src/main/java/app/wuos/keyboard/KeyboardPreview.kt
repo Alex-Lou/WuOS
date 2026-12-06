@@ -282,11 +282,13 @@ private fun DrawScope.plate(layer: Int, look: KeyLook, strength: Float, s: Size,
             // The same dots each time (seeded), more of them as the effects are stronger.
             var seed = 7L
             fun next(): Float { seed = seed * 16807 % 2147483647; return (seed % 1000) / 1000f }
-            repeat((26 * strength).toInt()) {
+            repeat((26 * strength).toInt()) { i ->
                 val x = next() * s.width
                 val y = next() * s.height
-                drawCircle(colour.copy(alpha = 0.35f), 4.dp.toPx(), Offset(x, y))
-                drawCircle(colour, 1.8.dp.toPx(), Offset(x, y))
+                // Two colours of mine: every other dot in the second.
+                val c = if (i % 2 == 1) look.particle2 ?: colour else colour
+                drawCircle(c.copy(alpha = 0.35f), 4.dp.toPx(), Offset(x, y))
+                drawCircle(c, 1.8.dp.toPx(), Offset(x, y))
             }
         }
     }

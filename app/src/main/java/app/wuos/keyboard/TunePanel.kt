@@ -123,6 +123,15 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
                         ColourMode.entries.forEach { m -> Segment(m.label, null, m == choice.colours, look) { set(choice.copy(colours = m)) } }
                     }
                     Hint(choice.colours.hint, soft)
+                    // The ready palettes: one touch, « Les miennes » in its colours.
+                    val worn = KeyPalettes.wearing(choice.own).takeIf { choice.colours == ColourMode.MINE }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        KeyPalettes.all.forEach { p ->
+                            PaletteCard(p, p == worn, ink, look.action, Modifier.width(82.dp)) {
+                                set(choice.copy(colours = ColourMode.MINE, own = KeyPalettes.applied(choice.own, p)))
+                            }
+                        }
+                    }
                     if (choice.colours == ColourMode.MINE) {
                         val own = choice.own
                         Swatches("Fond", if (own.backdrop == Backdrop.SOLID) own.bg1 else null, KEYBOARD_BACKGROUNDS, look,

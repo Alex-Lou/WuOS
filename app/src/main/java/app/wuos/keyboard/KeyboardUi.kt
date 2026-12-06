@@ -264,7 +264,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                 last = t
                 now = t
                 drops.removeAll { t - it.start > DROP_MS }
-                sparks.shift = lookState.value.shift; sparks.only = lookState.value.particle
+                sparks.shift = lookState.value.shift; sparks.only = lookState.value.particle; sparks.second = lookState.value.particle2; sparks.fade = lookState.value.particleFade
                 sparks.step(frames, lookState.value.drift, size.width.toFloat(), size.height.toFloat(), state.particles.strength * motion, u, t)
             }
         }
@@ -363,7 +363,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         val lk = lookState.value
                                         val inset = (GAP_X - lk.grow.dp).toPx()
                                         val near = if (lk.fx == Fx.BOLT) Sparks.neighbours(placed.filter { it.key.kind == Kind.CHAR }.map { Offset(it.centerX, it.centerY) }, hit.centerX, hit.centerY, hit.width) else emptyList()
-                                        sparks.shift = lk.shift; sparks.only = lk.particle
+                                        sparks.shift = lk.shift; sparks.only = lk.particle; sparks.second = lk.particle2; sparks.fade = lk.particleFade
                                         sparks.burst(lk.fx, lk.spark ?: lk.ring ?: Wu.teal, hit.centerX, hit.centerY, hit.width - 2 * inset, hit.height - 2 * inset,
                                             size.width.toFloat(), near, state.particles.strength * motion, u, System.nanoTime() / 1_000_000)
                                     }
@@ -1124,6 +1124,9 @@ internal data class KeyLook(
     val shift: Float = 0f,
     /** One colour for every particle (« Les miennes »), else the style's. */
     val particle: Color? = null,
+    /** A second colour of particles ([particle] then this one): mixed, or each going from one to the other ([particleFade]). */
+    val particle2: Color? = null,
+    val particleFade: Boolean = false,
 )
 
 /** A colour of the style's own (a neon tube, the grid's cyan…), in the theme's hues when the style is. */
@@ -1255,7 +1258,7 @@ private fun KeyLook.withOwn(own: OwnColours): KeyLook {
         val special = lerp(key, if (lightKey) Color.Black else Color.White, 0.12f)
         look = look.copy(key = key, special = special, text = inkOn(key), specialText = inkOn(special), light = lightKey)
     }
-    own.particles?.let { look = look.copy(particle = Color(it.toInt())) }
+    own.particles?.let { look = look.copy(particle = Color(it.toInt()), particle2 = own.particles2?.let { b -> Color(b.toInt()) }, particleFade = own.mix == ParticleMix.FADE) }
     return look
 }
 

@@ -1035,6 +1035,8 @@ private fun KeyboardCategory(open: Boolean, choice: app.wuos.keyboard.KeyboardCh
         Block(3, "Couleurs", null) {
             Segments(app.wuos.keyboard.ColourMode.entries.map { it to it.label }, choice.colours) { set(choice.copy(colours = it)) }
             Hint(choice.colours.hint)
+            // The palettes, whatever the mode: one touch puts its colours on (« Les miennes »).
+            KeyboardPalettes(choice) { set(it) }
             if (choice.colours == app.wuos.keyboard.ColourMode.MINE) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
         }
         Hint("Dans le clavier : appui long sur ☺ pour le style suivant, 3 secondes sur espace pour ces réglages.")
@@ -1081,34 +1083,125 @@ internal val KEYBOARD_BACKGROUNDS = listOf(
     0xFFFFFFFF, 0xFFF2E9DA, 0xFFFFF6F3, 0xFFF1EEF8, 0xFFD6E3E8, 0xFFDBE3D8,
 ) + ACCENTS
 
+/** The ready palettes (all, the dark ones, the light ones), three by row; the one worn outlined. */
+@Composable
+private fun KeyboardPalettes(choice: app.wuos.keyboard.KeyboardChoice, set: (app.wuos.keyboard.KeyboardChoice) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf(0) }
+    val worn = app.wuos.keyboard.KeyPalettes.wearing(choice.own).takeIf { choice.colours == app.wuos.keyboard.ColourMode.MINE }
+    OwnLine("Palettes")
+    Segments(listOf(0 to "Toutes", 1 to "Sombres", 2 to "Claires"), filter) { filter = it }
+    Spacer(Modifier.height(10.dp))
+    val shown = app.wuos.keyboard.KeyPalettes.all.filter { filter == 0 || it.dark == (filter == 1) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { p ->
+                    app.wuos.keyboard.PaletteCard(p, p == worn, Wu.text, Wu.teal, Modifier.weight(1f)) {
+                        set(choice.copy(colours = app.wuos.keyboard.ColourMode.MINE, own = app.wuos.keyboard.KeyPalettes.applied(choice.own, p)))
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+    Hint("Une palette pose le fond, les touches et les particules d'un coup. Tu retouches ensuite.")
+}
+
 /**
  * « Les miennes », over the style's own: the background (the style's, one
- * colour, or two in a gradient and its way), the keys, the particles. Each
- * starts on « D'origine »: nothing changes until a colour is touched.
+ * colour, or two and their way), the keys (their letters' colour follows by
+ * itself), the particles (the style's, one colour, or two, mixed or fading).
+ * A colour is changed by touching its dot: the colours by family, or any
+ * colour. Keys that melt into their background are said, and corrected on
+ * a touch.
  */
 @Composable
 private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.wuos.keyboard.OwnColours) -> Unit) {
+    // The colour being changed: "bg1", "bg2", "keys", "p1", "p2", or none.
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    fun colourOf(slot: String) = when (slot) { "bg1" -> own.bg1; "bg2" -> own.bg2; "keys" -> own.keys; "p1" -> own.particles; else -> own.particles2 } ?: 0xFF59D2C3
+    fun put(slot: String, c: Long) = onChange(when (slot) {
+        "bg1" -> own.copy(bg1 = c); "bg2" -> own.copy(bg2 = c); "keys" -> own.copy(keys = c); "p1" -> own.copy(particles = c); else -> own.copy(particles2 = c)
+    })
+    @Composable
+    fun Dots(vararg slots: String) {
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            slots.forEach { slot ->
+                val on = editing == slot
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).border(if (on) 3.dp else 1.dp, if (on) Wu.teal else Wu.line, CircleShape).padding(if (on) 5.dp else 0.dp)
+                        .clip(CircleShape).background(Color(colourOf(slot).toInt())).clickable(onClickLabel = "Changer cette couleur") { editing = if (on) null else slot },
+                )
+            }
+            Text(if (editing in slots) "Choisis-la ci-dessous" else "Touche une pastille pour la changer", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+        }
+        slots.firstOrNull { it == editing }?.let { slot -> ColourChoice(slot, colourOf(slot)) { put(slot, it) } }
+    }
+
     OwnLine("Fond")
-    Segments(app.wuos.keyboard.Backdrop.entries.map { it to it.label }, own.backdrop) { onChange(own.copy(backdrop = it)) }
+    Segments(listOf(app.wuos.keyboard.Backdrop.STYLE to "D'origine", app.wuos.keyboard.Backdrop.SOLID to "1 couleur", app.wuos.keyboard.Backdrop.GRADIENT to "2 couleurs"), own.backdrop) { onChange(own.copy(backdrop = it)); editing = null }
     when (own.backdrop) {
         app.wuos.keyboard.Backdrop.STYLE -> {}
-        app.wuos.keyboard.Backdrop.SOLID -> {
-            Spacer(Modifier.height(10.dp))
-            ColorChoices(own.bg1, KEYBOARD_BACKGROUNDS) { onChange(own.copy(bg1 = it)) }
-        }
+        app.wuos.keyboard.Backdrop.SOLID -> Dots("bg1")
         app.wuos.keyboard.Backdrop.GRADIENT -> {
-            Hint("De cette couleur…")
-            ColorChoices(own.bg1, KEYBOARD_BACKGROUNDS) { onChange(own.copy(bg1 = it)) }
-            Hint("… à celle-ci")
-            ColorChoices(own.bg2, KEYBOARD_BACKGROUNDS) { onChange(own.copy(bg2 = it)) }
+            Dots("bg1", "bg2")
             Hint("Dans quel sens")
             Segments(app.wuos.keyboard.GradientWay.entries.map { it to it.label }, own.way) { onChange(own.copy(way = it)) }
         }
     }
+
     OwnLine("Touches")
-    ColorPicker(own.keys, "D'origine", BUBBLE_COLORS) { onChange(own.copy(keys = it)) }
+    Segments(listOf(false to "D'origine", true to "Ma couleur"), own.keys != null) {
+        onChange(own.copy(keys = if (it) own.keys ?: 0xFF2A2440 else null)); editing = null
+    }
+    own.keys?.let { k ->
+        Dots("keys")
+        Hint(if (app.wuos.keyboard.KeyPalettes.luminance(k) > 0.4) "Lettres foncées, toutes seules." else "Lettres claires, toutes seules.")
+    }
+
     OwnLine("Particules")
-    ColorPicker(own.particles, "D'origine", ACCENTS + 0xFFFFFFFF) { onChange(own.copy(particles = it)) }
+    val count = if (own.particles == null) 0 else if (own.particles2 == null) 1 else 2
+    Segments(listOf(0 to "D'origine", 1 to "1 couleur", 2 to "2 couleurs"), count) { n ->
+        onChange(when (n) {
+            0 -> own.copy(particles = null, particles2 = null)
+            1 -> own.copy(particles = own.particles ?: 0xFF59D2C3, particles2 = null)
+            else -> own.copy(particles = own.particles ?: 0xFF59D2C3, particles2 = own.particles2 ?: 0xFF00E5FF)
+        })
+        editing = null
+    }
+    when (count) {
+        1 -> Dots("p1")
+        2 -> {
+            Dots("p1", "p2")
+            Spacer(Modifier.height(10.dp))
+            Segments(app.wuos.keyboard.ParticleMix.entries.map { it to it.label }, own.mix) { onChange(own.copy(mix = it)) }
+            Hint(own.mix.hint + " Éclairs du Néon : l'arc dans la première, son halo dans la seconde.")
+        }
+    }
+
+    // Keys that melt into their background: said, and corrected on a touch.
+    if (!app.wuos.keyboard.KeyPalettes.keysShow(own)) {
+        Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.elev2).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Les touches se voient mal sur ce fond.", color = Wu.text, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text("Corriger", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onChange(app.wuos.keyboard.KeyPalettes.fixed(own)) }.padding(12.dp))
+        }
+    }
+}
+
+/** The colours of one dot: by family (dark, soft, vivid), then any colour (hue and lightness). */
+@Composable
+private fun ColourChoice(slot: String, current: Long, onPick: (Long) -> Unit) {
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.elev2).padding(12.dp)) {
+        listOf("Sombres" to app.wuos.keyboard.KeyPalettes.DARK, "Douces" to app.wuos.keyboard.KeyPalettes.SOFT, "Vives" to app.wuos.keyboard.KeyPalettes.VIVID).forEach { (name, colours) ->
+            Text(name, color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+            ColorChoices(current, colours, onPick)
+        }
+        Text("Libre", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+        // Started from the colour of the dot; then each move gives the colour.
+        var hl by remember(slot) { mutableStateOf(app.wuos.keyboard.KeyPalettes.hueLight(current)) }
+        app.wuos.keyboard.FreeColour(hl.first, hl.second, Wu.text, Wu.teal) { h, l -> hl = h to l; onPick(app.wuos.keyboard.KeyPalettes.hsl(h, l)) }
+    }
 }
 
 /** The name of one line of « Les miennes ». */

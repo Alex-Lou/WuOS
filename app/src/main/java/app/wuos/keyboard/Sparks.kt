@@ -48,6 +48,8 @@ internal class Sparks {
         val x2: Float = 0f, val y2: Float = 0f, val w: Float = 0f, val h: Float = 0f, val ch: String = "", var delay: Float = 0f,
     ) {
         var t = 0f
+        /** « Fondu »: the colour it ends in. */
+        var col2: Color? = null
         // Orbit (Prune & or): its centre rises, its radius grows.
         var cx = x; var cy = y; var an = 0f; var spin = 0f; var rr = 0f; var up = 0f; var grow = 0f
         val trail = ArrayList<Offset>()
@@ -67,6 +69,17 @@ internal class Sparks {
     var shift = 0f
     /** One colour for every particle (« Les miennes »), else null. */
     var only: Color? = null
+    /** A second colour with [only]: each particle one or the other, or ([fade]) each going from [only] to this one. Néon's arcs: their halo. */
+    var second: Color? = null
+    var fade = false
+
+    /** [q] in the colours chosen (« Les miennes »), if any. */
+    private fun mine(q: P) {
+        val a = only ?: return
+        val b = second
+        q.col = if (b != null && !fade && rnd.nextBoolean()) b else a
+        q.col2 = if (b != null && fade) b else null
+    }
 
     /** A colour of the style's own, in the theme's hues. */
     private fun h(c: Color) = if (shift == 0f) c else hueShift(c, shift)
@@ -83,7 +96,7 @@ internal class Sparks {
         driftUntil = now + DRIFT_MS
         val alpha = 0.55f + 0.45f * strength
         // The many small bits are thinned out; the single marks (ring, ink, frame, arc, comet) always come.
-        fun add(p: P, many: Boolean = true) { if (all.size < MAX && (!many || rnd.nextFloat() <= strength)) all += p.also { q -> only?.let { q.col = it } } }
+        fun add(p: P, many: Boolean = true) { if (all.size < MAX && (!many || rnd.nextFloat() <= strength)) all += p.also { q -> mine(q) } }
         fun ang() = R(0f, TAU)
         when (fx) {
             Fx.FROST -> {
@@ -181,7 +194,7 @@ internal class Sparks {
             Drift.PETALS -> P(S.PETAL, R(-20 * u, w), -10 * u, h / (.8f * u), h(pick(Color(0xFFFFC1D0), Color(0xFFFFD9E2))), vx = R(.3f, 1f) * u, vy = R(.6f, 1.2f) * u, rot = R(0f, TAU), vr = R(-.04f, .04f), sway = R(.3f, .8f) * u, ph = R(0f, TAU), r = R(4f, 6f) * u, a = .7f, drift = true)
             Drift.BUBBLES -> P(S.BUBBLE, R(0f, w), h + 6 * u, h / (.45f * u), Color.White, vy = R(-.7f, -.4f) * u, sway = R(.4f, .9f) * u, ph = R(0f, TAU), r = R(2.5f, 5f) * u, a = .55f, drift = true)
             Drift.RAIN -> P(S.CHAR, R(0f, w), -10 * u, h / (1.6f * u), h(CYAN), vy = R(1.5f, 2.5f) * u, r = 11f, ch = pick("0", "1"), a = .25f, drift = true)
-        }.also { q -> only?.let { q.col = it } }
+        }.also { q -> mine(q) }
     }
 
     fun draw(scope: DrawScope, measurer: TextMeasurer, u: Float) = with(scope) {
@@ -190,7 +203,9 @@ internal class Sparks {
             val f = p.t / p.life
             val a = (p.a * if (p.drift) min(1f, min((1 - f) * 4, p.t / 20f)) else 1 - f * f).coerceIn(0f, 1f)
             if (a <= 0f) continue
-            val c = p.col.copy(alpha = p.col.alpha * a)
+            // Two colours in « Fondu »: from the first to the second over its life.
+            val base = p.col2?.let { androidx.compose.ui.graphics.lerp(p.col, it, f) } ?: p.col
+            val c = base.copy(alpha = base.alpha * a)
             val at = Offset(p.x, p.y)
             when (p.s) {
                 S.DOT, S.ORBIT -> drawCircle(c, p.r, at)
@@ -229,8 +244,11 @@ internal class Sparks {
                         lineTo(p.x2, p.y2)
                     }
                     // A soft glow under the arc, then the arc itself, white-hot at its core.
-                    drawPath(path, c.copy(alpha = .3f * a), style = Stroke(7 * u, cap = StrokeCap.Round))
-                    drawPath(path, c, style = Stroke(2 * u, cap = StrokeCap.Round))
+                    // In two colours of mine: the arc in the first, its halo in the second.
+                    val halo = second?.takeIf { only != null }
+                    val arc = if (halo != null) only!!.copy(alpha = a) else c
+                    drawPath(path, (halo ?: c).copy(alpha = .3f * a), style = Stroke(7 * u, cap = StrokeCap.Round))
+                    drawPath(path, arc, style = Stroke(2 * u, cap = StrokeCap.Round))
                     drawPath(path, Color.White.copy(alpha = .6f * a), style = Stroke(.8f * u, cap = StrokeCap.Round))
                 }
                 S.BOX -> {
