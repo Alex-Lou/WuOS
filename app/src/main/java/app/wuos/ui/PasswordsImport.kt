@@ -52,7 +52,7 @@ internal sealed interface ImportStep {
 }
 
 /** What a guide's button opens. */
-private enum class Opens { PASSWORD_SETTINGS, NYX_GOOGLE, NYX, CHROME, WEB }
+private enum class Opens { PASSWORD_SETTINGS, NYX_SEND, NYX_GOOGLE, NYX, CHROME, WEB }
 
 private class Source(val name: String, val steps: List<String>, val button: String? = null, val opens: Opens? = null, val best: Boolean = false)
 
@@ -73,6 +73,11 @@ private val sources = listOf(
             "Dans la liste « Partager », choisissez « WuOS · Mots de passe » : la liste à cocher s'ouvre ici.",
         ),
         button = "Ouvrir Services Google", opens = Opens.PASSWORD_SETTINGS,
+    ),
+    Source(
+        "Les mots de passe gardés par Nyx",
+        steps = listOf("Un toucher : Nyx vous demande, chez lui, s'il peut les envoyer à WuOS. Ceux que WuOS a déjà ne bougent pas."),
+        button = "Récupérer depuis Nyx", opens = Opens.NYX_SEND,
     ),
     Source(
         "Google, dans Nyx",
@@ -102,11 +107,6 @@ private val sources = listOf(
     Source("Firefox", listOf("Menu › Mots de passe › ⋯ › Exporter les mots de passe, puis « Choisir le fichier exporté ».")),
     Source("Bitwarden, Proton Pass, KeePass, LastPass…", listOf("Dans leurs réglages : Exporter au format CSV, puis « Choisir le fichier exporté »."))
     ,
-    Source(
-        "Les mots de passe gardés par Nyx",
-        steps = listOf("Dans Nyx : Paramètres › Coffre › « Envoyer mes mots de passe à WuOS ». Rien d'autre à faire."),
-        button = "Ouvrir Nyx", opens = Opens.NYX,
-    ),
 )
 
 /** Opens the place a guide points to; false when the phone has none (the steps still say how). */
@@ -121,20 +121,29 @@ private fun open(context: Context, opens: Opens): Boolean {
         // Nyx, our browser, straight on Google's export page (it hands the file to « Partager »).
         Opens.NYX_GOOGLE -> start(Intent(Intent.ACTION_VIEW, google).setPackage(app.wuos.apps.Family.BROWSER))
         Opens.NYX -> start(context.packageManager.getLaunchIntentForPackage(app.wuos.apps.Family.BROWSER))
+        Opens.NYX_SEND -> false // asked by the screen itself (it waits for Nyx's answer): see onFromNyx
         Opens.CHROME -> start(context.packageManager.getLaunchIntentForPackage("com.android.chrome"))
         Opens.WEB -> start(Intent(Intent.ACTION_VIEW, google).setPackage("com.android.chrome")) || start(Intent(Intent.ACTION_VIEW, google))
     }
 }
 
+/**
+ * Asking Nyx for its passwords: Nyx shows its own small window (« Envoyer vos mots de passe à WuOS ? »),
+ * sends them to WuOS's provider ([app.wuos.passwords.NyxProvider]) and answers with how many ([NYX_ADDED]).
+ */
+internal const val NYX_SEND_ACTION = "io.nyx.action.SEND_PASSWORDS_TO_WUOS"
+internal const val NYX_ADDED = "added"
+internal const val NYX_ERROR = "error"
+
 /** What to say when [opens] found nothing to open. */
 private fun missing(opens: Opens) = when (opens) {
-    Opens.NYX_GOOGLE, Opens.NYX -> "Nyx n'est pas installé (Applications › Nyx)"
+    Opens.NYX_GOOGLE, Opens.NYX, Opens.NYX_SEND -> "Nyx n'est pas installé (Applications › Nyx)"
     Opens.CHROME -> "Chrome n'est pas installé"
     else -> "Impossible de l'ouvrir : suivez les étapes"
 }
 
 @Composable
-internal fun ImportSources(onPick: () -> Unit, onCancel: () -> Unit) {
+internal fun ImportSources(onPick: () -> Unit, onFromNyx: () -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -158,7 +167,10 @@ internal fun ImportSources(onPick: () -> Unit, onCancel: () -> Unit) {
                 s.steps.forEachIndexed { i, step ->
                     Text(if (s.steps.size > 1) "${i + 1}. $step" else step, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
                 }
-                if (s.button != null && s.opens != null) TextButton(onClick = { if (!open(context, s.opens)) android.widget.Toast.makeText(context, missing(s.opens), android.widget.Toast.LENGTH_LONG).show() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (s.button != null && s.opens != null) TextButton(onClick = {
+                    if (s.opens == Opens.NYX_SEND) onFromNyx()
+                    else if (!open(context, s.opens)) android.widget.Toast.makeText(context, missing(s.opens), android.widget.Toast.LENGTH_LONG).show()
+                }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(s.button, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
                 }
             }

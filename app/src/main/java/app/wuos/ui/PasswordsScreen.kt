@@ -253,6 +253,25 @@ fun PasswordsScreen(onBack: () -> Unit) {
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importFrom(uri, null) }
+    // Nyx's answer to « Récupérer depuis Nyx »: how many came in (its own window asked first).
+    val fromNyx = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val added = r.data?.getIntExtra(NYX_ADDED, -1) ?: -1
+        when {
+            r.resultCode == Activity.RESULT_OK && added >= 0 -> {
+                importing = null
+                reload()
+                ask = PwAsk.Message(when (added) { 0 -> "Nyx n'avait rien de plus : tout est déjà dans WuOS."; 1 -> "1 mot de passe récupéré de Nyx."; else -> "$added mots de passe récupérés de Nyx." })
+            }
+            r.data?.getStringExtra(NYX_ERROR) != null -> ask = PwAsk.Message("Nyx n'a pas pu les envoyer. Rien n'a changé : réessayez dans un instant.")
+            else -> {} // « Pas maintenant » in Nyx: nothing to say
+        }
+    }
+    fun askNyxUpdate() {
+        ask = PwAsk.Message(
+            if (context.packageManager.getLaunchIntentForPackage(app.wuos.apps.Family.BROWSER) == null) "Nyx n'est pas installé (Applications › Nyx)."
+            else "Nyx doit être mis à jour pour envoyer ses mots de passe à WuOS (Applications › Nyx › Mettre à jour)."
+        )
+    }
     // A file shared to WuOS (« Exporter » of Google or Chrome › WuOS): read once the vault is open.
     LaunchedEffect(open) { if (open) app.wuos.passwords.PasswordsInbox.take()?.let { (uri, text) -> importFrom(uri, text) } }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -313,6 +332,10 @@ fun PasswordsScreen(onBack: () -> Unit) {
             })
             importing is ImportStep.Sources -> ImportSources(
                 onPick = { importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*")) },
+                onFromNyx = {
+                    val request = Intent(NYX_SEND_ACTION).setPackage(app.wuos.apps.Family.BROWSER)
+                    try { fromNyx.launch(request) } catch (e: ActivityNotFoundException) { askNyxUpdate() }
+                },
                 onCancel = { importing = null },
             )
             importing is ImportStep.Choose -> (importing as ImportStep.Choose).let { step ->
