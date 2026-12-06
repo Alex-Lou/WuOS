@@ -52,7 +52,7 @@ internal sealed interface ImportStep {
 }
 
 /** What a guide's button opens. */
-private enum class Opens { PASSWORD_SETTINGS, CHROME, WEB }
+private enum class Opens { PASSWORD_SETTINGS, NYX_GOOGLE, NYX, CHROME, WEB }
 
 private class Source(val name: String, val steps: List<String>, val button: String? = null, val opens: Opens? = null, val best: Boolean = false)
 
@@ -75,6 +75,15 @@ private val sources = listOf(
         button = "Ouvrir Services Google", opens = Opens.PASSWORD_SETTINGS,
     ),
     Source(
+        "Google, dans Nyx",
+        steps = listOf(
+            "Touchez « Ouvrir dans Nyx » : la page des mots de passe de Google s'ouvre dans Nyx (connectez-vous à Google si elle le demande).",
+            "⚙ Paramètres › « Exporter les mots de passe » › « Exporter ».",
+            "Nyx propose « Partager » : choisissez « WuOS · Mots de passe ».",
+        ),
+        button = "Ouvrir dans Nyx", opens = Opens.NYX_GOOGLE,
+    ),
+    Source(
         "Chrome, sur ce téléphone",
         steps = listOf(
             "Chrome › ⋮ › Paramètres › Gestionnaire de mots de passe Google › ⚙ Paramètres.",
@@ -84,33 +93,45 @@ private val sources = listOf(
         button = "Ouvrir Chrome", opens = Opens.CHROME,
     ),
     Source(
-        "passwords.google.com (navigateur)",
+        "passwords.google.com dans Chrome",
         steps = listOf(
-            "Dans Chrome (Nyx ne garde pas encore ce fichier) : ⚙ Paramètres › Exporter.",
-            "Le fichier arrive dans Téléchargements : touchez ensuite « Choisir le fichier exporté ».",
+            "⚙ Paramètres › Exporter. Le fichier arrive dans Téléchargements : touchez ensuite « Choisir le fichier exporté ».",
         ),
-        button = "Ouvrir la page", opens = Opens.WEB,
+        button = "Ouvrir dans Chrome", opens = Opens.WEB,
     ),
     Source("Firefox", listOf("Menu › Mots de passe › ⋯ › Exporter les mots de passe, puis « Choisir le fichier exporté ».")),
     Source("Bitwarden, Proton Pass, KeePass, LastPass…", listOf("Dans leurs réglages : Exporter au format CSV, puis « Choisir le fichier exporté »."))
     ,
-    Source("Nyx", listOf("Dans Nyx : Paramètres › Coffre › « Envoyer mes mots de passe à WuOS ». Rien d'autre à faire.")),
+    Source(
+        "Les mots de passe gardés par Nyx",
+        steps = listOf("Dans Nyx : Paramètres › Coffre › « Envoyer mes mots de passe à WuOS ». Rien d'autre à faire."),
+        button = "Ouvrir Nyx", opens = Opens.NYX,
+    ),
 )
 
 /** Opens the place a guide points to; false when the phone has none (the steps still say how). */
-private fun open(context: Context, opens: Opens): Boolean = runCatching {
-    val intent = when (opens) {
-        // Android 14+: « Mots de passe, clés d'accès et comptes », where Google's manager is one touch away.
-        // « Services Google » (Google's own settings screen), where its password manager is; if this phone
-        // has none under that name, Android's settings (the fallback below), where « Google » is a line.
-        Opens.PASSWORD_SETTINGS -> Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")
-        Opens.CHROME -> context.packageManager.getLaunchIntentForPackage("com.android.chrome") ?: return@runCatching false
-        Opens.WEB -> Intent(Intent.ACTION_VIEW, Uri.parse("https://passwords.google.com/options")).setPackage("com.android.chrome")
-            .takeIf { it.resolveActivity(context.packageManager) != null } ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://passwords.google.com/options"))
+private fun open(context: Context, opens: Opens): Boolean {
+    fun start(intent: Intent?) = intent != null && runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+    val google = Uri.parse("https://passwords.google.com/options")
+    return when (opens) {
+        // « Services Google » (Google's own settings screen), where its password manager is; else Android's
+        // settings, where « Google » is a line.
+        Opens.PASSWORD_SETTINGS -> start(Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")) ||
+            start(Intent(Settings.ACTION_SETTINGS))
+        // Nyx, our browser, straight on Google's export page (it hands the file to « Partager »).
+        Opens.NYX_GOOGLE -> start(Intent(Intent.ACTION_VIEW, google).setPackage(app.wuos.apps.Family.BROWSER))
+        Opens.NYX -> start(context.packageManager.getLaunchIntentForPackage(app.wuos.apps.Family.BROWSER))
+        Opens.CHROME -> start(context.packageManager.getLaunchIntentForPackage("com.android.chrome"))
+        Opens.WEB -> start(Intent(Intent.ACTION_VIEW, google).setPackage("com.android.chrome")) || start(Intent(Intent.ACTION_VIEW, google))
     }
-    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    true
-}.getOrDefault(false) || runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+}
+
+/** What to say when [opens] found nothing to open. */
+private fun missing(opens: Opens) = when (opens) {
+    Opens.NYX_GOOGLE, Opens.NYX -> "Nyx n'est pas installé (Applications › Nyx)"
+    Opens.CHROME -> "Chrome n'est pas installé"
+    else -> "Impossible de l'ouvrir : suivez les étapes"
+}
 
 @Composable
 internal fun ImportSources(onPick: () -> Unit, onCancel: () -> Unit) {
@@ -137,7 +158,7 @@ internal fun ImportSources(onPick: () -> Unit, onCancel: () -> Unit) {
                 s.steps.forEachIndexed { i, step ->
                     Text(if (s.steps.size > 1) "${i + 1}. $step" else step, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
                 }
-                if (s.button != null && s.opens != null) TextButton(onClick = { open(context, s.opens) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (s.button != null && s.opens != null) TextButton(onClick = { if (!open(context, s.opens)) android.widget.Toast.makeText(context, missing(s.opens), android.widget.Toast.LENGTH_LONG).show() }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(s.button, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -239,7 +260,7 @@ internal fun ImportChoose(items: List<Pair<Plain, Fresh>>, onCancel: () -> Unit,
 internal const val BROWSERS_HELP =
     "Applis : rien à faire, WuOS propose vos mots de passe dès qu'il est choisi à la place de Google.\n\n" +
         "Chrome : ⋮ › Paramètres › Services de saisie automatique › « Saisie automatique avec un autre service », puis redémarrez Chrome. (Le nom exact peut varier selon la version.)\n\n" +
-        "Nyx : une mise à jour de Nyx est nécessaire pour que WuOS remplisse ses pages. Elle est prévue."
+        "Nyx : rien à faire depuis sa version 0.19.2 ; il laisse WuOS remplir ses pages dès que WuOS est choisi à la place de Google."
 
 @Composable
 private fun ImportButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
