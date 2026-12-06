@@ -58,6 +58,8 @@
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
     <!-- Dash's « Android » tab: all of Android's logs once given with adb (else WuOS's own only). -->
     <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
+    <!-- « Mots de passe »: the fingerprint (or the phone's code) before a password is shown or filled. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
@@ -160,6 +162,29 @@
             android:name=".security.VaultProvider"
             android:authorities="app.wuos.vault"
             android:exported="true" />
+
+        <!-- « Mots de passe »: WuOS as Android's password filler, in place of Google, once chosen in
+             Android's settings. Its own process: if it fails, WuOS's home never does. Nothing leaves the phone. -->
+        <service
+            android:name=".passwords.WuAutofill"
+            android:exported="true"
+            android:label="WuOS"
+            android:process=":autofill"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+        <!-- The fingerprint (or the phone's code) before a password is shown or filled. -->
+        <activity
+            android:name=".passwords.UnlockActivity"
+            android:exported="false"
+            android:process=":autofill"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- The WuOS panel's notifications: reads the phone's notifications to show them in our
              own pull-down. Off until you grant « accès aux notifications » in Android's settings.

@@ -85,7 +85,7 @@ import app.wuos.ui.WuModel
 import app.wuos.ui.WuTheme
 
 /** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail, Voice, Gallery, Drawings }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail, Voice, Gallery, Drawings, Passwords }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -275,6 +275,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.AGENDA -> screen = Screen.Agenda
                             WuModel.Want.REMOTE -> screen = Screen.Remote
                             WuModel.Want.CALC -> screen = Screen.Calc
+                            WuModel.Want.PASSWORDS -> screen = Screen.Passwords
                             WuModel.Want.MAIL -> screen = Screen.Mail
                             WuModel.Want.VOICE -> screen = Screen.Voice
                             WuModel.Want.GALLERY -> screen = Screen.Gallery
@@ -420,6 +421,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.Agenda -> AgendaScreen(onBack = { screen = Screen.Home })
                                 Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
                                 Screen.Calc -> CalcScreen(onBack = { screen = Screen.Home })
+                                Screen.Passwords -> app.wuos.ui.PasswordsScreen(onBack = { screen = Screen.Home })
                                 Screen.Mail -> MailScreen(admin = model.security.admin, onBack = { screen = Screen.Home })
                                 Screen.Voice -> VoiceScreen(onBack = { screen = Screen.Home })
                                 Screen.Gallery -> GalleryScreen(onBack = { screen = Screen.Home })

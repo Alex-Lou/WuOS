@@ -37,7 +37,7 @@ object Family {
     )
 
     /** WuOS's own apps shown among ours (same name and icon as in the other drawers): a tap opens them inside WuOS. */
-    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande", CALC to "Calculatrice", MAIL to "Mail", VOICE to "Dictaphone", GALLERY to "Galerie")
+    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande", CALC to "Calculatrice", MAIL to "Mail", VOICE to "Dictaphone", GALLERY to "Galerie", PASSWORDS to "Mots de passe")
 
     val packages: List<String> = apps.map { it.pkg }
 
@@ -77,8 +77,11 @@ object Family {
     /** Not an APK: « Dessins », the drawings' cloud (Adobe, where Fresco keeps them), opened inside WuOS. */
     const val DRAWINGS = "wuos.drawings"
 
+    /** Not an APK: « Mots de passe », WuOS's own password vault (on the phone only, fills in place of Google). */
+    const val PASSWORDS = "wuos.passwords"
+
     /** WuOS's own screens shown as apps: nothing to uninstall. */
-    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY, DRAWINGS)
+    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY, DRAWINGS, PASSWORDS)
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"
