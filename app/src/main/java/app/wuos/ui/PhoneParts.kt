@@ -200,7 +200,7 @@ fun SimDialog(ask: SimAsk, sims: List<Sim>, title: String) {
 
 /** The SIM a call went through, short (« SIM 2 »), when there are two. */
 fun simShort(sims: List<Sim>, accountId: String?): String? =
-    if (sims.size < 2) null else sims.firstOrNull { it.accountId != null && it.accountId == accountId }?.label?.substringBefore(" ·")
+    if (sims.size < 2) null else sims.firstOrNull { it.owns(accountId) }?.label?.substringBefore(" ·")
 
 /** Hands a number to the phone (permission given or not: without it, Android's keypad opens with the number). */
 fun PhoneStore.callWith(ask: SimAsk, number: String) = ask.then(sims) { call(number, it) }

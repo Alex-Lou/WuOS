@@ -443,7 +443,7 @@ private fun Pad(store: PhoneStore, onCall: (String, Sim?) -> Unit, onCreate: (St
                 sims.take(2).forEach { sim ->
                     val label = sim.label.substringBefore(" ·")
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Paw("Appeler avec ${sim.label}", pawAnswer, hangUp = false, pulse = ready, size = 88.dp, enabled = ready, showLabel = false) { onCall(number, sim) }
+                        Paw("Appeler avec ${sim.label}", pawAnswer, hangUp = false, pulse = ready, size = 88.dp, enabled = ready, showLabel = false, sim = label) { onCall(number, sim) }
                         SimChip(label)
                     }
                 }

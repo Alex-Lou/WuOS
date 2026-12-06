@@ -198,7 +198,7 @@ private fun CallScreen(call: Call, onUnknown: (String?) -> Unit, onEar: (Boolean
         if (state == Call.STATE_RINGING) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Paw("Refuser", pawHangUp, hangUp = true, pulse = false) { Calls.decline(call) }
-                Paw("Répondre", pawAnswer, hangUp = false, pulse = true) { Calls.answer(call) }
+                Paw("Répondre", pawAnswer, hangUp = false, pulse = true, sim = sim) { Calls.answer(call) }
             }
         } else {
             if (pad) Keypad { Calls.tone(call, it) }

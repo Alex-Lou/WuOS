@@ -91,7 +91,15 @@ object PhoneData {
                     h.id == s.subscriptionId.toString()
             } ?: accounts.getOrNull(i)
             val name = s.displayName?.toString()?.ifBlank { null } ?: s.carrierName?.toString().orEmpty()
-            Sim("SIM ${s.simSlotIndex + 1}" + if (name.isNotBlank()) " · $name" else "", s.subscriptionId, account?.id)
+            val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
+            val aliases = buildSet {
+                add(s.subscriptionId.toString())
+                account?.id?.let(::add)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) accounts.filter { h -> runCatching { tm?.getSubscriptionId(h) }.getOrNull() == s.subscriptionId }.forEach { add(it.id) }
+                // The card's ICCID (some phones write it in the call log); hidden from apps on recent Android: then empty.
+                @Suppress("DEPRECATION") runCatching { s.iccId }.getOrNull()?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+            Sim("SIM ${s.simSlotIndex + 1}" + if (name.isNotBlank()) " · $name" else "", s.subscriptionId, account?.id, aliases)
         }
     }
 

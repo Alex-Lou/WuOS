@@ -32,7 +32,21 @@ data class Call(
 data class CallGroup(val first: Call, val count: Int)
 
 /** A SIM card (for calls: its phone account id; for SMS: its subscription id). */
-data class Sim(val label: String, val subId: Int, val accountId: String?)
+data class Sim(
+    val label: String, val subId: Int, val accountId: String?,
+    /**
+     * Every other name the phone gives this SIM in its call log: phones differ (the phone account's id,
+     * the subscription id, the card's ICCID…), so a call is matched to its SIM whatever name it carries.
+     */
+    val aliases: Set<String> = emptySet(),
+) {
+    /** The call log's [account] is this SIM. An ICCID may be written with or without its last digit or an « F ». */
+    fun owns(account: String?): Boolean {
+        val a = account?.trim()?.ifEmpty { null } ?: return false
+        if (a == accountId || a == subId.toString() || a in aliases) return true
+        return aliases.any { it.length >= 10 && a.length >= 10 && (it.startsWith(a.trimEnd('F', 'f')) || a.startsWith(it.trimEnd('F', 'f'))) }
+    }
+}
 
 /** A conversation of the phone's SMS/MMS. */
 data class Conversation(

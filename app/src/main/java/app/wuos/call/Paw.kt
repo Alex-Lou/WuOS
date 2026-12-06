@@ -10,6 +10,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -59,7 +61,10 @@ internal val pawHangUp: Color get() = Wu.danger
 @Composable
 internal fun Paw(
     label: String, color: Color, hangUp: Boolean, pulse: Boolean, size: Dp = 108.dp,
-    enabled: Boolean = true, showLabel: Boolean = true, onClick: () -> Unit,
+    enabled: Boolean = true, showLabel: Boolean = true,
+    /** With two SIMs: the one this paw is for (« SIM 1 », « SIM 2 »), its number on the paw in its colour. */
+    sim: String? = null,
+    onClick: () -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -88,6 +93,19 @@ internal fun Paw(
                 tint = if (hangUp) Color.White else Color(0xFF0B231C),
                 modifier = Modifier.offset(size * 60 / 120 - icon / 2, size * 82 / 120 - icon / 2).size(icon).rotate(if (hangUp) 135f else 0f),
             )
+            // The SIM's number, big on a round tag at the paw's bottom right: which paw is which SIM, at a glance.
+            val digit = sim?.firstOrNull { it.isDigit() }
+            if (digit != null) {
+                val tag = size * 36 / 120
+                Box(
+                    Modifier.offset(size * 98 / 120 - tag / 2, size * 98 / 120 - tag / 2).size(tag)
+                        .background(app.wuos.ui.simColor(sim), androidx.compose.foundation.shape.CircleShape)
+                        .border(2.dp, Wu.bg, androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(digit.toString(), color = Color(0xFF14101A), fontFamily = Fonts.digits, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = (size.value * 20 / 120).sp)
+                }
+            }
         }
         if (showLabel) Text(label, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
     }
