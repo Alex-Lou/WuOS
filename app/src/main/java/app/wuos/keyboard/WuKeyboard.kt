@@ -222,6 +222,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         // The person's own words first (their names: never pushed away), then the dictionary.
+        // Where this person really touches the letters (learned here, kept on the phone).
+        override val touchModel: TouchModel get() = touch
+
         override fun likely(start: String): Int? {
             val s = speller ?: return null
             if (learned.starts(start)) return 20
@@ -324,6 +327,23 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The person's words and pairs (Learned), read with the dictionary; written when the keyboard closes. */
     private val learned = Learned()
+    /** Where this person really touches the letters: read once (off the main thread), kept when a field is left. */
+    private val touch = TouchModel()
+    private var touchRead = false
+    private fun touchFile() = java.io.File(filesDir, TouchModel.FILE)
+
+    private fun readTouch() {
+        if (touchRead) return
+        touchRead = true
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { touch.replaceWith(TouchModel.load(touchFile())) }
+    }
+
+    private fun saveTouch() {
+        touch.settle()
+        if (!touch.dirty) return
+        val file = touchFile()
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { touch.save(file) }
+    }
     @Volatile private var learnedAt = -1L
     private fun learnedFile() = java.io.File(filesDir, Learned.FILE)
 
@@ -364,7 +384,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     /** The kaomoji for what was just typed, on the bar (looked for on the phone only). */
     private fun lookKaomoji() {
         val data = kaoData ?: return
-        val before = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString() ?: return
+        // Known from our own last letter when it is (no question to the app), else asked once.
+        val before = justBefore?.toString() ?: currentInputConnection?.getTextBeforeCursor(40, 0)?.toString() ?: return
         state.kaomoji = Kaomoji.offer(data, before, cybwuji = editor in Kaomoji.CYB_APPS)
     }
 
@@ -409,9 +430,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val agreed = if (g != null && before != null) g.fix(before, word) else null
                 // The word ended with a plain slip (« jje » → je): written at once, as on an iPhone.
-                if (end != null && agreed == null && !s.isWord(word)) sure = s.sure(word, prev, learned) { isActive }
-                // Stopped as soon as the next letter comes (it no longer runs for nothing behind).
-                if (sure != null) emptyList() else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
+                // One search for both (the sure word, else the proposals); stopped as soon as the next letter comes.
+                if (end != null && agreed == null && !s.isWord(word)) {
+                    val (surely, found) = s.guess(word, prev, learned, 3) { isActive }
+                    sure = surely
+                    if (surely != null) emptyList() else (listOfNotNull(agreed) + found).distinct().take(3)
+                } else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
             }
             slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
             sure?.let { fixed ->
@@ -498,7 +522,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val at = clip?.description?.timestamp ?: 0L
         // Older than an hour: from before the keyboard was (re)started, not offered.
         if (clip != null && clip.itemCount > 0 && at !in gone && copies.none { it.at == at } && System.currentTimeMillis() - at < 60 * 60_000) {
-            val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            // Text only: a copy that points to a file is not read here (that would be I/O on the main thread).
+            val item = clip.getItemAt(0)
+            val text = (item.text?.toString() ?: if (item.uri == null) item.coerceToText(this)?.toString() else null).orEmpty()
             if (text.isNotBlank()) {
                 val sensitive = clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
                 copies.removeAll { it.text == text } // the same text again: moved first
@@ -519,7 +545,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     private fun showCopies() {
         val now = System.currentTimeMillis()
         copies.filter { it.sensitive && now - it.at > 60_000 }.forEach { gone += it.at; copies.remove(it) }
-        state.clips = copies.map { ClipItem(it.at, if (it.sensitive) "•••••" else it.text.trim().replace(Regex("\\s+"), " ").take(40)) }
+        state.clips = copies.map { ClipItem(it.at, if (it.sensitive) "•••••" else it.text.take(200).trim().replace(SPACES, " ").take(40)) }
     }
 
     /** The letters of a language chosen in Android: Spanish QWERTY for Spanish, else AZERTY. */
@@ -558,13 +584,15 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onCreate() {
         // If the keyboard crashes, Android silently goes back to its own: keep the error for Réglages.
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
-                java.io.File(filesDir, app.wuos.system.Device.KEYBOARD_CRASH)
-                    .writeText("${java.util.Date()}\n${android.util.Log.getStackTraceString(error).take(4000)}")
+        // Once per process, holding only the file (never this service: a keyboard restarted is let go).
+        if (!crashKept) {
+            crashKept = true
+            val file = java.io.File(applicationContext.filesDir, app.wuos.system.Device.KEYBOARD_CRASH)
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                runCatching { file.writeText("${java.util.Date()}\n${android.util.Log.getStackTraceString(error).take(4000)}") }
+                previous?.uncaughtException(thread, error)
             }
-            previous?.uncaughtException(thread, error)
         }
         super.onCreate()
         savedState.performRestore(null)
@@ -575,6 +603,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onDestroy() {
         clipboard()?.removePrimaryClipChangedListener(clipListener)
         if (learned.dirty) learned.save(learnedFile())
+        touch.settle(); if (touch.dirty) touch.save(touchFile())
         scope.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
@@ -622,6 +651,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         readLook()
+        readTouch()
         takeCopy()
         state.layout = layoutOf(imm()?.currentInputMethodSubtype)
         state.globe = true // always there: another language, or (held) another keyboard
@@ -677,6 +707,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         state.tuning = false
         state.holding = 0f
         saveLearned()
+        saveTouch()
     }
 
     // The cursor moved (a tap in the text, or our own typing): a capital if a sentence starts there.
@@ -699,3 +730,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         if (!ours && !selecting && correct && state.layout == Prefs.KeyboardLayout.AZERTY && state.proposal == null) lookAround()
     }
 }
+
+
+private val SPACES = Regex("\\s+")
+
+/** The keyboard's crash note is set up once per process (see onCreate). */
+@Volatile private var crashKept = false

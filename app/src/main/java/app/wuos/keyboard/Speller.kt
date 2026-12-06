@@ -81,8 +81,17 @@ class Speller private constructor(private val words: Array<String>, private val 
      * The one word [typed] surely meant, to write it at once (a plain slip:
      * « jje » → je): far likelier than anything else, else null (then only proposed).
      */
-    fun sure(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? {
+    fun sure(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? =
+        sureOf(scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }, typed)
+
+    /** At a word's end: the word surely meant (written at once), else up to [most] proposals; the search done once for both. */
+    fun guess(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Pair<String?, List<String>> {
         val ranked = scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }
+        val sure = sureOf(ranked, typed)
+        return if (sure != null) Pair(sure, emptyList()) else Pair(null, ranked.filter { it.value >= MIN_SCORE }.take(most).map { shaped(it.key, typed) })
+    }
+
+    private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String): String? {
         val first = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.value ?: Double.NEGATIVE_INFINITY
         if (' ' in first.key || first.value < SURE || first.value - second < SURE_GAP) return null
@@ -234,7 +243,8 @@ class Speller private constructor(private val words: Array<String>, private val 
         for (i in w.indices) {
             out += (w.removeRange(i, i + 1) to 2.5) // a letter too many
             if (i + 1 < w.length) out += (w.substring(0, i) + w[i + 1] + w[i] + w.substring(i + 2) to 2.0) // two swapped
-            val base = fold(w[i].toString()).firstOrNull() ?: w[i]
+            // A plain letter is its own base (no Normalizer for it: this runs for each of hundreds of candidates).
+            val base = if (w[i].code < 128) w[i] else fold(w[i].toString()).firstOrNull() ?: w[i]
             val around = neighbours(base)
             for ((k, c) in LETTERS.withIndex()) {
                 if (c == w[i]) continue

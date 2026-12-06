@@ -132,11 +132,14 @@ class Grammar private constructor(
             val verbs = ArrayList<Map<String, List<String>>>(5_000)
             val nounOf = HashMap<String, MutableList<Int>>(60_000)
             val verbOf = HashMap<String, MutableList<Int>>(160_000)
+            // The tags (« ms », « indpre:1s »…) are a few hundred, repeated on every line: one copy of each.
+            val pool = HashMap<String, String>(1_024)
+            fun shared(s: String) = pool.getOrPut(s) { s }
             reader.forEachLine { line ->
                 if (line.isEmpty() || line.startsWith("#")) return@forEachLine
                 val parts = line.split('\t')
                 if (parts.size < 3) return@forEachLine
-                val entries = parts.drop(2).mapNotNull { e -> e.indexOf(':').takeIf { it > 0 }?.let { e.substring(0, it) to e.substring(it + 1) } }
+                val entries = parts.drop(2).mapNotNull { e -> e.indexOf(':').takeIf { it > 0 }?.let { e.substring(0, it) to shared(e.substring(it + 1)) } }
                 when (parts[0]) {
                     "N", "A" -> {
                         val i = nouns.size
@@ -145,7 +148,7 @@ class Grammar private constructor(
                     }
                     "V" -> {
                         val i = verbs.size
-                        verbs += entries.associate { (f, tags) -> f to tags.split('|') }
+                        verbs += entries.associate { (f, tags) -> f to tags.split('|').map(::shared) }
                         entries.forEach { (f, _) -> verbOf.getOrPut(f) { ArrayList(1) }.add(i) }
                     }
                 }

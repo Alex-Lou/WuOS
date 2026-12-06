@@ -43,6 +43,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -102,6 +103,8 @@ interface Typist {
     fun likely(start: String): Int? = null
     /** Writes [choice] (a kaomoji or a Cybwuji code of the bar) instead of what it answers to. */
     fun pickKaomoji(choice: String) {}
+    /** Where this person really touches the letters (learned as they type); null: not learned here (a preview). */
+    val touchModel: TouchModel? get() = null
     /** The keyboard's other language (🌐). */
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
@@ -239,6 +242,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
+    // The touch is read a little higher than the finger (lift, below): the same for what TouchModel learns.
+    val liftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 5.dp.toPx() }
 
     val touches = remember { mutableMapOf<PointerId, Touch>() }
     // The last finger down on a letter: when, where (a screen may see one finger as two).
@@ -260,7 +265,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     LaunchedEffect(Unit) {
         snapshotFlow { drops.size }.collect {
             var last = 0L
-            while (drops.isNotEmpty() || sparks.alive || sparks.driftUntil > now) withFrameMillis { t ->
+            // The slow drift after a burst only for the styles that have one (the others: nothing to move, no frame).
+            while (drops.isNotEmpty() || sparks.alive || (lookState.value.drift != null && sparks.driftUntil > now)) withFrameMillis { t ->
                 val frames = if (last == 0L) 1f else ((t - last) / 16.67f).coerceIn(0f, 3f)
                 last = t
                 now = t
@@ -289,6 +295,15 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         if (t.done) return
         t.done = true
         val key = t.placed?.key ?: return
+        // Where the finger landed on a letter (kept for TouchModel until the next key confirms it); any other key confirms the last one.
+        val habit = typist.touchModel
+        val k = t.placed
+        if (habit != null && k != null) {
+            if (key.kind == Kind.CHAR && state.page == Page.LETTERS && !t.long && key.text.length == 1) {
+                val unit = Keys.unitOf(placed.filter { it.key.kind == Kind.CHAR })
+                habit.touched(key.text[0], (t.x - k.centerX) / unit, (t.y - liftPx - k.centerY) / k.height)
+            } else habit.settle()
+        }
         when (key.kind) {
             Kind.CHAR -> {
                 val p = popup
@@ -351,10 +366,14 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     tap()
                                     // Typing fast: the key still held is written now, before this one.
                                     touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
-                                    // The letter meant: near a border, the one that goes on with a word (on the letters only).
-                                    val so = if (state.page == Page.LETTERS) typist.wordSoFar() else ""
-                                    val hit = if (so.isEmpty()) Keys.under(placed, pos.x, pos.y, lift)
-                                    else Keys.aim(placed, pos.x, pos.y, lift) { c -> typist.likely(so + c.lowercaseChar()) }
+                                    // The letter meant, on the letters: where this person really touches each one (TouchModel),
+                                    // and near a border the one that goes on with a word (or starts one).
+                                    val hit = if (state.page != Page.LETTERS) Keys.under(placed, pos.x, pos.y, lift) else {
+                                        val so = typist.wordSoFar()
+                                        val habit = typist.touchModel
+                                        Keys.aim(placed, pos.x, pos.y, lift, likely = { c -> typist.likely(so + c.lowercaseChar()) },
+                                            offset = { c -> habit?.offset(c) ?: Keys.NO_OFFSET })
+                                    }
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t
                                     drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)
@@ -369,6 +388,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     if (hit != null) pressed += hit
                                     when (hit?.key?.kind) {
                                         Kind.DELETE -> {
+                                            typist.touchModel?.erased() // the letter just written was a slip: its touch is not learned
                                             typist.delete()
                                             t.job = scope.launch {
                                                 delay(420)
@@ -485,7 +505,9 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                 }
             },
     ) {
-        Canvas(Modifier.matchParentSize()) {
+        // The keys in a layer of their own: redrawn only when they change (a key pressed, the look),
+        // not at each frame of the drops and particles drawn over them.
+        Canvas(Modifier.matchParentSize().graphicsLayer()) {
         val gx = (GAP_X - look.grow.dp).toPx()
         val gy = (GAP_Y - look.grow.dp).toPx()
         val r = CornerRadius((look.corner?.dp ?: RADIUS).toPx())
@@ -602,7 +624,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         }
 
         }
-        Canvas(Modifier.matchParentSize()) {
+        // The drops and particles, in their own layer too: their frames redraw only them.
+        Canvas(Modifier.matchParentSize().graphicsLayer()) {
         val gx = (GAP_X - look.grow.dp).toPx()
         val gy = (GAP_Y - look.grow.dp).toPx()
         val r = CornerRadius(RADIUS.toPx())
