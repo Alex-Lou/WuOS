@@ -65,12 +65,14 @@ private val sources = listOf(
     Source(
         "Google, sur ce téléphone", best = true,
         steps = listOf(
-            "Touchez « Ouvrir » : les réglages des mots de passe d'Android s'ouvrent.",
-            "Touchez Google (ou ⚙ à côté), puis ⚙ Paramètres.",
-            "« Exporter les mots de passe », puis « Exporter » (Android demande l'empreinte).",
-            "Dans « Partager », choisissez « WuOS · Mots de passe » : la liste à cocher s'ouvre ici.",
+            "Touchez « Ouvrir » : « Services Google » s'ouvre (sinon : Paramètres du téléphone › Google).",
+            "En haut, touchez « Tous les services ».",
+            "Descendez jusqu'à « Saisie automatique et mots de passe », puis touchez « Saisie automatique avec Google ».",
+            "Touchez « Gestionnaire de mots de passe Google ».",
+            "Touchez ⚙ (Paramètres, en haut), puis « Exporter les mots de passe » › « Exporter ». Le téléphone demande votre empreinte ou votre code.",
+            "Dans la liste « Partager », choisissez « WuOS · Mots de passe » : la liste à cocher s'ouvre ici.",
         ),
-        button = "Ouvrir", opens = Opens.PASSWORD_SETTINGS,
+        button = "Ouvrir Services Google", opens = Opens.PASSWORD_SETTINGS,
     ),
     Source(
         "Chrome, sur ce téléphone",
@@ -99,8 +101,9 @@ private val sources = listOf(
 private fun open(context: Context, opens: Opens): Boolean = runCatching {
     val intent = when (opens) {
         // Android 14+: « Mots de passe, clés d'accès et comptes », where Google's manager is one touch away.
-        // (Its name is public from Android 15; tried from 14, else the settings: see the fallback below.)
-        Opens.PASSWORD_SETTINGS -> if (Build.VERSION.SDK_INT >= 34) Intent("android.settings.CREDENTIAL_PROVIDER") else Intent(Settings.ACTION_SETTINGS)
+        // « Services Google » (Google's own settings screen), where its password manager is; if this phone
+        // has none under that name, Android's settings (the fallback below), where « Google » is a line.
+        Opens.PASSWORD_SETTINGS -> Intent("com.google.android.gms.settings.GOOGLE_SETTINGS").setPackage("com.google.android.gms")
         Opens.CHROME -> context.packageManager.getLaunchIntentForPackage("com.android.chrome") ?: return@runCatching false
         Opens.WEB -> Intent(Intent.ACTION_VIEW, Uri.parse("https://passwords.google.com/options")).setPackage("com.android.chrome")
             .takeIf { it.resolveActivity(context.packageManager) != null } ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://passwords.google.com/options"))
