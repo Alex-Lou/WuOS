@@ -4,6 +4,10 @@
     <!-- Only to look for a newer WuPad (apps.memocat.fr) and MemoChat's kaomoji list (memocat.fr).
          What is typed never leaves the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Its own updates: downloaded, checked, then installed through Android (asked once). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -24,6 +28,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- About every 15 minutes: a newer WuPad on our server? (a notification, nothing installed by itself) -->
+        <service
+            android:name="app.wupad.UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Android's answer about an update: its « Installer » window, or how it went. -->
+        <receiver
+            android:name="app.wupad.UpdateResult"
+            android:exported="false" />
 
         <!-- The keyboard itself: WuOS's, the same files. Used only once chosen in Android's settings. -->
         <service

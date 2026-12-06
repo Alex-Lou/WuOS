@@ -76,6 +76,7 @@ import app.wuos.ui.MiniKeys
 import app.wuos.ui.Wu
 import app.wuos.ui.applyLook
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * WuPad's one screen. The first time: the guide, step by step (switch it on
@@ -84,12 +85,22 @@ import kotlinx.coroutines.delay
  * left it), its settings, the guide again, and the way back to the old keyboard.
  */
 class WuPadActivity : ComponentActivity() {
+    /** Opened from the « Nouvelle version » notification: install it at once. */
+    private val updateAsked = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         applyLook(Setup.keyboardPrefs(this))
         Setup.firstLook(this)
-        setContent { WuPad() }
+        Updater.schedule(this)
+        updateAsked.value = intent?.getBooleanExtra(Updater.EXTRA_UPDATE, false) == true
+        setContent { WuPad(updateAsked) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(Updater.EXTRA_UPDATE, false)) updateAsked.value = true
     }
 }
 
@@ -97,8 +108,10 @@ class WuPadActivity : ComponentActivity() {
 private enum class Step { WELCOME, SWITCH_ON, CHOOSE, TRY, SETTINGS }
 
 @Composable
-private fun WuPad() {
+private fun WuPad(updateAsked: androidx.compose.runtime.MutableState<Boolean>) {
     val context = LocalContext.current
+    // Android 13+: WuPad's notifications (its updates) are asked once, at the end of the guide.
+    val notifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var guiding by remember { mutableStateOf(!Setup.guided(context)) }
     var step by remember { mutableStateOf(Step.WELCOME) }
     var enabled by remember { mutableStateOf(Setup.enabled(context)) }
@@ -122,9 +135,12 @@ private fun WuPad() {
             BackHandler(enabled = step != Step.WELCOME) { step = Step.entries[step.ordinal - 1] }
             Guide(step, enabled, chosen,
                 next = { step = it },
-                done = { Setup.setGuided(context, true); guiding = false })
+                done = {
+                    Setup.setGuided(context, true); guiding = false
+                    if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                })
         } else {
-            Home(enabled, chosen, onGuide = { step = Step.WELCOME; guiding = true })
+            Home(enabled, chosen, updateAsked, onGuide = { step = Step.WELCOME; guiding = true })
         }
     }
 }
@@ -208,10 +224,32 @@ private fun Progress(at: Int) = Row(Modifier.fillMaxWidth(), horizontalArrangeme
 // ───────────────────────────── Every day ──
 
 @Composable
-private fun Home(enabled: Boolean, chosen: Boolean, onGuide: () -> Unit) {
+private fun Home(enabled: Boolean, chosen: Boolean, updateAsked: androidx.compose.runtime.MutableState<Boolean>, onGuide: () -> Unit) {
     val context = LocalContext.current
-    var update by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { update = Setup.newer() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var update by remember { mutableStateOf<Updater.Latest?>(null) }
+    /** -1: not started; 0..100: downloading; 101: handed to Android. */
+    var progress by remember { mutableIntStateOf(-1) }
+    var needsAllow by remember { mutableStateOf(false) }
+    fun go(latest: Updater.Latest) {
+        if (progress in 0..100) return
+        if (!Updater.allowed(context)) { needsAllow = true; Updater.askAllow(context); return }
+        needsAllow = false
+        progress = 0
+        scope.launch {
+            val ok = Updater.install(context, latest) { progress = it }
+            progress = if (ok) 101 else -1
+        }
+    }
+    LifecycleResumeEffect(Unit) {
+        scope.launch {
+            update = Updater.newer()
+            val u = update
+            // From the notification, or back from Android's « Autoriser » page: carry on by itself.
+            if (u != null && (updateAsked.value || (needsAllow && Updater.allowed(context)))) { updateAsked.value = false; go(u) }
+        }
+        onPauseOrDispose { }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Glyph(44)
@@ -222,9 +260,12 @@ private fun Home(enabled: Boolean, chosen: Boolean, onGuide: () -> Unit) {
             enabled -> Status(Color(0xFFFBBF24), "Un autre clavier est choisi.", "Android utilise un autre clavier en ce moment.", "Remettre WuPad") { Setup.openPicker(context) }
             else -> Status(Color(0xFFFBBF24), "WuPad est éteint dans Android.", "Une mise à jour d'Android l'a peut-être éteint.", "Le rallumer") { Setup.openKeyboardList(context) }
         }
-        update?.let { url ->
-            Status(Color(0xFFFBBF24), "Nouvelle version prête", "Touche pour la télécharger, puis « Installer ». Tes réglages sont gardés.", "Télécharger") {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        update?.let { latest ->
+            when {
+                progress in 0..100 -> Status(Wu.teal, "Téléchargement… $progress %", "Puis Android demande « Installer ». Tes réglages sont gardés.", null, null)
+                progress == 101 -> Status(Wu.teal, "Presque fini", "Touche « Installer » dans la fenêtre d'Android. WuPad redémarre à jour.", null, null)
+                needsAllow -> Status(Color(0xFFFBBF24), "Une seule fois : autoriser WuPad", "Dans la page d'Android, allume « Autoriser cette source », puis reviens ici : ça continue tout seul.", "Ouvrir") { Updater.askAllow(context) }
+                else -> Status(Color(0xFFFBBF24), "Nouvelle version prête", "Un toucher : WuPad la télécharge, la vérifie, puis Android demande « Installer ». Tes réglages sont gardés.", "Mettre à jour") { go(latest) }
             }
         }
         Section("Essayer")

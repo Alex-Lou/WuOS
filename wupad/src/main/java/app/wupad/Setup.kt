@@ -4,20 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
-import app.wuos.BuildConfig
 import app.wuos.home.JsonStore
 import app.wuos.home.Prefs
 import app.wuos.keyboard.ColourMode
 import app.wuos.keyboard.KeyboardChoice
 import app.wuos.keyboard.KeyboardStyle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Where WuPad stands in Android: switched on in the list of keyboards
@@ -73,25 +64,5 @@ object Setup {
     fun firstLook(context: Context) {
         if (java.io.File(context.filesDir, "keyboard.json").exists()) return
         KeyboardChoice.save(context, KeyboardChoice(style = KeyboardStyle.PAWS, colours = ColourMode.ORIGINAL))
-    }
-
-    // ── Updates: our server, as for our other apps ──
-
-    private const val SERVER = "https://apps.memocat.fr/wupad/"
-
-    /** A newer WuPad on our server: its APK's address; null if none (or no network, or a local build). */
-    suspend fun newer(): String? = withContext(Dispatchers.IO) {
-        if (!BuildConfig.FROM_CI) return@withContext null
-        runCatching {
-            val c = URL(SERVER + "latest.json").openConnection() as HttpURLConnection
-            c.connectTimeout = 5000; c.readTimeout = 5000
-            try {
-                if (c.responseCode != 200) return@runCatching null
-                val o = Json.parseToJsonElement(c.inputStream.bufferedReader().readText()).jsonObject
-                val build = o["build"]?.jsonPrimitive?.int ?: return@runCatching null
-                val apk = o["apk"]?.jsonPrimitive?.content?.takeIf { Regex("^[A-Za-z0-9._-]+\\.apk$").matches(it) } ?: return@runCatching null
-                if (build > BuildConfig.BUILD_NUMBER) SERVER + apk else null
-            } finally { c.disconnect() }
-        }.getOrNull()
     }
 }
