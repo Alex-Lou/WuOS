@@ -19,6 +19,18 @@ class JmapTest {
         assertEquals("https://mail.memocat.fr/jmap/", Jmap.session("""{"apiUrl":"https://vm/jmap/","primaryAccounts":{"urn:ietf:params:jmap:mail":"a1"}}""", "https://mail.memocat.fr")?.apiUrl)
     }
 
+    @Test fun pushOnOurServer() {
+        val s = Jmap.session(
+            """{"apiUrl":"https://vm/jmap/","eventSourceUrl":"https://vm/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}","primaryAccounts":{"urn:ietf:params:jmap:mail":"a1"}}""",
+            "https://mail.memocat.fr",
+        )!!
+        assertEquals("https://mail.memocat.fr/jmap/eventsource/?types=*&closeafter=no&ping=60", Jmap.pushUrl(s.eventSourceUrl))
+        assertEquals("", Jmap.session("""{"apiUrl":"/jmap/","primaryAccounts":{"urn:ietf:params:jmap:mail":"a1"}}""", "https://x")!!.eventSourceUrl)
+        assertTrue(Jmap.isChange("""data: {"@type":"StateChange","changed":{"a1":{"Email":"s2"}}}"""))
+        assertFalse(Jmap.isChange("""data: {"interval":60}"""))
+        assertFalse(Jmap.isChange("event: state"))
+    }
+
     @Test fun requestShape() {
         val r = Jmap.json.parseToJsonElement(Jmap.request(*Jmap.list("a1", "inbox1", null))).jsonObject
         val calls = r["methodCalls"]!!.jsonArray

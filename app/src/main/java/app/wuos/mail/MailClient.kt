@@ -1,6 +1,7 @@
 package app.wuos.mail
 
 import kotlinx.serialization.json.JsonObject
+import okhttp3.Call
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -32,6 +33,25 @@ class MailClient(private val login: MailAccount.Login) {
     fun call(vararg calls: Triple<String, JsonObject, String>): Map<String, JsonObject> =
         Jmap.answers(post(session().apiUrl, Jmap.request(*calls)))
 
+    /**
+     * Listens to the server's changes (JMAP push): [onChange] at each one, until the link
+     * breaks, [stop] says so, or the call is cancelled ([Call] given to [onOpen]). Blocking.
+     */
+    fun listen(onOpen: (Call) -> Unit, stop: () -> Boolean, onChange: () -> Unit) {
+        val url = session().eventSourceUrl.ifEmpty { throw IOException("no push") }
+        val call = push.newCall(Request.Builder().url(Jmap.pushUrl(url)).header("Authorization", auth).header("Accept", "text/event-stream").build())
+        onOpen(call)
+        call.execute().use { r ->
+            if (r.code == 401 || r.code == 403) throw MailError("unauthorized", "Adresse ou mot de passe refusé")
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            val source = r.body?.source() ?: throw IOException("empty")
+            while (!stop()) {
+                val line = source.readUtf8Line() ?: break
+                if (Jmap.isChange(line)) onChange()
+            }
+        }
+    }
+
     private fun get(url: String) = run(Request.Builder().url(url).header("Authorization", auth).build())
 
     private fun post(url: String, body: String) =
@@ -56,5 +76,8 @@ class MailClient(private val login: MailAccount.Login) {
             .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(false) // never send the password elsewhere
             .build()
+
+        /** The push link: kept open, a ping each minute, so silence past two minutes means it broke. */
+        private val push = http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build()
     }
 }

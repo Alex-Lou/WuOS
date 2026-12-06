@@ -46,8 +46,8 @@ data class Mail(
 /** Who sends: the account's identity (its address and name). */
 data class Identity(val id: String, val name: String, val email: String)
 
-/** Where the account's mail lives, once logged in (the JMAP session). */
-data class Session(val apiUrl: String, val accountId: String)
+/** Where the account's mail lives, once logged in (the JMAP session); [eventSourceUrl]: where the server tells of changes (may be empty). */
+data class Session(val apiUrl: String, val accountId: String, val eventSourceUrl: String = "")
 
 /**
  * The words WuMail says to the mail server (JMAP, RFC 8620 and 8621, what
@@ -67,9 +67,16 @@ object Jmap {
         val account = o["primaryAccounts"]?.jsonObject?.str(MAIL) ?: return null
         // Always on the server logged in to (the password goes nowhere else): a path is put on it, and so is
         // an address naming another host (a server knowing itself by an inside name, « https://vm/jmap/ »).
-        val path = Regex("""^https?://[^/]+""").replace(api, "")
-        return Session(base.trimEnd('/') + "/" + path.trimStart('/'), account)
+        fun here(url: String) = base.trimEnd('/') + "/" + Regex("""^https?://[^/]+""").replace(url, "").trimStart('/')
+        return Session(here(api), account, o.str("eventSourceUrl")?.let(::here).orEmpty())
     }
+
+    /** The push address from the session's template: every change, kept open, a ping each minute (RFC 8620 §7.3). */
+    fun pushUrl(template: String): String =
+        template.replace("{types}", "*").replace("{closeafter}", "no").replace("{ping}", "60")
+
+    /** A line of the push stream that tells of a change (not a ping). */
+    fun isChange(line: String): Boolean = line.startsWith("data:") && "\"changed\"" in line
 
     /** One request with several method calls: each `[name, arguments, tag]`. */
     fun request(vararg calls: Triple<String, JsonObject, String>): String = buildJsonObject {

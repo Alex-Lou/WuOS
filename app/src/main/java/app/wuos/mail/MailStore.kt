@@ -131,6 +131,7 @@ class MailStore(context: Context) {
             bind(login, c)
         }
         withContext(Dispatchers.IO) { MailWatch.schedule(app) }
+        MailPush.accountsChanged(app)
         refresh()
         return true
     }
@@ -143,6 +144,7 @@ class MailStore(context: Context) {
             cacheFile.delete()
             app.deleteSharedPreferences(binName(gone))
             MailWatch.stop(app, gone)
+            MailPush.accountsChanged(app)
             val login = next?.let { account.login(it) }
             bind(login, login?.let { runCatching { MailClient(it) }.getOrNull() })
         }

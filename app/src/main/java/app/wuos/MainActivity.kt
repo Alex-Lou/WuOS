@@ -126,6 +126,17 @@ class MainActivity : ComponentActivity() {
         if (other == null || runCatching { startActivity(other) }.isFailure) Installed.start(this, Device.homeSettings)
     }
 
+    // New mail at once while WuOS is on screen (the server tells of it); off screen, the 15-minute look.
+    override fun onStart() {
+        super.onStart()
+        if (!rescue) app.wuos.mail.MailPush.start(this)
+    }
+
+    override fun onStop() {
+        app.wuos.mail.MailPush.stop()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         if (rescue) return

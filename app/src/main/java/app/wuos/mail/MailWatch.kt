@@ -81,7 +81,7 @@ object MailWatch {
         logins.forEach { login -> runCatching { check(context, login, many = logins.size > 1) } }
     }
 
-    private fun check(context: Context, login: MailAccount.Login, many: Boolean) {
+    internal fun check(context: Context, login: MailAccount.Login, many: Boolean) {
         val client = MailClient(login)
         val s = client.session()
         val inbox = Jmap.readMailboxes(client.call(Jmap.mailboxes(s.accountId)).getValue("mb")).firstOrNull { it.role == "inbox" } ?: return
