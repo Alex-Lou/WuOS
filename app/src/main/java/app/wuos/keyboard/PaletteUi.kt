@@ -57,22 +57,22 @@ internal fun PaletteCard(p: KeyPalette, on: Boolean, ink: Color, ring: Color, mo
     }
 }
 
-/** Any colour: its hue on a rainbow track, then how light it is. Each move gives the colour ([onPick]). */
+/** Any colour: its hue on a rainbow track, then how light it is. Each move gives the colour ([onPick], to see it), the finger lifted says it is chosen ([onDone]). */
 @Composable
-internal fun FreeColour(hue: Float, light: Float, ink: Color, accent: Color, onPick: (hue: Float, light: Float) -> Unit) {
+internal fun FreeColour(hue: Float, light: Float, ink: Color, accent: Color, onDone: () -> Unit = {}, onPick: (hue: Float, light: Float) -> Unit) {
     Column {
         Text("Teinte", color = ink.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 12.sp)
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(12.dp).clip(RoundedCornerShape(6.dp))
                 .background(Brush.horizontalGradient(listOf(0f, 60f, 120f, 180f, 240f, 300f, 360f).map { Color(KeyPalettes.hsl(it % 360f, 0.55f, 0.85f).toInt()) })))
-            Slider(hue, { onPick(it, light) }, valueRange = 0f..359f,
+            Slider(hue, { onPick(it, light) }, valueRange = 0f..359f, onValueChangeFinished = onDone,
                 colors = SliderDefaults.colors(thumbColor = Color(KeyPalettes.hsl(hue, light).toInt()), activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
         }
         Text("Clarté", color = ink.copy(alpha = 0.7f), fontFamily = Fonts.body, fontSize = 12.sp)
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(12.dp).clip(RoundedCornerShape(6.dp))
                 .background(Brush.horizontalGradient(listOf(0.08f, 0.5f, 0.96f).map { Color(KeyPalettes.hsl(hue, it).toInt()) })))
-            Slider(light, { onPick(hue, it) }, valueRange = 0.08f..0.96f,
+            Slider(light, { onPick(hue, it) }, valueRange = 0.08f..0.96f, onValueChangeFinished = onDone,
                 colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
         }
     }

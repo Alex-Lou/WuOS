@@ -114,6 +114,11 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
             keyboard = c
             app.wuos.keyboard.KeyboardChoice.save(context, c)
         }
+        // A slider moving: seen at once, saved only when the finger lifts (one write, not one per move).
+        val showKeyboard = { c: app.wuos.keyboard.KeyboardChoice ->
+            keyboardChange = app.wuos.keyboard.Layer.change(keyboardChange.n + 1, keyboard, c)
+            keyboard = c
+        }
         if (open == "keyboard") {
             app.wuos.keyboard.KeyboardStudio(
                 keyboard, keyboardChange,
@@ -235,7 +240,7 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
                 Toggle("Dessins des apps aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
             }
 
-            KeyboardCategory(open == "keyboard", keyboard, setKeyboard) { toggle("keyboard") }
+            KeyboardCategory(open == "keyboard", keyboard, setKeyboard, showKeyboard) { toggle("keyboard") }
 
             Category(WuIcons.widgets, "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
                 Widget(WuIcons.clock, "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
@@ -1015,7 +1020,10 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
  * (see KeyboardChoice).
  */
 @Composable
-private fun KeyboardCategory(open: Boolean, choice: app.wuos.keyboard.KeyboardChoice, set: (app.wuos.keyboard.KeyboardChoice) -> Unit, onToggle: () -> Unit) {
+private fun KeyboardCategory(
+    open: Boolean, choice: app.wuos.keyboard.KeyboardChoice, set: (app.wuos.keyboard.KeyboardChoice) -> Unit,
+    show: (app.wuos.keyboard.KeyboardChoice) -> Unit, onToggle: () -> Unit,
+) {
     fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.colours, choice.own)
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · ${choice.colours.label.lowercase()}", open, onToggle) {
         Block(1, "Style", choice.style.label) {
@@ -1042,7 +1050,7 @@ private fun KeyboardCategory(open: Boolean, choice: app.wuos.keyboard.KeyboardCh
             Hint(choice.colours.hint)
             // The palettes, whatever the mode: one touch puts its colours on (« Les miennes »).
             KeyboardPalettes(choice) { set(it) }
-            if (choice.colours == app.wuos.keyboard.ColourMode.MINE) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
+            if (choice.colours == app.wuos.keyboard.ColourMode.MINE) OwnColoursEditor(choice.own, { show(choice.copy(own = it)) }) { set(choice.copy(own = it)) }
         }
         Hint("Dans le clavier : appui long sur ☺ pour le style suivant, 3 secondes sur espace pour ces réglages.")
     }
@@ -1121,11 +1129,12 @@ private fun KeyboardPalettes(choice: app.wuos.keyboard.KeyboardChoice, set: (app
  * a touch.
  */
 @Composable
-private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.wuos.keyboard.OwnColours) -> Unit) {
+private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onShow: (app.wuos.keyboard.OwnColours) -> Unit, onChange: (app.wuos.keyboard.OwnColours) -> Unit) {
     // The colour being changed: "bg1", "bg2", "keys", "o1", "o2" (outlines), "p1", "p2", or none.
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     fun colourOf(slot: String) = when (slot) { "bg1" -> own.bg1; "bg2" -> own.bg2; "keys" -> own.keys; "o1" -> own.outline; "o2" -> own.outline2; "p1" -> own.particles; else -> own.particles2 } ?: 0xFF59D2C3
-    fun put(slot: String, c: Long) = onChange(when (slot) {
+    // [save]: false while a slider moves (seen, not yet written).
+    fun put(slot: String, c: Long, save: Boolean = true) = (if (save) onChange else onShow)(when (slot) {
         "bg1" -> own.copy(bg1 = c); "bg2" -> own.copy(bg2 = c); "keys" -> own.copy(keys = c); "o1" -> own.copy(outline = c); "o2" -> own.copy(outline2 = c); "p1" -> own.copy(particles = c); else -> own.copy(particles2 = c)
     })
     @Composable
@@ -1140,7 +1149,7 @@ private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.w
             }
             Text(if (editing in slots) "Choisis-la ci-dessous" else "Touche une pastille pour la changer", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
         }
-        slots.firstOrNull { it == editing }?.let { slot -> ColourChoice(slot, colourOf(slot)) { put(slot, it) } }
+        slots.firstOrNull { it == editing }?.let { slot -> ColourChoice(slot, colourOf(slot), { put(slot, it, save = false) }) { put(slot, it) } }
     }
 
     OwnLine("Fond")
@@ -1212,16 +1221,18 @@ private fun OwnColoursEditor(own: app.wuos.keyboard.OwnColours, onChange: (app.w
 
 /** The colours of one dot: by family (dark, soft, vivid), then any colour (hue and lightness). */
 @Composable
-private fun ColourChoice(slot: String, current: Long, onPick: (Long) -> Unit) {
+private fun ColourChoice(slot: String, current: Long, onTry: (Long) -> Unit, onPick: (Long) -> Unit) {
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wu.elev2).padding(12.dp)) {
         listOf("Sombres" to app.wuos.keyboard.KeyPalettes.DARK, "Douces" to app.wuos.keyboard.KeyPalettes.SOFT, "Vives" to app.wuos.keyboard.KeyPalettes.VIVID).forEach { (name, colours) ->
             Text(name, color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
             ColorChoices(current, colours, onPick)
         }
         Text("Libre", color = Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
-        // Started from the colour of the dot; then each move gives the colour.
+        // Started from the colour of the dot; each move shows the colour, the finger lifted keeps it.
         var hl by remember(slot) { mutableStateOf(app.wuos.keyboard.KeyPalettes.hueLight(current)) }
-        app.wuos.keyboard.FreeColour(hl.first, hl.second, Wu.text, Wu.teal) { h, l -> hl = h to l; onPick(app.wuos.keyboard.KeyPalettes.hsl(h, l)) }
+        app.wuos.keyboard.FreeColour(hl.first, hl.second, Wu.text, Wu.teal, onDone = { onPick(app.wuos.keyboard.KeyPalettes.hsl(hl.first, hl.second)) }) { h, l ->
+            hl = h to l; onTry(app.wuos.keyboard.KeyPalettes.hsl(h, l))
+        }
     }
 }
 
