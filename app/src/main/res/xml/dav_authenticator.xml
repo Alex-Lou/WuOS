@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The account « WuOS · memocat.fr » in Android's accounts (contacts on our own server). -->
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="app.wuos.dav"
+    android:icon="@mipmap/ic_launcher"
+    android:smallIcon="@mipmap/ic_launcher"
+    android:label="WuOS · memocat.fr" />

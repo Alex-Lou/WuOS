@@ -109,6 +109,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                         SmsSettings()
                     }
                 }
+                at("contacts").let { f -> ContactsSettings(f.open, f.toggle) }
                 // Only on the admin's phone (see SecurityStore.admin).
                 if (model.security.admin) at("memocat").let { f ->
                     val security = model.security

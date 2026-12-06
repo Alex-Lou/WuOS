@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The WuOS account's contacts can be edited in any contacts app. -->
+<ContactsAccountType xmlns:android="http://schemas.android.com/apk/res/android" />

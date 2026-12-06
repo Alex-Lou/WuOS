@@ -58,6 +58,10 @@
     <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
     <!-- « Mots de passe »: the fingerprint (or the phone's code) before a password is shown or filled. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Contacts on our own server: the WuOS account and its sync (Réglages › Contacts et agenda). -->
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_SYNC_STATS" />
 
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
@@ -163,6 +167,26 @@
 
         <!-- « Mots de passe »: WuOS as Android's password filler, in place of Google, once chosen in
              Android's settings. Its own process: if it fails, WuOS's home never does. Nothing leaves the phone. -->
+        <!-- Contacts on our own server (CardDAV, mail.memocat.fr): the account, and its sync in its own process. -->
+        <service
+            android:name=".dav.DavAuthenticatorService"
+            android:exported="true"
+            android:process=":sync">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/dav_authenticator" />
+        </service>
+        <service
+            android:name=".dav.ContactsSyncService"
+            android:exported="true"
+            android:process=":sync">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/dav_contacts_sync" />
+            <meta-data android:name="android.provider.CONTACTS_STRUCTURE" android:resource="@xml/contacts" />
+        </service>
         <service
             android:name=".passwords.WuAutofill"
             android:exported="true"
