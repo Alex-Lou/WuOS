@@ -190,6 +190,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startedAsHome = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+        // A new install: the guide (decided once, before anything of WuOS is written).
+        app.wuos.ui.Guide.decide(this)
         // A newer build: a fresh start, out of rescue.
         Safety.newBuild(this, BuildConfig.BUILD_NUMBER)
         rescue = Safety.inRescue(this)
@@ -331,6 +333,12 @@ class MainActivity : ComponentActivity() {
                             booted = true
                             splash = false
                         }
+                        return@WuBackground
+                    }
+
+                    // The guide (a new install, or « Refaire le guide »): over everything until it ends.
+                    if (app.wuos.ui.Guide.open) {
+                        app.wuos.ui.GuideScreen(model)
                         return@WuBackground
                     }
 

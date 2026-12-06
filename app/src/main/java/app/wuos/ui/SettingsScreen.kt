@@ -322,6 +322,7 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit, fold: Fold) {
         }
         // Also: three quick taps just under the wolf (top right of the home) show a small cross that does the same.
         Line("Quitter WuOS (revenir à l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
+        Line("Refaire le guide d'installation", color = Wu.text2) { app.wuos.ui.Guide.restart(context) }
         SafetyTests()
     }
 }

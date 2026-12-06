@@ -1,0 +1,279 @@
+package app.wuos.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.view.autofill.AutofillManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.wuos.apps.Family
+import app.wuos.system.Device
+
+/**
+ * WuOS's guide, the first time (a new install only; again from Réglages):
+ * a word to welcome her, Miko who walks her through, Android's settings one
+ * at a time (each « Oui » or « Plus tard », its state read again on each
+ * return), the way back to Android shown and tried, and the end. Its step is
+ * kept: if Android restarts WuOS meanwhile (becoming the home screen does),
+ * it carries on where it was. Nothing is changed without a touch of hers.
+ */
+object Guide {
+    private fun prefs(context: Context) = context.getSharedPreferences("guide", Context.MODE_PRIVATE)
+
+    /** Shown now (Compose state: Réglages › « Refaire le guide » opens it at once). */
+    var open by mutableStateOf(false)
+
+    /**
+     * Once, at WuOS's very first start: a new install (no settings, no home
+     * written yet) is guided; an install already in use is not (its guide
+     * stays a touch away in Réglages). Called before anything is written.
+     */
+    fun decide(context: Context) {
+        val p = prefs(context)
+        if (!p.contains("decided")) {
+            val fresh = !java.io.File(context.filesDir, "prefs.json").exists() && !java.io.File(context.filesDir, "layout.json").exists()
+            p.edit().putBoolean("decided", true).putBoolean("done", !fresh).apply()
+        }
+        open = !p.getBoolean("done", true)
+    }
+
+    fun step(context: Context) = prefs(context).getInt("step", 0)
+    fun setStep(context: Context, step: Int) = prefs(context).edit().putInt("step", step).apply()
+
+    fun finish(context: Context) { prefs(context).edit().putBoolean("done", true).putInt("step", 0).apply(); open = false }
+
+    fun restart(context: Context) { prefs(context).edit().putBoolean("done", false).putInt("step", 0).apply(); open = true }
+
+    /** Her word of welcome (« Partager mon look » will bring Alex's own); a plain one meanwhile. */
+    fun welcome(context: Context): String? = prefs(context).getString("welcome", null)
+}
+
+private enum class GStep { WORD, MIKO, ANDROID, RETURN, END }
+
+@Composable
+fun GuideScreen(model: WuModel) {
+    val context = LocalContext.current
+    var step by remember { mutableStateOf(GStep.entries.getOrElse(Guide.step(context)) { GStep.WORD }) }
+    fun go(s: GStep) { step = s; Guide.setStep(context, s.ordinal) }
+    BackHandler(enabled = step != GStep.WORD) { go(GStep.entries[step.ordinal - 1]) }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 14.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (step != GStep.WORD && step != GStep.END) Dots(step.ordinal, GStep.entries.size - 2, Modifier.weight(1f)) else Box(Modifier.weight(1f))
+            if (step != GStep.END) Text(
+                "Finir plus tard", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Finir le guide plus tard (Réglages › Refaire le guide)") { Guide.finish(context) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            when (step) {
+                GStep.WORD -> Word()
+                GStep.MIKO -> MikoHello()
+                GStep.ANDROID -> AndroidSettings(model)
+                GStep.RETURN -> WayBack(model)
+                GStep.END -> End()
+            }
+        }
+        when (step) {
+            GStep.WORD -> Big("On y va") { go(GStep.MIKO) }
+            GStep.MIKO -> Big("C'est parti") { go(GStep.ANDROID) }
+            GStep.ANDROID -> Big("Continuer") { go(GStep.RETURN) }
+            GStep.RETURN -> Big("J'ai compris") { go(GStep.END) }
+            GStep.END -> Big("Découvrir mon WuOS") { Guide.finish(context) }
+        }
+    }
+}
+
+// ─── The screens ───
+
+@Composable
+private fun Word() {
+    val context = LocalContext.current
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Miko(MikoMood.HELLO, Modifier.size(150.dp)) }
+    val word = Guide.welcome(context)
+    if (word != null) Text(word, color = Wu.text, fontFamily = Fonts.body, fontSize = 20.sp, lineHeight = 29.sp)
+    else {
+        Title("Bienvenue dans WuOS")
+        Body("Un nouvel écran d'accueil, avec ses applis à lui. On l'installe ensemble, en quelques minutes ; après, tu n'auras qu'à le personnaliser à ton goût.")
+    }
+    Good("Rien n'est effacé : tes applis, photos, contacts et messages restent.")
+    Good("Ton Android normal reste là, à trois touchers.")
+}
+
+@Composable
+private fun MikoHello() {
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(92.dp))
+        Bubble("Coucou ! Moi c'est Miko. Je t'accompagne jusqu'au bout. (◕‿◕)", Modifier.weight(1f))
+    }
+    Title("Voilà ce qu'on va faire")
+    listOf("① Quelques « oui » à Android, un à la fois", "② Le chemin pour revenir en arrière", "③ Et c'est à toi").forEach { Card { Text(it, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp) } }
+    Hint("Chaque étape peut attendre : « Plus tard », et le guide se retrouve dans Réglages.")
+}
+
+/** One of Android's settings: what it changes, its state (read again on each return), « Oui » / « Plus tard ». */
+private class AndroidRole(val title: String, val what: String, val done: (Context) -> Boolean, val ask: (Context) -> Intent?)
+
+private fun autofillIsWuos(context: Context) =
+    runCatching { context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)
+
+@Composable
+private fun AndroidSettings(model: WuModel) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val later = remember { mutableStateOf(setOf<String>()) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
+    val roles = buildList {
+        add(AndroidRole("Écran d'accueil", "WuOS devient l'écran d'accueil. Le bouton Accueil ramène ici.", { Device.isHome(it) }, { Device.becomeHomeIntent(it) }))
+        add(AndroidRole("Appels", "L'écran d'appel de WuOS. Android garde le journal et les sonneries.", { Device.defaultDialer(it) == it.packageName }, { Device.becomeDialerIntent(it) }))
+        add(AndroidRole("Messages (SMS)", "Les SMS dans WuOS. Ils restent sur le téléphone, rien n'est déplacé.", { Device.defaultSms(it) == it.packageName }, { Device.becomeSmsIntent(it) }))
+        add(AndroidRole("Mots de passe", "WuOS remplit tes mots de passe à la place de Google.", ::autofillIsWuos, {
+            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:" + it.packageName))
+        }))
+        if (model.isInstalled(Family.BROWSER)) add(AndroidRole("Navigateur : Nyx", "Les liens s'ouvrent dans Nyx. Dans la page d'Android : Navigateur › Nyx.", { Device.browser(it) == Family.BROWSER }, { Device.defaultAppsSettings }))
+    }
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(64.dp))
+        Bubble("À chaque « Oui », Android te pose la question lui-même. Tout se défait dans Réglages.", Modifier.weight(1f))
+    }
+    Title("WuOS peut aussi…")
+    roles.forEach { r ->
+        val done = remember(tick) { runCatching { r.done(context) }.getOrDefault(false) }
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.title, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                when {
+                    done -> Text("✓ fait", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    r.title in later.value -> Text("plus tard", color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp)
+                }
+            }
+            Text(r.what, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+            if (!done) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Oui", main = true, Modifier.weight(1f)) {
+                    val intent = runCatching { r.ask(context) }.getOrNull()
+                    if (intent == null) tick++ else runCatching { asked.launch(intent) }.onFailure { runCatching { context.startActivity(Device.defaultAppsSettings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    if (r.title == "Appels" || r.title.startsWith("Messages")) model.updatePrefs(model.prefs.copy(wuPhone = true))
+                }
+                Pill("Plus tard", main = false, Modifier.weight(1f)) { later.value = later.value + r.title }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WayBack(model: WuModel) {
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(64.dp))
+        Bubble("Le plus important : revenir à Android, quand tu veux.", Modifier.weight(1f))
+    }
+    Title("Le chemin du retour")
+    Card {
+        Text("① Touche 3 fois vite juste sous la tête du loup, en haut à droite de l'accueil (là où sont les Réglages).", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
+        Text("② Une petite croix ✕ apparaît : touche-la.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
+        Text("③ « Juste pour l'instant » : l'accueil d'Android s'ouvre, le bouton Accueil ramène WuOS. « Pour de bon » : Android demande quel accueil garder.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
+    }
+    Pill("Essayer maintenant", main = false, Modifier.fillMaxWidth()) { if (!model.leaveNow(context)) model.leave(context) }
+    Hint("Après l'essai, le bouton Accueil te ramène ici, au même endroit du guide.")
+    Good("Si WuOS plante ou se fige, le téléphone revient tout seul à Android, avec un message.")
+    Hint("Dernier recours, toujours possible : appui long sur « Éteindre », puis encore un appui long sur « Éteindre » : le téléphone redémarre en mode sécurisé, sans WuOS. Un redémarrage normal le remet comme avant.")
+}
+
+@Composable
+private fun End() {
+    Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) { Miko(MikoMood.KISS, Modifier.size(170.dp)) }
+    Text("C'est à toi maintenant", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 28.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().semantics { heading() })
+    Text("Tout est en place. Change les couleurs, le fond, les applis quand tu veux : le pinceau, en haut à droite de l'accueil. Les mises à jour arrivent toutes seules.",
+        color = Wu.text2, fontFamily = Fonts.body, fontSize = 17.sp, lineHeight = 25.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+}
+
+// ─── Pieces ───
+
+@Composable
+private fun Dots(at: Int, of: Int, modifier: Modifier) = Row(modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    for (i in 1..of) Box(Modifier.weight(1f).height(5.dp).clip(CircleShape).background(if (i <= at) Wu.teal else Wu.elev2))
+}
+
+@Composable
+private fun Title(text: String) = Text(text, color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 27.sp,
+    modifier = Modifier.semantics { heading() })
+
+@Composable
+private fun Body(text: String) = Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 18.sp, lineHeight = 26.sp)
+
+@Composable
+private fun Hint(text: String) = Text(text, color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp)
+
+@Composable
+private fun Good(text: String) = Text("✓  $text", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)
+
+@Composable
+private fun Bubble(text: String, modifier: Modifier) = Text(
+    text, color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 22.sp,
+    modifier = modifier.clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)).background(Wu.elev2).border(1.dp, Wu.line, RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)).padding(14.dp),
+)
+
+@Composable
+private fun Card(content: @Composable () -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Wu.elev1).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+) { content() }
+
+@Composable
+private fun Pill(text: String, main: Boolean, modifier: Modifier, onClick: () -> Unit) = Box(
+    modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(if (main) Wu.teal else Color.Transparent)
+        .then(if (main) Modifier else Modifier.border(1.dp, Wu.line, RoundedCornerShape(14.dp)))
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+    contentAlignment = Alignment.Center,
+) { Text(text, color = if (main) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+
+@Composable
+private fun Big(text: String, onClick: () -> Unit) = Box(
+    Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 58.dp).clip(RoundedCornerShape(18.dp)).background(Wu.teal)
+        .clickable(role = Role.Button, onClick = onClick),
+    contentAlignment = Alignment.Center,
+) { Text(text, color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
