@@ -157,17 +157,23 @@ class CrashActivity : Activity() {
                 "Processus : $process, fil « $thread »\n\n" +
                 trace
 
+        /** The report kept in a file (read by this screen, opened later from the « WuOS a planté » notification). */
+        fun save(context: Context, process: String, thread: Thread, error: Throwable): String {
+            val report = text(
+                Date(), BuildConfig.BUILD_NUMBER, "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                "${Build.MANUFACTURER} ${Build.MODEL}", process, thread.name, android.util.Log.getStackTraceString(error),
+            )
+            runCatching { file(context).writeText(report) }
+            return report
+        }
+
         /**
          * From WuOS's crash handler: the report kept in a file (and in the
          * intent), this screen started. False if Android refused it: then
          * Android's own handling goes on.
          */
         fun show(context: Context, process: String, thread: Thread, error: Throwable): Boolean = runCatching {
-            val report = text(
-                Date(), BuildConfig.BUILD_NUMBER, "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                "${Build.MANUFACTURER} ${Build.MODEL}", process, thread.name, android.util.Log.getStackTraceString(error),
-            )
-            runCatching { file(context).writeText(report) }
+            val report = save(context, process, thread, error)
             context.startActivity(
                 Intent(context, CrashActivity::class.java).putExtra(EXTRA, report.take(MAX_SHARE))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),

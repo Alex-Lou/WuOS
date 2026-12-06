@@ -132,6 +132,11 @@ class MainActivity : ComponentActivity() {
         if (!rescue) app.wuos.mail.MailPush.start(this)
     }
 
+    override fun onPause() {
+        app.wuos.system.Watchdog.stop()
+        super.onPause()
+    }
+
     override fun onStop() {
         app.wuos.mail.MailPush.stop()
         super.onStop()
@@ -140,6 +145,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (rescue) return
+        // WuOS's screen in front: watched, so that a frozen WuOS gives the phone back to Android (Watchdog).
+        app.wuos.system.Watchdog.start()
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
         // the Home button then only brings this app back, and Android doesn't treat it as
         // going home (videos can't shrink into their little floating window). Start again as
@@ -187,7 +194,12 @@ class MainActivity : ComponentActivity() {
         Safety.newBuild(this, BuildConfig.BUILD_NUMBER)
         rescue = Safety.inRescue(this)
         if (rescue) {
-            if (startedAsHome) androidHome()
+            // The Home button, in rescue: Android's own home at once, nothing of WuOS's screens loaded.
+            if (startedAsHome && Device.otherHomeIntent(this) != null) {
+                androidHome()
+                finish()
+                return
+            }
             setContent {
                 app.wuos.ui.RescueScreen(
                     onAndroidHome = { androidHome() },

@@ -21,12 +21,17 @@ class WuApp : Application() {
             val main = ':' !in process
             runCatching { if (main) app.wuos.system.Safety.crashed(this) }
             runCatching { Journal.error(this, "Plantage", "$process ${thread.name} : " + Log.getStackTraceString(error).take(1500)) }
-            when {
-                // WuOS itself: its own crash screen (Android's home, the report), then it ends here,
-                // at once: Android has nothing left stuck to wait for or to bring back.
-                main && app.wuos.system.CrashActivity.show(this, process, thread, error) -> end()
-                else -> previous?.uncaughtException(thread, error)
+            if (!main) {
+                previous?.uncaughtException(thread, error)
+                return@setDefaultUncaughtExceptionHandler
             }
+            // WuOS itself: straight back to Android's own home (a notification says why, and brings
+            // WuOS back), else its crash screen; then it ends here, at once: nothing left stuck.
+            runCatching { app.wuos.system.CrashActivity.save(this, process, thread, error) }
+            val frozen = error is app.wuos.system.Watchdog.Frozen
+            val back = runCatching { app.wuos.system.Safety.backToAndroid(this, frozen) }.getOrDefault(false)
+            if (back || app.wuos.system.CrashActivity.show(this, process, thread, error)) end()
+            else previous?.uncaughtException(thread, error)
         }
     }
 

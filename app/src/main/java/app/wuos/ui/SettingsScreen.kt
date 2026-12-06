@@ -320,8 +320,45 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit, fold: Fold) {
         if (model.isInstalled(Family.BROWSER) && browser != Family.BROWSER) {
             Line("Ouvrir les liens internet avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
         }
-        // Also: a double tap at the top right of the home shows a small cross that does the same.
+        // Also: three quick taps just under the wolf (top right of the home) show a small cross that does the same.
         Line("Quitter WuOS (revenir à l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
+        SafetyTests()
+    }
+}
+
+/**
+ * The safety net, tried for real: a crash, or a frozen WuOS (10 s). Each time
+ * the phone must land on Android's own home, with a « WuOS a planté » notification;
+ * twice within 5 minutes puts WuOS aside (rescue) until it is restarted.
+ */
+@Composable
+private fun SafetyTests() {
+    var trying by remember { mutableStateOf<String?>(null) }
+    Note("Filet de sauvetage : si WuOS plante ou se fige plus de 10 secondes, le téléphone revient tout seul à l'accueil d'Android, avec une notification pour relancer WuOS. Deux fois en 5 minutes : WuOS se met de côté jusqu'à ce qu'on le relance. Dernier recours, toujours : redémarrer en mode sécurisé (appui long sur « Éteindre »).")
+    Line("Tester : simuler un plantage", color = Wu.text2) { trying = "crash" }
+    Line("Tester : simuler un gel (10 secondes)", color = Wu.text2) { trying = "freeze" }
+    trying?.let { what ->
+        AlertDialog(
+            onDismissRequest = { trying = null },
+            containerColor = Wu.elev1,
+            title = { Text(if (what == "crash") "Simuler un plantage ?" else "Simuler un gel ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (what == "crash") "WuOS va planter exprès. Tu dois arriver sur l'accueil d'Android, avec la notification « WuOS a planté »."
+                    else "WuOS va se figer exprès. Au bout de 10 secondes, tu dois arriver sur l'accueil d'Android, avec la notification « WuOS s'est figé ».",
+                    color = Wu.text2, fontFamily = Fonts.body,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    trying = null
+                    val main = android.os.Handler(android.os.Looper.getMainLooper())
+                    if (what == "crash") main.postDelayed({ throw RuntimeException("Test du filet de sauvetage (plantage simulé depuis Réglages)") }, 300)
+                    else main.postDelayed({ Thread.sleep(15_000) }, 300)
+                }) { Text("Oui, essayer", color = Wu.danger, fontFamily = Fonts.body) }
+            },
+            dismissButton = { TextButton(onClick = { trying = null }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
+        )
     }
 }
 

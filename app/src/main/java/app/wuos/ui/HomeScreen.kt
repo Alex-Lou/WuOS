@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -114,8 +115,10 @@ fun HomeScreen(
     onSearch: () -> Unit = onOpenDrawers,
 ) {
     val context = LocalContext.current
-    // The discreet cross to leave WuOS, for a few seconds after a double tap at the top right.
+    // The discreet cross to leave WuOS, for a few seconds after three quick taps just under the wolf (top right).
     var showQuit by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val taps = remember { QuitTaps() }
     LaunchedEffect(showQuit) {
         if (showQuit) {
             delay(4000)
@@ -136,11 +139,16 @@ fun HomeScreen(
             .navigationBarsPadding()
             // Up raises the drawers, down pulls the panel, following the thumb both ways (from anywhere, past the list's ends).
             .then(if (curtains == null) Modifier else Modifier.nestedScroll(curtains.nested).verticalThumb(curtains) { curtains.move(it) })
-            // A double tap on the background: the camera; at the top right, the cross to leave WuOS.
+            // A double tap on the background: the camera. Just under the wolf (top right): three quick
+            // taps show the cross to leave WuOS (two there do nothing: no camera opened by mistake).
             .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { at ->
-                    if (at.x > size.width * 0.6f && at.y < 170.dp.toPx()) showQuit = true else openCamera(context)
-                })
+                fun corner(at: androidx.compose.ui.geometry.Offset) = at.x > size.width * 0.6f && at.y < 170.dp.toPx()
+                detectTapGestures(
+                    onTap = { at -> if (corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true },
+                    onDoubleTap = { at ->
+                        if (corner(at)) { if (taps.add(2, android.os.SystemClock.uptimeMillis())) showQuit = true } else openCamera(context)
+                    },
+                )
             },
     ) {
         PanelHint(onPullDown)
@@ -175,7 +183,7 @@ fun HomeScreen(
                             .clip(CircleShape)
                             .background(Wu.elev2)
                             .border(1.dp, Wu.line, CircleShape)
-                            .clickable(onClickLabel = "Quitter WuOS", role = Role.Button) { showQuit = false; model.leave(context) },
+                            .clickable(onClickLabel = "Quitter WuOS", role = Role.Button) { showQuit = false; asking = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = "Quitter WuOS", tint = Wu.text2, modifier = Modifier.size(18.dp))
@@ -183,6 +191,11 @@ fun HomeScreen(
                 }
             }
         }
+        if (asking) QuitDialog(
+            onNow = { asking = false; if (!model.leaveNow(context)) model.leave(context) },
+            onForGood = { asking = false; model.leave(context) },
+            onCancel = { asking = false },
+        )
         UpdatePill(model, resumed, Modifier.padding(start = 20.dp, top = 8.dp))
         val behind = model.updates.count { it !in model.installing && it !in model.waiting }
         // Updates going on: said here too, breathing, until the last one is in.
@@ -892,4 +905,49 @@ private fun PanelHint(onOpen: () -> Unit) {
             }
         }
     }
+}
+
+/** Three quick taps (within 900 ms of each other), counted from single and double taps alike. */
+internal class QuitTaps {
+    private var count = 0
+    private var last = 0L
+
+    /** [n] taps at [now]; true when they make three. */
+    fun add(n: Int, now: Long): Boolean {
+        count = if (now - last <= 900) count + n else n
+        last = now
+        if (count >= 3) { count = 0; return true }
+        return false
+    }
+}
+
+/** The cross touched: back to Android now (WuOS comes back with Home), or for good (Android's page of home screens). */
+@Composable
+private fun QuitDialog(onNow: () -> Unit, onForGood: () -> Unit, onCancel: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = Wu.elev1,
+        title = { Text("Revenir à Android ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("« Juste pour l'instant » : l'accueil d'Android s'ouvre ; le bouton Accueil ramène WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+                Text("« Pour de bon » : Android demande quel accueil garder ; choisis le tien. Pour revenir à WuOS plus tard : ouvre l'appli WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onNow, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Juste pour l'instant", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            Row {
+                androidx.compose.material3.TextButton(onClick = onForGood, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Pour de bon", color = Wu.text, fontFamily = Fonts.body)
+                }
+                androidx.compose.material3.TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Annuler", color = Wu.text2, fontFamily = Fonts.body)
+                }
+            }
+        },
+    )
 }
