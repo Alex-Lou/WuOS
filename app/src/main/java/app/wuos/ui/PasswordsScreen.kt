@@ -85,6 +85,7 @@ import app.wuos.passwords.Health
 import app.wuos.passwords.Rescue
 import app.wuos.passwords.Keychain
 import app.wuos.passwords.Login
+import app.wuos.passwords.MailCopy
 import app.wuos.passwords.Plain
 import app.wuos.passwords.UnlockActivity
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +133,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var health by remember { mutableStateOf<Health?>(null) }
     var newCode by remember { mutableStateOf<String?>(null) }
+    var mail by remember { mutableStateOf<MailState?>(null) }
 
     // No screenshot, no preview in the recent apps, while the passwords are on screen.
     DisposableEffect(Unit) {
@@ -147,6 +149,12 @@ fun PasswordsScreen(onBack: () -> Unit) {
             runCatching { keychain.logins() to keychain.health() }
         }
         read.onSuccess { logins = it.first; health = it.second; broken = false }.onFailure { broken = true }
+        // Then the copy off the phone, to the mailbox (only when it changed).
+        if (read.isSuccess && health?.ready == true) mail = withContext(Dispatchers.IO) {
+            val account = MailCopy.login(context)?.email
+            if (account != null) MailCopy.push(context)
+            MailState(account, MailCopy.sentAt(context))
+        }
     }
 
     val unlocker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -178,6 +186,16 @@ fun PasswordsScreen(onBack: () -> Unit) {
             } catch (e: Exception) {
                 ask = PwAsk.Message(trouble(e))
             }
+        }
+    }
+
+    /** From this phone's own copy, else the mailbox, else a file: then the code. */
+    fun rescueFromCopy() = work {
+        val text = keychain.copies().firstOrNull()?.let { runCatching { it.readText() }.getOrNull() }
+            ?: runCatching { MailCopy.fetch(context) }.getOrNull()
+        if (text != null) ask = PwAsk.RescueCode(text)
+        else withContext(Dispatchers.Main) {
+            ask = PwAsk.Message("Aucune copie trouvée sur ce téléphone ni dans la boîte mail. Ajoutez votre compte memocat.fr dans Mail, ou choisissez le fichier de la copie.")
         }
     }
 
@@ -235,7 +253,8 @@ fun PasswordsScreen(onBack: () -> Unit) {
                         menu = false
                         work { val code = keychain.rescueCode() ?: return@work; ask = PwAsk.ShowCode(code) }
                     }
-                    MenuLine("Restaurer (code de secours ou sauvegarde)") { menu = false; importer.launch(arrayOf("*/*")) }
+                    MenuLine("Récupérer avec le code de secours") { menu = false; rescueFromCopy() }
+                    MenuLine("Restaurer depuis un fichier") { menu = false; importer.launch(arrayOf("*/*")) }
                     if (!filling) MenuLine("Utiliser WuOS à la place de Google", accent = true) { menu = false; useWuos() }
                 }
             }
@@ -252,9 +271,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 "La clé du téléphone a changé (verrouillage d'écran retiré, par exemple). Entrez votre code de secours : WuOS remet tous vos mots de passe.",
                 "Entrer mon code de secours",
             ) {
-                // This phone's own rescue copy first; else a file (from the mailbox, a USB key…).
-                val local = keychain.copies().firstOrNull()?.let { runCatching { it.readText() }.getOrNull() }
-                if (local != null) ask = PwAsk.RescueCode(local) else importer.launch(arrayOf("*/*"))
+                rescueFromCopy()
             }
             !open -> Notice(
                 "Mots de passe verrouillés",
@@ -275,7 +292,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 onSave = { id, p -> work { keychain.put(p, id); withContext(Dispatchers.Main) { editing = null; reload() } } },
             )
             else -> VaultList(
-                logins, query, filling, health,
+                logins, query, filling, health, mail,
                 onShowCode = { work { val code = keychain.rescueCode() ?: return@work; ask = PwAsk.ShowCode(code) } },
                 onQuery = { query = it },
                 onUseWuos = ::useWuos,
@@ -412,7 +429,7 @@ private const val CLIP_LABEL = "WuOS mot de passe"
 
 @Composable
 private fun VaultList(
-    logins: List<Login>, query: String, filling: Boolean, health: Health?,
+    logins: List<Login>, query: String, filling: Boolean, health: Health?, mail: MailState?,
     onShowCode: () -> Unit,
     onQuery: (String) -> Unit, onUseWuos: () -> Unit, onOpen: (Login) -> Unit, onCopy: (Login) -> Unit, onAdd: () -> Unit,
 ) {
@@ -422,7 +439,7 @@ private fun VaultList(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { SearchField(query, onQuery, "Rechercher un site, une appli…") }
             item { if (filling) FillingBanner() else Activation(onUseWuos) }
-            if (health != null) item { Protection(health, onShowCode) }
+            if (health != null) item { Protection(health, mail, onShowCode) }
             item {
                 Text(
                     if (logins.isEmpty()) "Aucun mot de passe pour l'instant" else "${shown.size} mot${if (shown.size > 1) "s" else ""} de passe",
@@ -534,9 +551,12 @@ private fun MenuLine(text: String, accent: Boolean = false, onClick: () -> Unit)
 
 // ------------------------------------------------------------------ safety net
 
+/** Where the copy off the phone stands: the account it goes to (null: none in WuMail), when it last got there. */
+private data class MailState(val account: String?, val sentAt: Long?)
+
 /** One line on how safe the passwords are; a gentle nudge while the code isn't written down. */
 @Composable
-private fun Protection(h: Health, onShowCode: () -> Unit) {
+private fun Protection(h: Health, mail: MailState?, onShowCode: () -> Unit) {
     val ok = h.ready && h.noted && h.missing == 0
     val day = SimpleDateFormat("d MMM 'à' HH:mm", Locale.FRANCE)
     Column(
@@ -559,6 +579,14 @@ private fun Protection(h: Health, onShowCode: () -> Unit) {
                 else -> "Copie de secours prête."
             },
             color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
+        )
+        if (h.ready && mail != null) Text(
+            when {
+                mail.account == null -> "Pour une copie hors du téléphone : ajoutez votre compte memocat.fr dans Mail."
+                mail.sentAt != null -> "Copie dans la boîte mail (${mail.account}) : " + day.format(Date(mail.sentAt))
+                else -> "Copie dans la boîte mail : pas encore envoyée (elle part dès que le réseau répond)."
+            },
+            color = if (mail.account == null) Wu.cyan else Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
         )
         if (!h.noted) TextButton(onClick = onShowCode, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Voir mon code", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)

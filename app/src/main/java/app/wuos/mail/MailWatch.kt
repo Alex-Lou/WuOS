@@ -139,6 +139,8 @@ class MailJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Thread {
             runCatching { MailWatch.check(applicationContext) }
+            // The passwords' rescue copy, to the mailbox if it changed (Mots de passe).
+            runCatching { app.wuos.passwords.MailCopy.push(applicationContext) }
             jobFinished(params, false)
         }.start()
         return true

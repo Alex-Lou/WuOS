@@ -86,3 +86,12 @@ class RescueTest {
         assertEquals(keys.public, Rescue.keysOf(file)!!.public)
     }
 }
+
+class MailCopyTest {
+    @Test fun findsTheCopyInsideTheMail() {
+        val copy = "WURS1:" + "QUJD".repeat(300)
+        val mail = "Copie de secours…\nNe la supprimez pas.\n\n" + copy.chunked(76).joinToString("\r\n") + "\n"
+        assertEquals(copy, MailCopy.extract(mail))
+        assertNull(MailCopy.extract("Bonjour, rien ici"))
+    }
+}
