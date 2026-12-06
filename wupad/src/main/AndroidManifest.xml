@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only to look for a newer WuPad (apps.memocat.fr) and MemoChat's kaomoji list (memocat.fr).
+         What is typed never leaves the phone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_wupad"
+        android:roundIcon="@mipmap/ic_wupad"
+        android:label="WuPad"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.WuOS">
+
+        <!-- The guide (first time), then WuPad's own screen: state, settings, help. -->
+        <activity
+            android:name="app.wupad.WuPadActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The keyboard itself: WuOS's, the same files. Used only once chosen in Android's settings. -->
+        <service
+            android:name="app.wuos.keyboard.WuKeyboard"
+            android:exported="true"
+            android:label="WuPad"
+            android:process=":keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/keyboard" />
+        </service>
+    </application>
+</manifest>

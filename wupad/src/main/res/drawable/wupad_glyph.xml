@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WuPad's icon: a keyboard, in WuOS's teal, on the night. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#2DE2C0" android:strokeWidth="4"
+        android:pathData="M32,40h44a6,6 0,0 1,6 6v16a6,6 0,0 1,-6 6h-44a6,6 0,0 1,-6 -6v-16a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#2DE2C0"
+        android:pathData="M36,47h5v5h-5zM46,47h5v5h-5zM56,47h5v5h-5zM66,47h5v5h-5z" />
+    <path android:fillColor="#00000000" android:strokeColor="#2DE2C0" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M42,60h24" />
+</vector>

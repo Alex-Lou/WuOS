@@ -70,6 +70,12 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$tools/apksigner" verify --print-certs "$apk"
           cp "$apk" WuOS.apk
+          # WuPad (wupad/: the keyboard on its own), signed with the same key. Never attached to
+          # WuOS's GitHub release (WuOS would take any .apk there for itself): our server only.
+          pad=wupad/build/outputs/apk/release/wupad-release.apk
+          test -f "$pad" || { echo "::error::signed WuPad APK not found"; exit 1; }
+          "$tools/apksigner" verify --print-certs "$pad"
+          cp "$pad" WuPad.apk
           echo "tag=v0.1.${{ github.run_number }}-build.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Publish the release
@@ -123,5 +129,21 @@ jobs:
             args=()
             for f in $old; do args+=(--include="$f"); done
             rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wuos/" || echo "::warning::old APKs not removed: $old"
+          fi
+          # WuPad: its APK, a fixed link to send (WuPad.apk, always the newest), then its latest.json.
+          pad="WuPad-$n.apk"
+          rm -rf out-pad && mkdir -p out-pad/apk && cp WuPad.apk "out-pad/apk/$pad" && cp WuPad.apk out-pad/apk/WuPad.apk
+          psha=$(sha256sum "out-pad/apk/$pad" | cut -d' ' -f1)
+          psize=$(stat -c%s "out-pad/apk/$pad")
+          printf '{ "version": "1.0.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$pad" "$psha" "$psize" > out-pad/latest.json
+          cat out-pad/latest.json
+          rsync -e "$ssh_cmd" -r out-pad/apk/ "$to:wupad/"
+          rsync -e "$ssh_cmd" out-pad/latest.json "$to:wupad/latest.json"
+          old=$(rsync -e "$ssh_cmd" --list-only "$to:wupad/" | awk '{print $NF}' | grep -E '^WuPad-[0-9]+\.apk$' | sort -t- -k2 -n | head -n -3 || true)
+          if [ -n "$old" ]; then
+            mkdir -p empty
+            args=()
+            for f in $old; do args+=(--include="$f"); done
+            rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wupad/" || echo "::warning::old WuPad APKs not removed: $old"
           fi
           rm -f ~/.ssh/apps

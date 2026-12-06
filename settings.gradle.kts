@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "WuOS"
 include(":app")
+include(":wupad")

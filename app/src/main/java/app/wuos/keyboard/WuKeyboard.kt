@@ -234,8 +234,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             state.tuning = false
             requestHideSelf(0)
             runCatching {
-                startActivity(android.content.Intent(this@WuKeyboard, app.wuos.MainActivity::class.java)
-                    .putExtra(EXTRA_KEYBOARD_SETTINGS, true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                // The app the keyboard comes with (WuOS, or WuPad on its own): its own screen, at its keyboard settings.
+                val open = packageManager.getLaunchIntentForPackage(packageName) ?: return@runCatching
+                startActivity(open.putExtra(EXTRA_KEYBOARD_SETTINGS, true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
 
@@ -296,6 +297,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         lastSlowAt = now
         val text = "$what : $ms ms" + if (editor.isNotEmpty()) " (dans $editor)" else ""
         // The keyboard runs in a process of its own: through WuOS's journal provider, off the main thread.
+        // Inside WuOS only (WuPad, the keyboard on its own, keeps nothing of the kind).
+        if (packageName != "app.wuos") return
         Thread {
             runCatching {
                 contentResolver.call(
