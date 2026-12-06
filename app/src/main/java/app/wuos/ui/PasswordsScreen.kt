@@ -108,6 +108,7 @@ private sealed interface PwAsk {
     data class Message(val text: String) : PwAsk
     data class RescueCode(val text: String) : PwAsk
     data class ShowCode(val code: String) : PwAsk
+    data object KeepOthersCode : PwAsk
 }
 
 /**
@@ -253,6 +254,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
                         menu = false
                         work { val code = keychain.rescueCode() ?: return@work; ask = PwAsk.ShowCode(code) }
                     }
+                    MenuLine("Garder le code de secours d'un proche") { menu = false; ask = PwAsk.KeepOthersCode }
                     MenuLine("Récupérer avec le code de secours") { menu = false; rescueFromCopy() }
                     MenuLine("Restaurer depuis un fichier") { menu = false; importer.launch(arrayOf("*/*")) }
                     if (!filling) MenuLine("Utiliser WuOS à la place de Google", accent = true) { menu = false; useWuos() }
@@ -366,6 +368,17 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 if (n == null) { ask = PwAsk.Message("Ce code ne correspond pas. Vérifiez-le lettre par lettre (sans 0, O, 1, I ni L)."); return@work }
                 ask = PwAsk.Message(if (n == 1) "1 mot de passe récupéré." else "$n mots de passe récupérés. Tout est revenu.")
                 withContext(Dispatchers.Main) { broken = false; unlocked { open = true; reload() } }
+            }
+        }
+        is PwAsk.KeepOthersCode -> OthersCodeDialog(onDismiss = { ask = null }) { name, code ->
+            ask = null
+            work {
+                keychain.put(Plain(
+                    title = "Code de secours · $name", password = Rescue.normalize(code),
+                    note = "Le code qui remet les mots de passe WuOS de $name sur un nouveau téléphone (Mots de passe › Récupérer avec le code de secours).",
+                ))
+                withContext(Dispatchers.Main) { reload() }
+                ask = PwAsk.Message("Le code de $name est gardé dans votre coffre, chiffré. Si $name perd son téléphone, vous pourrez le lui redonner.")
             }
         }
         is PwAsk.ShowCode -> InfoDialog(
@@ -618,12 +631,41 @@ private fun CodeScreen(code: String, onNoted: () -> Unit) {
             }
         }
         Text("Il n'y a ni 0, ni O, ni 1, ni I, ni L : pas de confusion possible. Vous pourrez le revoir dans le menu ⋮, après l'empreinte.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+        Text("Un deuxième filet : sur le téléphone de votre proche, Mots de passe › ⋮ › « Garder le code de secours d'un proche », et tapez-le une fois.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
         Box(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(Wu.teal)
                 .clickable(role = Role.Button, onClick = onNoted).padding(12.dp),
             contentAlignment = Alignment.Center,
         ) { Text("Je l'ai noté", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
     }
+}
+
+/** A close one's code, typed once with them: kept in this vault like a password (never offered to an app). */
+@Composable
+private fun OthersCodeDialog(onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    val ok = name.isNotBlank() && Rescue.looksLikeCode(code)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Wu.elev2,
+        title = { Text("Code de secours d'un proche", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Son téléphone l'affiche (Mots de passe › ⋮ › Voir le code de secours). Tapez-le ici une fois : il sera gardé chiffré dans votre coffre.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                OutlinedTextField(name, { name = it }, label = { Text("Prénom") }, singleLine = true, colors = fieldColors())
+                OutlinedTextField(code, { code = it }, label = { Text("Son code de secours") }, singleLine = true, colors = fieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters))
+                if (code.isNotEmpty() && !Rescue.looksLikeCode(code)) Text("24 lettres et chiffres (sans 0, O, 1, I ni L)", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDone(name.trim(), code); code = "" }, enabled = ok) {
+                Text("Garder", color = if (ok) Wu.teal else Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) } },
+    )
 }
 
 @Composable
