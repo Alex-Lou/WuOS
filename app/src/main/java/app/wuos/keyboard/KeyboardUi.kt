@@ -502,7 +502,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             val shiftOn = key.kind == Kind.SHIFT && state.shift != KeyboardState.Shift.OFF
             var fill = when {
                 lit -> look.action
-                shiftOn && state.shift == KeyboardState.Shift.LOCK -> Wu.teal
+                // Locked: in the first colour of « Les miennes », else the theme's.
+                shiftOn && state.shift == KeyboardState.Shift.LOCK -> look.accents?.get(0) ?: Wu.teal
                 shiftOn -> look.text
                 key.kind == Kind.CHAR || key.kind == Kind.SPACE -> keyFill
                 else -> specialFill
@@ -516,7 +517,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             val paw = look.pad != null && key.kind == Kind.CHAR
             val kr = if (paw) CornerRadius(minOf(sz.width, sz.height) * 0.42f) else r
             glassKey(tl, sz, kr, fill, glossy = lit || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
-            if (paw) pawPrint(tl, sz, if (isPressed) Wu.teal else look.pad!!)
+            if (paw) pawPrint(tl, sz, if (isPressed) look.accents?.get(0) ?: Wu.teal else look.pad!!)
             if (action && look.actionGradient && !isPressed) {
                 drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
             }
@@ -542,7 +543,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
 
             val color = when {
                 lit -> look.actionText
-                shiftOn && state.shift == KeyboardState.Shift.LOCK -> Wu.onTeal
+                shiftOn && state.shift == KeyboardState.Shift.LOCK -> look.accents?.get(0)?.let { inkOn(it) } ?: Wu.onTeal
                 shiftOn -> look.key
                 key.kind == Kind.SPACE -> look.text.copy(alpha = 0.7f)
                 key.kind == Kind.CHAR -> look.text
