@@ -80,6 +80,9 @@ class RescueTest {
 
     @Test fun ownCode() {
         assertFalse(Rescue.acceptable("trop court"))
+        assertFalse(Rescue.acceptable("aaaaaaaaaaaaaaaaaaaaaaaa")) // long but all the same
+        // « é » typed composed or decomposed: the same code.
+        assertEquals(Rescue.normalize("caf\u00e9 cr\u00e8me br\u00fbl\u00e9e 2024"), Rescue.normalize("cafe\u0301 cre\u0300me bru\u0302le\u0301e 2024"))
         val own = "Mon chat Wu a 7 ans et dort"
         assertTrue(Rescue.acceptable(own))
         val keys = Rescue.newKeys(Rescue.normalize(own))

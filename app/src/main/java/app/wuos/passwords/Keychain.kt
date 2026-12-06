@@ -102,8 +102,13 @@ class Keychain(context: Context) {
 
     // ---- the keys (one generation at a time; 0 keeps the first names)
 
-    private fun generation(): Int =
-        runCatching { String(genFile.readFully()).trim().toInt() }.getOrDefault(0)
+    private fun generation(): Int = try {
+        String(genFile.readFully()).trim().toInt()
+    } catch (e: FileNotFoundException) {
+        0
+    } catch (e: Exception) {
+        throw Busy(e) // never « 0 » by mistake: that would point at old keys
+    }
 
     private fun alias(base: String) = generation().let { if (it == 0) base else "$base-$it" }
 
@@ -360,6 +365,8 @@ class Keychain(context: Context) {
         return exclusive {
             var lost = false
             val list = try { read().toMutableList() } catch (e: Unreadable) { startOver(); lost = true; mutableListOf() }
+            // The list opens but the passwords' key is lost: the same, a new start (the copy holds everything).
+            if (!lost && !secretKeyOk()) { startOver(); lost = true; list.clear() }
             // This phone's code stays if it has one and its vault was fine; else the copy's code (just typed) is taken.
             if (lost || rescueNow() == null) saveRescue(RescueConfig(keys.public, keys.sealedPrivate, seal(Rescue.normalize(code)), noted = true))
             val n = mergeInto(list, items, replace = false)
@@ -371,19 +378,39 @@ class Keychain(context: Context) {
     /** The lost vault set aside (kept), a new generation of keys for a new one. Old keys are never deleted. */
     private fun startOver() {
         val gen = generation()
+        // First the new generation, past every one ever made (never one whose keys still exist), written down;
+        // only then the old vault set aside. Anything failing before: nothing moved.
+        val used = store().aliases().toList().mapNotNull { a -> listOf(INDEX, SECRET).firstNotNullOfOrNull { b -> a.removePrefix("$b-").takeIf { a.startsWith("$b-") }?.toIntOrNull() } }
+        atomic(genFile, (maxOf(gen, used.maxOrNull() ?: 0) + 1).toString())
         listOf(file.baseFile, File(file.baseFile.path + ".bak")).filter { it.exists() }
             .forEach { it.renameTo(File(ctx.filesDir, it.name + ".broken-$gen-" + System.currentTimeMillis())) }
-        atomic(genFile, (gen + 1).toString())
     }
+
+    /** The password key usable (unlocked or not)? Throws [Unreadable] when it is lost. */
+    private fun secretKeyOk(): Boolean = try { openingCipher(); true } catch (e: Locked) { true } catch (e: Unreadable) { false }
+
+    /** Throws [Unreadable] when the passwords' key is lost (even if the list still opens). */
+    fun checkKeys() = exclusive { if (!secretKeyOk()) throw Unreadable() }
 
     // ---- logins
 
-    /** The account a login is for: only with a user name and a site or app (else two empty ones would be « the same »). */
-    private fun keyOf(site: String, app: String, username: String): Triple<String, String, String>? {
+    /**
+     * The account a login is for: its site or app and user name; without a user name, its site or app and
+     * its name. Null when there is nothing to tell it apart (never « the same » as another empty one).
+     */
+    private fun keyOf(site: String, app: String, username: String, title: String): Triple<String, String, String>? {
         val u = username.trim().lowercase()
         val s = Sites.host(site)
-        return if (u.isEmpty() || (s.isEmpty() && app.isBlank())) null else Triple(s, app.trim(), u)
+        val t = title.trim().lowercase()
+        return when {
+            u.isNotEmpty() && (s.isNotEmpty() || app.isNotBlank()) -> Triple(s, app.trim(), u)
+            t.isNotEmpty() -> Triple(s, app.trim(), "#$t")
+            else -> null
+        }
     }
+
+    private fun keyOf(l: Login) = keyOf(l.site, l.app, l.username, l.title)
+    private fun keyOf(p: Plain) = keyOf(p.site, p.app, p.username, p.title.trim().ifEmpty { Sites.host(p.site).ifEmpty { p.app.ifEmpty { p.username } } })
 
     private fun sealed(p: Plain, id: String, rescue: RescueConfig?) = Login(
         id = id,
@@ -399,20 +426,33 @@ class Keychain(context: Context) {
      */
     fun put(p: Plain, id: String? = null, waitMs: Long = 10_000): Login = exclusive(waitMs) {
         val list = read().toMutableList()
-        val key = keyOf(p.site, p.app, p.username)
-        val at = if (id != null) list.indexOfFirst { it.id == id } else if (key == null) -1 else list.indexOfFirst { keyOf(it.site, it.app, it.username) == key }
+        // Without an id: only an account with a user name is « the same » (two of one app without one never replace each other).
+        val key = if (p.username.isBlank()) null else keyOf(p)
+        val at = if (id != null) list.indexOfFirst { it.id == id } else if (key == null) -1 else list.indexOfFirst { keyOf(it) == key }
         val login = sealed(p, if (at >= 0) list[at].id else UUID.randomUUID().toString(), rescueNow())
         if (at >= 0) list[at] = login else list.add(login)
         write(list)
         login
     }
 
+    /** A new login, always added (the editor's « Nouveau »). */
+    fun add(p: Plain): Login = exclusive {
+        val list = read().toMutableList()
+        val login = sealed(p, UUID.randomUUID().toString(), rescueNow())
+        list.add(login)
+        write(list)
+        login
+    }
+
     fun delete(id: String) = exclusive { write(read().filterNot { it.id == id }) }
 
-    /** Many at once, chosen by the person (import): those of the same account get the password brought. */
-    fun merge(items: List<Plain>): Int = exclusive {
+    /**
+     * Many at once. [replace]: those of an account already here get the password brought (an import the
+     * person ticked); else they stay as they are (a backup: maybe older).
+     */
+    fun merge(items: List<Plain>, replace: Boolean = true): Int = exclusive {
         val list = read().toMutableList()
-        val n = mergeInto(list, items, replace = true)
+        val n = mergeInto(list, items, replace)
         write(list)
         n
     }
@@ -422,8 +462,8 @@ class Keychain(context: Context) {
         val rescue = rescueNow()
         var n = 0
         items.forEach { p ->
-            val key = keyOf(p.site, p.app, p.username)
-            val at = if (key == null) -1 else list.indexOfFirst { keyOf(it.site, it.app, it.username) == key }
+            val key = keyOf(p)
+            val at = if (key == null) -1 else list.indexOfFirst { keyOf(it) == key }
             when {
                 at < 0 -> { list.add(sealed(p, UUID.randomUUID().toString(), rescue)); n++ }
                 replace -> { list[at] = sealed(p, list[at].id, rescue); n++ }
@@ -450,8 +490,8 @@ class Keychain(context: Context) {
         val mine = all()
         return items.map { p0 ->
             val p = p0.copy(site = Sites.host(p0.site))
-            val key = keyOf(p.site, p.app, p.username)
-            val same = if (key != null) mine.firstOrNull { keyOf(it.site, it.app, it.username) == key }
+            val key = keyOf(p)
+            val same = if (key != null) mine.firstOrNull { keyOf(it) == key }
             else mine.firstOrNull { it.site.equals(p.site, true) && it.app == p.app && it.password == p.password }
             p to when {
                 same == null -> Fresh.NEW

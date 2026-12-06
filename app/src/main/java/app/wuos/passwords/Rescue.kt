@@ -44,13 +44,17 @@ object Rescue {
 
     /** What the person typed, as made: capitals, groups of 4 (spaces, dashes and small letters don't matter). */
     fun normalize(typed: String): String =
-        typed.uppercase().filter { it.isLetterOrDigit() }.chunked(4).joinToString("-")
+        java.text.Normalizer.normalize(typed, java.text.Normalizer.Form.NFC) // « é » typed one way or the other: the same
+            .uppercase().filter { it.isLetterOrDigit() }.chunked(4).joinToString("-")
 
     /** A code of one's own: 16 letters or digits at least (spaces and dashes don't count). */
     const val MIN_OWN = 16
 
-    /** Long enough to be a code (made by WuOS, or chosen). */
-    fun acceptable(typed: String) = normalize(typed).count { it != '-' } >= MIN_OWN
+    /** Long and varied enough to be a code (made by WuOS, or chosen): 16 letters or digits, 10 different at least. */
+    fun acceptable(typed: String): Boolean {
+        val c = normalize(typed).filter { it != '-' }
+        return c.length >= MIN_OWN && c.toSet().size >= 10
+    }
 
     /** Made by WuOS (24 of its letters). */
     fun looksLikeCode(typed: String) = normalize(typed).replace("-", "").let { c -> c.length == 24 && c.all { it in ALPHABET } }

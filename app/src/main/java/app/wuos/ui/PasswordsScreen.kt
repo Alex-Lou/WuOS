@@ -42,7 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -150,7 +149,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
         val read = withContext(Dispatchers.IO) {
             // Logins kept before the code existed get their rescue seal, quietly (only if unlocked).
             runCatching { keychain.completeRescue() }
-            runCatching { keychain.logins() to keychain.health() }
+            runCatching { keychain.checkKeys(); keychain.logins() to keychain.health() }
         }
         read.onSuccess { logins = it.first; health = it.second; broken = false }.onFailure {
             // Only a real loss of key is « broken »; anything passing just says so (nothing changed).
@@ -220,7 +219,10 @@ fun PasswordsScreen(onBack: () -> Unit) {
     LifecycleResumeEffect(Unit) {
         secure = keychain.deviceSecure()
         filling = wuosFills(context)
-        if (open && !runCatching { keychain.isUnlocked() }.getOrDefault(false)) open = false
+        // The Keystore and the lock: off the main thread, never a frozen screen.
+        if (open) scope.launch {
+            if (!withContext(Dispatchers.IO) { runCatching { keychain.isUnlocked() }.getOrDefault(false) }) open = false
+        }
         onPauseOrDispose { }
     }
 
@@ -324,7 +326,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 editing!!,
                 onCancel = { editing = null },
                 onDelete = { l -> ask = PwAsk.Delete(l) },
-                onSave = { id, p -> work { keychain.put(p, id); withContext(Dispatchers.Main) { editing = null; reload() } } },
+                onSave = { id, p -> work { if (id == null) keychain.add(p) else keychain.put(p, id); withContext(Dispatchers.Main) { editing = null; reload() } } },
             )
             else -> VaultList(
                 logins, query, filling, health, mail,
@@ -362,7 +364,8 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 val json = Backup.open(a.text, phrase)
                 phrase.fill(' ')
                 if (json == null) { ask = PwAsk.Message("Phrase incorrecte, ou fichier abîmé."); return@work }
-                val n = keychain.merge(Json.decodeFromString(ListSerializer(Plain.serializer()), json))
+                // A backup may be older: what is already here stays as it is.
+                val n = keychain.merge(Json.decodeFromString(ListSerializer(Plain.serializer()), json), replace = false)
                 withContext(Dispatchers.Main) { reload() }
                 ask = PwAsk.Imported(n, null)
             }
@@ -413,12 +416,12 @@ fun PasswordsScreen(onBack: () -> Unit) {
             title = { Text("Votre code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SelectionContainer { Text(Rescue.normalize(a.code), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 20.sp) }
+                    Text(Rescue.normalize(a.code), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
                     Text("Gardez-le sur papier, avec vos papiers importants. Il remet tous vos mots de passe sur n'importe quel téléphone WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                    CodeActions(a.code)
                 }
             },
-            confirmButton = { TextButton(onClick = { copySecret(context, Rescue.normalize(a.code), "Code copié (effacé dans 45 s)") }) { Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = { ask = null }) { Text("Fermer", color = Wu.text2, fontFamily = Fonts.body) } },
+            confirmButton = { TextButton(onClick = { ask = null }) { Text("Fermer", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold) } },
         )
     }
 }
@@ -677,7 +680,7 @@ private fun OwnCodeDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
         title = { Text("Mon code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Une phrase ou des mots que vous retiendrez, ${Rescue.MIN_OWN} lettres ou chiffres au moins. Majuscules, espaces et tirets ne comptent pas.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                Text("Une phrase que vous retiendrez : 5 mots ou plus, c'est le mieux (${Rescue.MIN_OWN} lettres ou chiffres au moins, variés). Majuscules, espaces et tirets ne comptent pas.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
                 OutlinedTextField(code, { code = it }, label = { Text("Code de secours") }, colors = fieldColors(), minLines = 2,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                 Text(if (left > 0) "Encore $left caractère${if (left > 1) "s" else ""}" else "Bien. Vous le reverrez juste après pour le noter.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
@@ -698,7 +701,6 @@ private fun OwnCodeDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
 /** The code, big and spaced, to copy on paper; « Je l'ai noté » closes it. */
 @Composable
 private fun CodeScreen(code: String, onNoted: () -> Unit) {
-    val context = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Votre code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.semantics { heading() })
         Text("Recopiez-le sur une feuille, à garder avec vos papiers importants.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
@@ -706,16 +708,10 @@ private fun CodeScreen(code: String, onNoted: () -> Unit) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.surface).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Rescue.normalize(code).split("-").chunked(3).forEach { line ->
-                        Text(line.joinToString("  "), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 2.sp)
-                    }
-                }
+            Rescue.normalize(code).split("-").chunked(3).forEach { line ->
+                Text(line.joinToString("  "), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 2.sp)
             }
-            TextButton(onClick = { copySecret(context, Rescue.normalize(code), "Code copié (effacé dans 45 s)") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            }
+            CodeActions(code)
         }
         Text(
             (if (Rescue.looksLikeCode(code)) "Il n'y a ni 0, ni O, ni 1, ni I, ni L : pas de confusion possible. " else "") + "Vous pourrez le revoir dans le menu ⋮, après l'empreinte.",
@@ -727,6 +723,62 @@ private fun CodeScreen(code: String, onNoted: () -> Unit) {
                 .clickable(role = Role.Button, onClick = onNoted).padding(12.dp),
             contentAlignment = Alignment.Center,
         ) { Text("Je l'ai noté", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+    }
+}
+
+/**
+ * Under the code: « Copier » (marked sensitive, wiped after 45 s; no free selection, which would keep it)
+ * and « Note Kit-nNote » (a new note with the code, after a warning: a note isn't sealed like the vault).
+ */
+@Composable
+private fun CodeActions(code: String) {
+    val context = LocalContext.current
+    var warn by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { copySecret(context, Rescue.normalize(code), "Code copié (effacé dans 45 s)") }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        TextButton(onClick = { warn = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Note Kit-nNote", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+    }
+    if (warn) AlertDialog(
+        onDismissRequest = { warn = false },
+        containerColor = Wu.elev2,
+        title = { Text("Garder le code dans Kit-nNote ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                "Kit-nNote crée une note avec votre code. Attention : la note n'est pas chiffrée comme le coffre. Quelqu'un qui ouvre Kit-nNote sur ce téléphone déverrouillé pourra la lire, et si vos notes sont sauvegardées ou synchronisées ailleurs, le code part avec. Le papier reste le plus sûr ; la note est un filet de plus.",
+                color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { warn = false; noteInKitnNote(context, code) }) {
+                Text("Créer la note", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = { warn = false }) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) } },
+    )
+}
+
+/** Kit-nNote makes a new note of a text shared to it (its title from the subject). Only Kit-nNote, never another app. */
+private fun noteInKitnNote(context: Context, code: String) {
+    val day = SimpleDateFormat("d MMMM yyyy", Locale.FRANCE).format(Date())
+    val text = "Code de secours WuOS\n\n" + Rescue.normalize(code) + "\n\n" +
+        "Il remet tous mes mots de passe WuOS sur un nouveau téléphone : Mots de passe › Récupérer avec le code de secours.\n" +
+        "Créé le $day. Ne pas le donner à quelqu'un d'autre."
+    // Only to the real Kit-nNote: an app merely taking its name gets nothing.
+    if (!app.wuos.passwords.Sites.genuine(context, app.wuos.apps.Family.NOTES)) {
+        Toast.makeText(context, "Kit-nNote n'est pas installé, ou pas la vraie (Applications › Kit-nNote)", Toast.LENGTH_LONG).show()
+        return
+    }
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(app.wuos.apps.Family.NOTES)
+        .putExtra(Intent.EXTRA_SUBJECT, "Code de secours WuOS")
+        .putExtra(Intent.EXTRA_TEXT, text)
+    try {
+        context.startActivity(send)
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, "Kit-nNote n'est pas installé (Applications › Kit-nNote)", Toast.LENGTH_LONG).show()
     }
 }
 

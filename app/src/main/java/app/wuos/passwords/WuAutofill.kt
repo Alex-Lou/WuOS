@@ -74,8 +74,8 @@ class WuAutofill : AutofillService() {
                 .putExtra(UnlockActivity.EXTRA_LOGIN, login.id)
                 .putExtra(UnlockActivity.EXTRA_USER, form.user)
                 .putExtra(UnlockActivity.EXTRA_PASS, form.pass)
-            // One request code per login: each row keeps its own (an earlier one is never cancelled).
-            val sender = PendingIntent.getActivity(this, login.id.hashCode(), unlock, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
+            // One request code per login and form: each row keeps its own, never another window's fields.
+            val sender = PendingIntent.getActivity(this, listOf(login.id, form.user, form.pass).hashCode(), unlock, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
             @Suppress("DEPRECATION")
             val ds = Dataset.Builder(view)
             ids.forEach { ds.setValue(it, null) }
@@ -110,7 +110,7 @@ class WuAutofill : AutofillService() {
                 runCatching { callback.onSuccess() }
             } catch (e: Exception) {
                 runCatching { Journal.error(this, "Mots de passe", "Enregistrement : " + e.javaClass.simpleName) }
-                runCatching { callback.onFailure("WuOS n'a pas pu enregistrer ce mot de passe. Réessayez depuis Mots de passe.") }
+                runCatching { callback.onFailure("WuOS n'a pas pu enregistrer ce mot de passe : ajoutez-le dans Mots de passe.") }
             }
         }
     }

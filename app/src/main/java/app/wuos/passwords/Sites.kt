@@ -78,10 +78,11 @@ object Sites {
         val domain = form.webDomain?.takeIf { it.isNotBlank() } ?: return null
         if (form.pkg !in browsers) return null
         if (form.webScheme != null && !form.webScheme.equals("https", true)) return null
-        return domain.takeIf { realBrowser(context, form.pkg) }
+        return domain.takeIf { genuine(context, form.pkg) }
     }
 
-    private fun realBrowser(context: Context, pkg: String): Boolean = runCatching {
+    /** The app really is the one its name says: on the phone from the start, signed like WuOS, or installed by WuOS or a known store. */
+    fun genuine(context: Context, pkg: String): Boolean = runCatching {
         val pm = context.packageManager
         val info = pm.getApplicationInfo(pkg, 0)
         if (info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) return@runCatching true
