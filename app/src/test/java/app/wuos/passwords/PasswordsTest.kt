@@ -58,3 +58,31 @@ class PasswordsTest {
         assertNull(Fields.kind(emptyList(), InputType.TYPE_CLASS_TEXT, null, listOf("Recherche")))
     }
 }
+
+class RescueTest {
+    @Test fun codeShape() {
+        val code = Rescue.newCode()
+        assertTrue(Regex("^[A-Z2-9]{4}(-[A-Z2-9]{4}){5}$").matches(code))
+        assertFalse(code.any { it in "01OIL" })
+        assertEquals(code, Rescue.normalize(code.lowercase().replace("-", " ")))
+        assertTrue(Rescue.looksLikeCode(code.replace("-", "")))
+        assertFalse(Rescue.looksLikeCode("ABCD"))
+    }
+
+    @Test fun copyComesBackWithTheCodeOnly() {
+        val code = Rescue.newCode()
+        val keys = Rescue.newKeys(code)
+        val items = listOf(
+            Rescue.Item("memocat.fr", "memocat.fr", "", "alex@memocat.fr", Rescue.sealSecret(keys.public, "s3cret,é", "note")),
+            Rescue.Item("Banque", "", "fr.banque.app", "0612", ""),
+        )
+        val file = Rescue.file(keys, items, 1L)
+        assertTrue(Rescue.isFile(file))
+        assertFalse("alex@memocat.fr" in file) // names are sealed too
+        val back = Rescue.read(file, code.lowercase())!!
+        assertEquals(Plain("memocat.fr", "memocat.fr", "", "alex@memocat.fr", "s3cret,é", "note"), back[0])
+        assertEquals("fr.banque.app", back[1].app)
+        assertNull(Rescue.read(file, Rescue.newCode()))
+        assertEquals(keys.public, Rescue.keysOf(file)!!.public)
+    }
+}

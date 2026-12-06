@@ -41,7 +41,16 @@ data class Login(
     val secret: String = "",
     val note: String = "",
     val updatedAt: Long = 0,
+    /** The same password and note, sealed for the « code de secours » ([Rescue]); "" until it is set up. */
+    val rescue: String = "",
 )
+
+/** The rescue key on this phone: its public half, its private half sealed with the code, the code sealed with the Keystore. */
+@Serializable
+data class RescueConfig(val public: String, val sealedPrivate: String, val code: String, val noted: Boolean = false)
+
+/** How safe the passwords are, in a sentence for the person ([Keychain.health]). */
+data class Health(val ready: Boolean, val noted: Boolean, val lastCopy: Long?, val missing: Int)
 
 /**
  * WuOS's one password vault, on the phone only (never sent anywhere).
@@ -62,6 +71,8 @@ class Keychain(context: Context) {
     private val ctx = context.applicationContext
     private val file = AtomicFile(File(ctx.filesDir, "passwords.wu"))
     private val lockFile = File(ctx.filesDir, "passwords.lock")
+    private val rescueConf = AtomicFile(File(ctx.filesDir, "rescue.json"))
+    private val rescueDir = File(ctx.filesDir, "rescue")
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The fingerprint (or code) is needed first. */
@@ -181,15 +192,107 @@ class Keychain(context: Context) {
 
     private fun write(list: List<Login>) {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, indexKey()) }
-        val text = b64(c.iv) + ":" + b64(c.doFinal(json.encodeToString(list).toByteArray()))
-        val out = file.startWrite()
+        atomic(file, b64(c.iv) + ":" + b64(c.doFinal(json.encodeToString(list).toByteArray())))
+        // The rescue copy follows every change; if it fails, the save stands (Health tells it).
+        runCatching { writeRescue(list) }
+    }
+
+    private fun atomic(f: AtomicFile, text: String) {
+        val out = f.startWrite()
         try {
             out.write(text.toByteArray())
-            file.finishWrite(out)
+            f.finishWrite(out)
         } catch (e: Exception) {
-            file.failWrite(out)
+            f.failWrite(out)
             throw e
         }
+    }
+
+    // ---- the safety net (« code de secours »): see [Rescue]
+
+    fun rescue(): RescueConfig? =
+        if (!rescueConf.baseFile.exists()) null else runCatching { json.decodeFromString<RescueConfig>(String(rescueConf.readFully())) }.getOrNull()
+
+    private fun saveRescue(c: RescueConfig) = atomic(rescueConf, json.encodeToString(c))
+
+    /** The copy of today, and those of the two days before (« copy.wurs », « copy-1 », « copy-2 »). */
+    fun copies(): List<File> = listOf("copy.wurs", "copy-1.wurs", "copy-2.wurs").map { File(rescueDir, it) }.filter { it.exists() }
+
+    private fun writeRescue(list: List<Login>) {
+        val c = rescue() ?: return
+        rescueDir.mkdirs()
+        val now = System.currentTimeMillis()
+        val current = File(rescueDir, "copy.wurs")
+        if (current.exists() && current.lastModified() / DAY != now / DAY) {
+            File(rescueDir, "copy-1.wurs").takeIf { it.exists() }?.renameTo(File(rescueDir, "copy-2.wurs"))
+            current.renameTo(File(rescueDir, "copy-1.wurs"))
+        }
+        val items = list.map { Rescue.Item(it.title, it.site, it.app, it.username, it.rescue) }
+        atomic(AtomicFile(current), Rescue.file(Rescue.Keys(c.public, c.sealedPrivate), items, now))
+    }
+
+    /**
+     * The first time: a new code, its keys, every login sealed for them. Returns the code (shown once,
+     * then kept sealed: « Voir le code de secours » after the fingerprint). Throws [Locked].
+     */
+    fun setUpRescue(): String = exclusive {
+        rescue()?.let { return@exclusive open(it.code, openingCipher()) }
+        val rsa = openingCipher()
+        val list = read()
+        val code = Rescue.newCode()
+        val keys = Rescue.newKeys(code)
+        saveRescue(RescueConfig(keys.public, keys.sealedPrivate, seal(code)))
+        write(list.map { it.copy(rescue = Rescue.sealSecret(keys.public, open(it.secret, rsa), open(it.note, rsa))) })
+        code
+    }
+
+    /** Logins kept before the code existed get their rescue seal (needs the unlock). Returns how many. */
+    fun completeRescue(): Int = exclusive {
+        val c = rescue() ?: return@exclusive 0
+        val list = read()
+        if (list.none { it.rescue.isEmpty() }) return@exclusive 0
+        val rsa = openingCipher()
+        write(list.map { if (it.rescue.isNotEmpty()) it else it.copy(rescue = Rescue.sealSecret(c.public, open(it.secret, rsa), open(it.note, rsa))) })
+        list.count { it.rescue.isEmpty() }
+    }
+
+    /** The code, to see it again. Throws [Locked]. */
+    fun rescueCode(): String? = rescue()?.let { open(it.code, openingCipher()) }
+
+    fun markNoted() = exclusive { rescue()?.let { saveRescue(it.copy(noted = true)) } }
+
+    /** Throws [Unreadable]. */
+    fun health(): Health {
+        val c = rescue()
+        val list = logins()
+        return Health(c != null, c?.noted == true, copies().firstOrNull()?.lastModified(), if (c == null) list.size else list.count { it.rescue.isEmpty() })
+    }
+
+    /**
+     * Everything back from a rescue copy and its code (this phone's own copy, or one from elsewhere).
+     * A vault that can't be read any more is put aside (never deleted) and a new one started.
+     * Returns how many, or null for a wrong code.
+     */
+    fun restore(text: String, code: String): Int? {
+        val items = Rescue.read(text, code) ?: return null
+        val keys = Rescue.keysOf(text) ?: return null
+        return exclusive {
+            var lost = false
+            val list = try { read().toMutableList() } catch (e: Unreadable) { startOver(); lost = true; mutableListOf() }
+            // This phone's code stays if it has one and its vault was fine; else the copy's code (just typed) is taken.
+            if (lost || rescue() == null) saveRescue(RescueConfig(keys.public, keys.sealedPrivate, seal(Rescue.normalize(code)), noted = true))
+            mergeInto(list, items)
+            write(list)
+            items.size
+        }
+    }
+
+    /** The old vault set aside (« passwords.wu.broken-… », kept), its keys forgotten, an empty one ready. */
+    private fun startOver() {
+        val base = file.baseFile
+        if (base.exists()) base.renameTo(File(ctx.filesDir, "passwords.wu.broken-" + System.currentTimeMillis()))
+        val ks = store()
+        listOf(INDEX, SECRET).forEach { runCatching { ks.deleteEntry(it) } }
     }
 
     /** The list, by name (no password in it). Throws [Unreadable]. */
@@ -203,6 +306,7 @@ class Keychain(context: Context) {
         title = p.title.trim().ifEmpty { p.site.ifEmpty { p.app.ifEmpty { p.username } } },
         site = Sites.host(p.site), app = p.app.trim(), username = p.username.trim(),
         secret = seal(p.password), note = seal(p.note), updatedAt = System.currentTimeMillis(),
+        rescue = rescue()?.let { Rescue.sealSecret(it.public, p.password, p.note) } ?: "",
     )
 
     /** Adds [p], or changes the login [id] (or the one of the same site and user name). */
@@ -220,13 +324,15 @@ class Keychain(context: Context) {
     /** Many at once (CSV, backup): a login already here for the same site and name gets the new password. */
     fun merge(items: List<Plain>): Int = exclusive {
         val list = read().toMutableList()
-        items.forEach { p0 ->
-            val p = p0.copy(site = Sites.host(p0.site))
-            val at = list.indexOfFirst { sameAccount(it, p) }
-            if (at >= 0) list[at] = sealed(p, list[at].id) else list.add(sealed(p, UUID.randomUUID().toString()))
-        }
+        mergeInto(list, items)
         write(list)
         items.size
+    }
+
+    private fun mergeInto(list: MutableList<Login>, items: List<Plain>) = items.forEach { p0 ->
+        val p = p0.copy(site = Sites.host(p0.site))
+        val at = list.indexOfFirst { sameAccount(it, p) }
+        if (at >= 0) list[at] = sealed(p, list[at].id) else list.add(sealed(p, UUID.randomUUID().toString()))
     }
 
     /** The login in clear. Throws [Locked] outside the 5 minutes. */
@@ -244,5 +350,6 @@ class Keychain(context: Context) {
         private const val RSA = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
         const val UNLOCK_SECONDS = 300
         private val LOCK = Any()
+        private const val DAY = 24L * 3600 * 1000
     }
 }
