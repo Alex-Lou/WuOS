@@ -113,8 +113,6 @@ interface Typist {
     fun stop()
     /** One of the words proposed above the keys: written instead of the one typed. */
     fun accept(word: String)
-    /** [letter] typed now would go on into a known word (the touch leans to it near a key's edge). */
-    fun fits(letter: String): Boolean = true
 }
 
 /**

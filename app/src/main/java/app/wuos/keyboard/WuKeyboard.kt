@@ -197,31 +197,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun before(): CharSequence = justBefore?.takeLast(4)
             ?: currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
 
-        // Near a key's edge, the letter that goes on into a word (the dictionary's, or one learned) is the one meant.
-        override fun fits(letter: String): Boolean {
-            val s = speller ?: return true
-            if (!correct || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return true
-            val before = justBefore ?: askedBefore() ?: return true
-            val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' }.substringAfterLast('\'').substringAfterLast('’')
-            // First letter of a word, or a word already off the dictionary (a name, typed without its accents): no guess.
-            if (run.isEmpty() || !(s.startsAWord(run) || learnedStarts(run))) return true
-            val next = run + letter.lowercase()
-            return s.startsAWord(next) || learnedStarts(next)
-        }
-
-        /**
-         * The text before the cursor, asked of the app once per touch: a touch
-         * near an edge weighs several keys, each asking the same (a wait on the
-         * app each time). Kept 50 ms, never longer: the text may change after.
-         */
-        private var asked: CharSequence? = null
-        private var askedAt = 0L
-        private fun askedBefore(): CharSequence? {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - askedAt > 50) { asked = currentInputConnection?.getTextBeforeCursor(40, 0); askedAt = now }
-            return asked
-        }
-
         override fun newLine() { own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1) }
 
         override fun openSettings() {
@@ -428,8 +403,6 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
-    /** A word learned from the person starts with [start]. */
-    private fun learnedStarts(start: String): Boolean = learned.anyStarts(start)
 
     private fun lastWord(before: CharSequence): String? {
         val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
