@@ -774,7 +774,7 @@ private fun noteInKitnNote(context: Context, code: String) {
         "Il remet tous mes mots de passe WuOS sur un nouveau téléphone : Mots de passe › Récupérer avec le code de secours.\n" +
         "Créé le $day. Ne pas le donner à quelqu'un d'autre."
     // Only to the real Kit-nNote: an app merely taking its name gets nothing.
-    if (!app.wuos.passwords.Sites.genuine(context, app.wuos.apps.Family.NOTES)) {
+    if (!app.wuos.apps.FamilyTrust.isFamily(context, app.wuos.apps.Family.NOTES)) {
         Toast.makeText(context, "Kit-nNote n'est pas installé, ou pas la vraie (Applications › Kit-nNote)", Toast.LENGTH_LONG).show()
         return
     }

@@ -553,6 +553,15 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 next()
                 return@launch
             }
+            // Signed by the family's registered key for this app (FamilyTrust), and really this app inside.
+            if (!app.wuos.apps.FamilyTrust.apkAllowed(context, pkg, file)) {
+                file.delete()
+                installing = installing - pkg
+                Journal.error(context, "Mise à jour", "$pkg : fichier refusé (signature ou appli différente)")
+                Toast.makeText(context, "Fichier refusé : il n'est pas signé par nous", Toast.LENGTH_LONG).show()
+                next()
+                return@launch
+            }
             installing = installing + (pkg to 100)
             Journal.info(context, "Mise à jour", "$pkg : téléchargé, confié à Android")
             runCatching { Installer.install(context, pkg, file) }.onFailure {

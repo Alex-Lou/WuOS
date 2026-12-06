@@ -98,20 +98,11 @@ object Sites {
         else pinned in signers(context, pkg)
     }.getOrDefault(false)
 
-    /** Certificates known for sure (read on the published APK with apksigner): never « first seen ». */
-    private val PINS = mapOf(
-        // Nyx's releases (CN=Nyx, O=Cybwu), checked on nyx-releases' Nyx.apk.
-        "io.nyx.browser" to "0d4846431cd8c05157f58374ad2fb09995857997d01080080f108ff24b58168a",
-    )
+    /** Certificates known for sure: the family's registry ([app.wuos.apps.FamilyTrust]), never « first seen ». */
+    private val PINS get() = app.wuos.apps.FamilyTrust.CERTS.mapValues { it.value.replace(":", "").lowercase() }
 
-    /** [pkg] is signed with the certificate known for it ([PINS]); false when none is known. */
-    fun pinned(context: Context, pkg: String): Boolean {
-        val cert = PINS[pkg] ?: return false
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= 28) context.packageManager.hasSigningCertificate(pkg, cert.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), PackageManager.CERT_INPUT_SHA256)
-            else cert in signers(context, pkg)
-        }.getOrDefault(false)
-    }
+    /** [pkg] is signed with its certificate in the family's registry; false when it isn't one of ours. */
+    fun pinned(context: Context, pkg: String): Boolean = app.wuos.apps.FamilyTrust.isFamily(context, pkg)
 
     /** SHA-256 of each certificate the app is signed with now. */
     private fun signers(context: Context, pkg: String): List<String> {

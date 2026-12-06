@@ -26,10 +26,11 @@ class LookProvider : ContentProvider() {
 
     private fun prefs(): Prefs = JsonStore(context!!, "prefs.json", Prefs.serializer()).load() ?: Prefs()
 
-    /** One of ours, or WuOS itself; anyone else reads nothing. */
+    /** One of ours (signed with its registered certificate, [app.wuos.apps.FamilyTrust]), or WuOS itself; anyone else reads nothing. */
     private fun allowed(): Boolean {
         val caller = callingPackage ?: return false
-        return caller == context?.packageName || caller in Family.packages
+        val ctx = context ?: return false
+        return caller == ctx.packageName || app.wuos.apps.FamilyTrust.isFamilyOrUnpinned(ctx, caller)
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor? {
