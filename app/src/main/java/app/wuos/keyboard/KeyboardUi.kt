@@ -161,6 +161,8 @@ class KeyboardState {
     var tuning by mutableStateOf(false)
     /** The space bar filling while held, 0 to 1, before the settings open. */
     var holding by mutableFloatStateOf(0f)
+    /** Holding the space bar opens the settings (not in the keys to try a look, [TryKeys]). */
+    var canTune = true
     var enterIsAction by mutableStateOf(false)
     /** The corrector is on for this field. */
     var suggesting by mutableStateOf(false)
@@ -222,13 +224,17 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
     }
 }
 
+/** The real keys, to try a look (Personnaliser, the settings held on the space bar): what they type goes to [typist], never to an app. */
 @Composable
-private fun KeysArea(typist: Typist, state: KeyboardState) {
+internal fun TryKeys(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null) = KeysArea(typist, state, only)
+
+@Composable
+private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val measurer = rememberTextMeasurer(cacheSize = 96)
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val rows = Keys.rows(state.page, state.layout, state.globe)
+    val rows = only ?: Keys.rows(state.page, state.layout, state.globe)
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
@@ -406,7 +412,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState) {
                                         }
                                         // Space held 3 s without sliding: the keyboard's settings. The bar fills from half a second;
                                         // sliding before is the cursor, as always.
-                                        Kind.SPACE -> t.job = scope.launch {
+                                        Kind.SPACE -> if (state.canTune) t.job = scope.launch {
                                             delay(500)
                                             t.long = true
                                             val start = withFrameMillis { it }

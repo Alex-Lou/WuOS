@@ -52,7 +52,8 @@ private val TABS = listOf("Style", "Effets", "Couleurs")
  * the keys, at their height (the app never moves), on the keyboard's own
  * background and in its colours, so each change shows at once. Its style,
  * its effects, its colours, as in Personnaliser → Clavier (the same file,
- * keyboard.json); « Plus dans Personnaliser » for the rest.
+ * keyboard.json); a row of real keys on top to try it; « Plus dans
+ * Personnaliser » for the rest.
  */
 @Composable
 internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modifier: Modifier) {
@@ -69,22 +70,15 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
     }
     val ink = look.text
     val soft = ink.copy(alpha = 0.68f)
+    // A row of real keys on top, to try the look (what it types goes nowhere): the keys are hidden while here.
+    val tryTypist = remember { TryTypist() }
+    val tryState = rememberTryState(choice)
 
-    Column(modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Clavier", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(start = 4.dp).weight(1f))
-            Text(
-                "Plus dans Personnaliser", color = soft, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { typist.openSettings() }.padding(horizontal = 8.dp, vertical = 10.dp),
-            )
-            Text(
-                "Terminé", color = look.actionText, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(look.action).clickable(role = Role.Button) { state.tuning = false }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-            )
-        }
-        // The three tabs, as one strip.
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(look.key.copy(alpha = look.key.alpha * 0.45f)).padding(3.dp)) {
+    Column(modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TryKeys(tryTypist, tryState, only = listOf(Keys.rows(Keys.Page.LETTERS, state.layout).first()))
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The three tabs, as one strip, then « Terminé ».
+        Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(look.key.copy(alpha = look.key.alpha * 0.45f)).padding(3.dp)) {
             TABS.forEachIndexed { i, name ->
                 val on = i == tab
                 Text(
@@ -94,7 +88,13 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
                 )
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Terminé", color = look.actionText, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(12.dp)).background(look.action).clickable(role = Role.Button) { state.tuning = false }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+        )
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (tab) {
                 0 -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KeyboardStyle.shown.forEach { st ->
@@ -133,6 +133,10 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
                     }
                 }
             }
+            Text(
+                "Plus dans Personnaliser  ›", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { typist.openSettings() }.padding(horizontal = 4.dp, vertical = 10.dp),
+            )
         }
     }
 }

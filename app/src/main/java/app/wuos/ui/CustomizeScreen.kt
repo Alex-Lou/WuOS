@@ -100,8 +100,25 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
         // One category open at a time; all closed on arrival (but the keyboard's, from the keyboard).
         var open by rememberSaveable { mutableStateOf(start) }
         fun toggle(id: String) { open = if (open == id) null else id }
-        // The keyboard has its own preview: the home's would only take room from its menus.
-        if (open != "keyboard") Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        // The keyboard has its own preview, pinned while one sets below (the home's would only take room from its menus).
+        val context = LocalContext.current
+        var keyboard by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
+        var keyboardChange by remember { mutableStateOf(app.wuos.keyboard.Layer.Change()) }
+        val setKeyboard = { c: app.wuos.keyboard.KeyboardChoice ->
+            keyboardChange = app.wuos.keyboard.Layer.change(keyboardChange.n + 1, keyboard, c)
+            keyboard = c
+            app.wuos.keyboard.KeyboardChoice.save(context, c)
+        }
+        if (open == "keyboard") {
+            app.wuos.keyboard.KeyboardStudio(
+                keyboard, keyboardChange,
+                onNextStyle = {
+                    val styles = app.wuos.keyboard.KeyboardStyle.shown
+                    setKeyboard(keyboard.copy(style = styles[(styles.indexOf(keyboard.style) + 1) % styles.size]))
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        } else Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         val clockSummary = when {
             prefs.clockScene != Prefs.ClockScene.NONE -> sceneNames.first { it.first == prefs.clockScene }.second
             prefs.analogClock -> "Aiguilles · " + dialStyleNames.first { it.first == prefs.dialStyle }.second
@@ -213,7 +230,7 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
                 Toggle("Dessins des apps aux couleurs du thème", prefs.wuIcons) { set(prefs.copy(wuIcons = it)) }
             }
 
-            KeyboardCategory(open == "keyboard") { toggle("keyboard") }
+            KeyboardCategory(open == "keyboard", keyboard, setKeyboard) { toggle("keyboard") }
 
             Category(WuIcons.widgets, "Widgets", if (widgets == 1) "1 actif" else "$widgets actifs", open == "widgets", { toggle("widgets") }) {
                 Widget(WuIcons.clock, "Horloge", "L'heure en grand (la date reste)", prefs.showClock) { set(prefs.copy(showClock = it)) }
@@ -993,14 +1010,9 @@ private fun ThemeCard(p: Palette, name: String, on: Boolean, modifier: Modifier,
  * (see KeyboardChoice).
  */
 @Composable
-private fun KeyboardCategory(open: Boolean, onToggle: () -> Unit) {
-    val context = LocalContext.current
-    var choice by remember { mutableStateOf(app.wuos.keyboard.KeyboardChoice.load(context)) }
-    val set = { c: app.wuos.keyboard.KeyboardChoice -> choice = c; app.wuos.keyboard.KeyboardChoice.save(context, c) }
+private fun KeyboardCategory(open: Boolean, choice: app.wuos.keyboard.KeyboardChoice, set: (app.wuos.keyboard.KeyboardChoice) -> Unit, onToggle: () -> Unit) {
     fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.colours, choice.own)
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · ${choice.colours.label.lowercase()}", open, onToggle) {
-        // The keyboard as it will be, redrawn at each change.
-        KeysPreview(look(choice.style), Modifier.padding(top = 4.dp, bottom = 4.dp))
         Block(1, "Style", choice.style.label) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 app.wuos.keyboard.KeyboardStyle.shown.forEach { st ->
@@ -1025,7 +1037,7 @@ private fun KeyboardCategory(open: Boolean, onToggle: () -> Unit) {
             Hint(choice.colours.hint)
             if (choice.colours == app.wuos.keyboard.ColourMode.MINE) OwnColoursEditor(choice.own) { set(choice.copy(own = it)) }
         }
-        Hint("Appui long sur ☺ dans le clavier : style suivant.")
+        Hint("Dans le clavier : appui long sur ☺ pour le style suivant, 3 secondes sur espace pour ces réglages.")
     }
 }
 
