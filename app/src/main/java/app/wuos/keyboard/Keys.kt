@@ -13,7 +13,8 @@ object Keys {
     /** One key: what it writes ([text], for [Kind.CHAR]), its label, and its width in key units. */
     data class Key(val kind: Kind, val text: String = "", val label: String = text, val width: Float = 1f)
 
-    enum class Page { LETTERS, NUMBERS, SYMBOLS }
+    /** [PAD]: a field that takes numbers only (a code, a phone number, an amount, a date): the pad alone, no letters. */
+    enum class Page { LETTERS, NUMBERS, SYMBOLS, PAD }
 
     private fun chars(s: String) = s.split(" ").map { Key(Kind.CHAR, it) }
 
@@ -45,6 +46,16 @@ object Keys {
         listOf(Key(Kind.NUMBERS, label = "?123", width = 1.5f)) + chars("% © ® ™ ✓ [ ]") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
     )
 
+    // Numbers only: the digits as on a phone, the symbols on the left (more held down), delete, space and enter on the right.
+    private val pad = listOf(
+        listOf(Key(Kind.CHAR, "+", width = 1.5f)) + digits("1 2 3") + Key(Kind.DELETE, label = "⌫", width = 1.9f),
+        listOf(Key(Kind.CHAR, "-", width = 1.5f)) + digits("4 5 6") + Key(Kind.SPACE, " ", label = "␣", width = 1.9f),
+        listOf(Key(Kind.CHAR, "/", width = 1.5f)) + digits("7 8 9") + Key(Kind.CHAR, "*", width = 1.9f),
+        listOf(Key(Kind.CHAR, "#", width = 1.5f)) + digits(", 0 .") + Key(Kind.ENTER, label = "↵", width = 1.9f),
+    )
+
+    private fun digits(s: String) = s.split(" ").map { Key(Kind.CHAR, it, width = 2.2f) }
+
     /**
      * The bottom row of every page: other page, emojis, [globe] (the other
      * language, when both are on), comma, space, full stop, enter.
@@ -63,10 +74,11 @@ object Keys {
     fun spaceLabel(layout: Layout) = if (layout == Layout.QWERTY_ES) "espacio" else "espace"
 
     fun rows(page: Page, layout: Layout = Layout.AZERTY, globe: Boolean = false): List<List<Key>> = when (page) {
-        Page.LETTERS -> if (layout == Layout.AZERTY) azerty else qwertyEs
-        Page.NUMBERS -> numbers(layout)
-        Page.SYMBOLS -> symbols
-    } + listOf(bottom(page, layout, globe))
+        Page.LETTERS -> (if (layout == Layout.AZERTY) azerty else qwertyEs) + listOf(bottom(page, layout, globe))
+        Page.NUMBERS -> numbers(layout) + listOf(bottom(page, layout, globe))
+        Page.SYMBOLS -> symbols + listOf(bottom(page, layout, globe))
+        Page.PAD -> pad
+    }
 
     /** Held down, a key offers these (the key's own first). Capitals follow the shift. */
     private val accents = mapOf(
@@ -74,6 +86,7 @@ object Keys {
         "o" to "o ô œ ö ó ò", "u" to "u ù û ü ú", "y" to "y ÿ", "n" to "n ñ",
         "'" to "' ’ « » \" “ ”", "." to ". … ·", "," to ", ; :", "-" to "- – — _", "€" to "€ $ £ ¥", "$" to "$ ¢ ¥", "•" to "• ¶ ∆", "<" to "< ≤ ‹", ">" to "> ≥ ›",
         "?" to "? ¿", "!" to "! ¡", "ñ" to "ñ n", "0" to "0 °", "%" to "% ‰", "&" to "& §",
+        "+" to "+ ( )", "/" to "/ :", "#" to "# *",
     ).mapValues { it.value.split(" ") }
 
     /** In Spanish, its own accents first. */

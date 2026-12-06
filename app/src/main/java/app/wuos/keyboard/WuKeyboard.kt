@@ -610,7 +610,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             state.emojis = false
             state.shift = KeyboardState.Shift.OFF
         }
-        state.page = if (numeric) Keys.Page.NUMBERS else Keys.Page.LETTERS
+        state.page = if (numeric) Keys.Page.PAD else Keys.Page.LETTERS
         action = info.imeOptions and EditorInfo.IME_MASK_ACTION
         val noAction = info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 ||
             info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0

@@ -47,6 +47,15 @@ class KeysTest {
         assertEquals(Kind.NUMBERS, Keys.under(placed, 10f, 999f)!!.key.kind)
     }
 
+    @Test fun numbersOnlyIsThePadAlone() {
+        val rows = Keys.rows(Page.PAD)
+        val chars = rows.flatten().filter { it.kind == Kind.CHAR }.joinToString("") { it.text }
+        assertTrue(chars.none { it.isLetter() })
+        assertEquals("1234567890".toSet(), chars.filter { it.isDigit() }.toSet())
+        assertTrue(rows.flatten().none { it.kind == Kind.LETTERS || it.kind == Kind.EMOJI })
+        assertTrue(rows.flatten().any { it.kind == Kind.DELETE } && rows.flatten().any { it.kind == Kind.ENTER })
+    }
+
     @Test fun accentsFollowTheShift() {
         assertEquals(listOf("e", "é", "è", "ê", "ë"), Keys.accentsOf("e", upper = false))
         assertEquals(listOf("E", "É", "È", "Ê", "Ë"), Keys.accentsOf("E", upper = true))

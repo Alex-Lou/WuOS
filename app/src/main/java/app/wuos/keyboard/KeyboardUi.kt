@@ -299,8 +299,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             Kind.SPACE -> if (!t.cursor && !t.long) {
                 // Always a space: two spaces never become a full stop (it came by itself when typing fast).
                 typist.type(" ")
-                // As on an iPhone: a space after numbers or symbols goes back to the letters.
-                if (state.page != Page.LETTERS) state.page = Page.LETTERS
+                // As on an iPhone: a space after numbers or symbols goes back to the letters (the pad stays: no letters there).
+                if (state.page != Page.LETTERS && state.page != Page.PAD) state.page = Page.LETTERS
                 state.refreshCaps(typist)
             }
             Kind.ENTER -> { typist.enter(); state.refreshCaps(typist) }
