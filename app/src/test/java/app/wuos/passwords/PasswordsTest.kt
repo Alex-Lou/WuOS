@@ -95,3 +95,31 @@ class MailCopyTest {
         assertNull(MailCopy.extract("Bonjour, rien ici"))
     }
 }
+
+class OtherManagersTest {
+    @Test fun firefox() {
+        val csv = "\"url\",\"username\",\"password\",\"httpRealm\",\"formActionOrigin\",\"guid\"\n" +
+            "\"https://accounts.memocat.fr\",\"alex\",\"pw1\",,\"https://accounts.memocat.fr\",\"{1}\"\n"
+        assertEquals(listOf(Plain("accounts.memocat.fr", "accounts.memocat.fr", "", "alex", "pw1", "")), Csv.logins(csv))
+    }
+
+    @Test fun bitwardenSkipsCardsAndDuplicates() {
+        val csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n" +
+            ",,login,OVH,,,0,https://www.ovh.com/auth,alex,pw2,\n" +
+            ",,card,Visa,,,0,,,,\n" +
+            ",,login,OVH,,,0,https://www.ovh.com/auth,alex,pw2,\n"
+        val got = Csv.logins(csv)!!
+        assertEquals(1, got.size)
+        assertEquals(Plain("OVH", "ovh.com", "", "alex", "pw2", ""), got[0])
+    }
+
+    @Test fun keepass() {
+        val csv = "\"Account\",\"Login Name\",\"Password\",\"Web Site\",\"Comments\"\n\"Banque\",\"0612\",\"pw3\",\"https://banque.fr\",\"code\"\n"
+        assertEquals(Plain("Banque", "banque.fr", "", "0612", "pw3", "code"), Csv.logins(csv)!!.single())
+    }
+
+    @Test fun notAPasswordFile() {
+        assertNull(Csv.logins("nom,prénom\nDupont,Anne\n"))
+        assertEquals(emptyList<Plain>(), Csv.logins("name,url,username,password\n"))
+    }
+}

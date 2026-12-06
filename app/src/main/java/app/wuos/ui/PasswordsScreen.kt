@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.passwords.Backup
 import app.wuos.passwords.Csv
+import app.wuos.passwords.Fresh
 import app.wuos.passwords.Health
 import app.wuos.passwords.Rescue
 import app.wuos.passwords.Keychain
@@ -100,7 +101,7 @@ import java.util.Locale
 
 /** What a dialog of « Mots de passe » is asking. */
 private sealed interface PwAsk {
-    data object ImportHelp : PwAsk
+    data object Browsers : PwAsk
     data class ExportPhrase(val uri: Uri) : PwAsk
     data class RestorePhrase(val text: String) : PwAsk
     data class Imported(val count: Int, val csv: Uri?) : PwAsk
@@ -135,6 +136,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
     var health by remember { mutableStateOf<Health?>(null) }
     var newCode by remember { mutableStateOf<String?>(null) }
     var mail by remember { mutableStateOf<MailState?>(null) }
+    var importing by remember { mutableStateOf<ImportStep?>(null) }
 
     // No screenshot, no preview in the recent apps, while the passwords are on screen.
     DisposableEffect(Unit) {
@@ -226,17 +228,21 @@ fun PasswordsScreen(onBack: () -> Unit) {
             val text = readSmall(context, uri)
             if (Rescue.isFile(text)) { ask = PwAsk.RescueCode(text); return@work }
             if (Backup.isBackup(text)) { ask = PwAsk.RestorePhrase(text); return@work }
-            val found = Csv.google(text) ?: run { ask = PwAsk.Message("Ce fichier n'est ni l'export de Google ni une copie WuOS."); return@work }
-            val n = keychain.merge(found)
-            withContext(Dispatchers.Main) { reload() }
-            ask = PwAsk.Imported(n, uri)
+            val found = Csv.logins(text) ?: run { ask = PwAsk.Message("Ce fichier n'est pas un export de mots de passe (CSV) ni une copie WuOS."); return@work }
+            if (found.isEmpty()) { ask = PwAsk.Message("Ce fichier ne contient aucun mot de passe."); return@work }
+            // Against the vault (needs the unlock: Locked asks for it and comes back here).
+            val compared = keychain.compare(found)
+            withContext(Dispatchers.Main) {
+                if (compared.all { it.second == Fresh.SAME }) { importing = null; ask = PwAsk.Imported(0, uri) }
+                else importing = ImportStep.Choose(compared, uri)
+            }
         }
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) ask = PwAsk.ExportPhrase(uri)
     }
 
-    BackHandler(enabled = editing != null) { editing = null }
+    BackHandler(enabled = editing != null || importing != null) { if (importing != null) importing = null else editing = null }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Header("Mots de passe", onBack) {
@@ -245,7 +251,8 @@ fun PasswordsScreen(onBack: () -> Unit) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Plus d'options", tint = Wu.text)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Wu.elev2)) {
-                    MenuLine("Importer depuis Google (CSV)") { menu = false; ask = PwAsk.ImportHelp }
+                    MenuLine("Importer des mots de passe") { menu = false; importing = ImportStep.Sources }
+                    MenuLine("Remplir dans Chrome et Nyx") { menu = false; ask = PwAsk.Browsers }
                     MenuLine("Exporter une sauvegarde chiffrée") {
                         menu = false
                         exporter.launch("wuos-mots-de-passe-" + SimpleDateFormat("yyyy-MM-dd", Locale.FRANCE).format(Date()) + ".wupw")
@@ -287,6 +294,20 @@ fun PasswordsScreen(onBack: () -> Unit) {
             health?.ready == false -> RescueSetup(onCreate = {
                 work { val code = keychain.setUpRescue(); withContext(Dispatchers.Main) { newCode = code; reload() } }
             })
+            importing is ImportStep.Sources -> ImportSources(
+                onPick = { importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*")) },
+                onOpen = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                onCancel = { importing = null },
+            )
+            importing is ImportStep.Choose -> (importing as ImportStep.Choose).let { step ->
+                ImportChoose(step.items, onCancel = { importing = null }) { chosen ->
+                    work {
+                        val n = keychain.merge(chosen)
+                        withContext(Dispatchers.Main) { importing = null; reload() }
+                        ask = PwAsk.Imported(n, step.file)
+                    }
+                }
+            }
             editing != null -> Editor(
                 editing!!,
                 onCancel = { editing = null },
@@ -307,14 +328,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
 
     when (val a = ask) {
         null -> {}
-        PwAsk.ImportHelp -> InfoDialog(
-            "Importer depuis Google",
-            "1. Sur un ordinateur ou dans Chrome : passwords.google.com › Paramètres › Exporter les mots de passe.\n" +
-                "2. Mettez le fichier sur le téléphone, puis choisissez-le ici.\n" +
-                "3. Ensuite, supprimez le fichier : il n'est pas chiffré.",
-            confirm = "Choisir le fichier", onConfirm = { ask = null; importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
-            onDismiss = { ask = null },
-        )
+        PwAsk.Browsers -> InfoDialog("Remplir dans Chrome et Nyx", BROWSERS_HELP, confirm = "OK", onConfirm = { ask = null }, onDismiss = { ask = null })
         is PwAsk.ExportPhrase -> PhraseDialog(
             "Sauvegarde chiffrée",
             "Choisissez une phrase secrète (10 caractères au moins). Sans elle, la sauvegarde ne pourra jamais être ouverte, même par WuOS.",
@@ -342,8 +356,8 @@ fun PasswordsScreen(onBack: () -> Unit) {
             }
         }
         is PwAsk.Imported -> InfoDialog(
-            if (a.count == 1) "1 mot de passe ajouté" else "${a.count} mots de passe ajoutés",
-            if (a.csv != null) "Le fichier de Google n'est pas chiffré : supprimez-le maintenant." else "Ils sont dans votre coffre WuOS.",
+            when (a.count) { 0 -> "Tout est déjà dans WuOS"; 1 -> "1 mot de passe ajouté"; else -> "${a.count} mots de passe ajoutés" },
+            if (a.csv != null) "Ce fichier n'est pas chiffré : n'importe qui pourrait le lire. Supprimez-le maintenant." else "Ils sont dans votre coffre WuOS.",
             confirm = if (a.csv != null) "Supprimer le fichier" else "OK",
             onConfirm = {
                 ask = null

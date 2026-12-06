@@ -49,6 +49,9 @@ data class Login(
 @Serializable
 data class RescueConfig(val public: String, val sealedPrivate: String, val code: String, val noted: Boolean = false)
 
+/** One login of an import, against the vault: not there, there already, or there with another password. */
+enum class Fresh { NEW, SAME, CHANGED }
+
 /** How safe the passwords are, in a sentence for the person ([Keychain.health]). */
 data class Health(val ready: Boolean, val noted: Boolean, val lastCopy: Long?, val missing: Int)
 
@@ -339,6 +342,20 @@ class Keychain(context: Context) {
     fun reveal(l: Login): Plain {
         val rsa = openingCipher()
         return Plain(l.title, l.site, l.app, l.username, open(l.secret, rsa), open(l.note, rsa))
+    }
+
+    /** What an import would bring, each login against the vault: new, already here, or another password. Throws [Locked]. */
+    fun compare(items: List<Plain>): List<Pair<Plain, Fresh>> {
+        val mine = all().map { it.copy(site = Sites.host(it.site)) }
+        return items.map { p0 ->
+            val p = p0.copy(site = Sites.host(p0.site))
+            val same = mine.firstOrNull { it.site.equals(p.site, true) && it.app == p.app && it.username.trim().equals(p.username.trim(), true) }
+            p to when {
+                same == null -> Fresh.NEW
+                same.password == p.password -> Fresh.SAME
+                else -> Fresh.CHANGED
+            }
+        }
     }
 
     /** Everything in clear, for the backup. Throws [Locked]. */
