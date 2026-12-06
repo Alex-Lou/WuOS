@@ -26,6 +26,7 @@ object FamilyTrust {
         // MemoCat and MemoChat share their key.
         "com.memocat.mobile" to MEMOCAT,
         "com.memocat.messenger" to MEMOCAT,
+        "com.memocat.mojilab" to MEMOCAT,
         "app.foldup" to "B1:95:79:A8:14:36:0E:69:DC:82:B7:49:14:9E:11:D1:DA:B0:EE:64:7E:D1:EC:8A:8A:9F:A9:9F:3D:63:AA:66",
         "app.lumo" to "9B:06:3C:2B:A9:29:C7:05:80:C2:12:9C:50:21:B2:5F:05:59:1F:B5:E9:2E:EC:41:6F:9C:41:B1:2A:84:F5:0C",
         "app.memoclock" to "A5:00:45:71:4C:BD:A7:3E:15:F1:32:34:16:9D:EA:DE:32:31:99:9F:5D:A4:E9:51:CA:9F:10:6E:CA:C2:90:1F",

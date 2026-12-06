@@ -123,7 +123,7 @@ soit l'écran d'accueil ou non ne compte pas.
 - `call("save")` avec les extras `username` et `password` : retient et
   remplace. Renvoie `ok` (false si le réglage est coupé ou si un champ est vide).
 - `call("forget")` : efface. Renvoie `ok`.
-- Qui peut appeler : `com.memocat.mobile` et `com.memocat.messenger`, signés
+- Qui peut appeler : `com.memocat.mobile`, `com.memocat.messenger` et `com.memocat.mojilab`, signés
   par le certificat SHA-256
   `799f8c511f7636e530a5bd21dc4a59d2694dab05de5fb2453ccaa744783684dc`.
   Tout autre appelant reçoit une `SecurityException`.

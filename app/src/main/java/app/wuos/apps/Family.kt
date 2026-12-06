@@ -26,6 +26,7 @@ object Family {
     val apps = listOf(
         FamilyApp("MemoChat", "com.memocat.messenger", R.drawable.fam_memochat, "Usy2", tag = "messenger-v"),
         FamilyApp("MemoCat", "com.memocat.mobile", R.drawable.fam_memocat, "Usy2", tag = "memocat-v"),
+        FamilyApp("Mojilab", "com.memocat.mojilab", R.drawable.fam_mojilab, "Usy2", tag = "mojilab-v"), // Ilya's; our server first (apps.memocat.fr/mojilab/latest.json)
         FamilyApp("Kit-nNote", "app.kitnnote.notes", R.drawable.fam_kitnnote, "Kit-nNote"),
         FamilyApp("MemoClock", "app.memoclock", R.drawable.fam_memoclock, "MemoClock"),
         FamilyApp("Fold-Up", "app.foldup", R.drawable.fam_foldup, "Fold-Up"),

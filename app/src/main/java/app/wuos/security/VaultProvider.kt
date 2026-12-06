@@ -12,7 +12,7 @@ import android.os.Bundle
 import java.security.MessageDigest
 
 /**
- * MemoCat's name and password, kept by WuOS for MemoCat and MemoChat only
+ * MemoCat's name and password, kept by WuOS for MemoCat, MemoChat and Mojilab only
  * (docs/famille.md §3), and only when « Retenir mon mot de passe MemoCat » is on.
  *   query content://app.wuos.vault/memocat   no row, or one: version (1), username, password
  *   call("save", extras username + password)  keeps them, replacing the old ones → ok
@@ -67,9 +67,9 @@ class VaultProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 }
 
-/** Who may use the vault: MemoCat and MemoChat, signed with MemoCat's key. */
+/** Who may use the vault: MemoCat, MemoChat and Mojilab, signed with MemoCat's key. */
 internal object VaultCallers {
-    val PACKAGES = setOf("com.memocat.mobile", "com.memocat.messenger")
+    val PACKAGES = setOf("com.memocat.mobile", "com.memocat.messenger", "com.memocat.mojilab")
     const val CERT = "799f8c511f7636e530a5bd21dc4a59d2694dab05de5fb2453ccaa744783684dc"
 
     /** Every package of the calling app is one of ours (and there is at least one). */

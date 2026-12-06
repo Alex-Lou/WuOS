@@ -11,6 +11,7 @@ class VaultCallersTest {
     @Test fun onlyOurMemoCatAppsAsk() {
         assertTrue(VaultCallers.ours(listOf("com.memocat.mobile")))
         assertTrue(VaultCallers.ours(listOf("com.memocat.messenger")))
+        assertTrue(VaultCallers.ours(listOf("com.memocat.mojilab")))
         assertFalse(VaultCallers.ours(emptyList()))
         assertFalse(VaultCallers.ours(listOf("app.nyx")))
         // a shared uid with a stranger in it: refused
