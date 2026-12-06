@@ -601,7 +601,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** « Revenir à Android pour de bon »: Android's page of home screens, to choose its own one (Android does not let an app do it itself). */
+    /** « Revenir à mon Android »: Android's page of home screens, to choose its own one (Android does not let an app do it itself). */
     fun leave(context: Context) {
         val other = Device.otherHomeName(context)
         if (other == null) {

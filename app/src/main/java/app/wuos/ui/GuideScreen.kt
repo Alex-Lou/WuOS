@@ -91,7 +91,7 @@ object Guide {
     fun welcome(context: Context): String? = prefs(context).getString("welcome", null)
 }
 
-private enum class GStep { WORD, MIKO, ANDROID, KEYBOARD, RETURN, END }
+private enum class GStep { WORD, MIKO, TRY, ANDROID, KEYBOARD, RETURN, END }
 
 @Composable
 fun GuideScreen(model: WuModel) {
@@ -116,6 +116,7 @@ fun GuideScreen(model: WuModel) {
             when (step) {
                 GStep.WORD -> Word()
                 GStep.MIKO -> MikoHello()
+                GStep.TRY -> TryWuos(onNext = { next() })
                 GStep.ANDROID -> AndroidSettings(model)
                 GStep.KEYBOARD -> KeyboardFromWuPad(model)
                 GStep.RETURN -> WayBack(model)
@@ -125,6 +126,7 @@ fun GuideScreen(model: WuModel) {
         when (step) {
             GStep.WORD -> Big("On y va") { next() }
             GStep.MIKO -> Big("C'est parti") { next() }
+            GStep.TRY -> {} // Its own two choices.
             GStep.ANDROID, GStep.KEYBOARD -> Big("Continuer") { next() }
             GStep.RETURN -> Big("J'ai compris") { next() }
             GStep.END -> Big("Découvrir mon WuOS") { Guide.finish(context) }
@@ -145,7 +147,7 @@ private fun Word() {
         Body("Un nouvel écran d'accueil, avec ses applis à lui. On l'installe ensemble, en quelques minutes ; après, tu n'auras qu'à le personnaliser à ton goût.")
     }
     Good("Rien n'est effacé : tes applis, photos, contacts et messages restent.")
-    Good("Ton Android normal reste là, à trois touchers.")
+    Good("Ton Android actuel reste là : tu peux y revenir quand tu veux.")
 }
 
 @Composable
@@ -155,8 +157,53 @@ private fun MikoHello() {
         Bubble("Coucou ! Moi c'est Miko. Je t'accompagne jusqu'au bout. (◕‿◕)", Modifier.weight(1f))
     }
     Title("Voilà ce qu'on va faire")
-    listOf("① Quelques « oui » à Android, un à la fois", "② Le chemin pour revenir en arrière", "③ Et c'est à toi").forEach { Card { Text(it, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp) } }
+    listOf("① Essayer WuOS, tout de suite", "② Quelques « oui » à Android, un à la fois", "③ Le chemin pour revenir à ton Android", "④ Et c'est à toi").forEach { Card { Text(it, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp) } }
     Hint("Chaque étape peut attendre : « Plus tard », et le guide se retrouve dans Réglages.")
+}
+
+/**
+ * The one choice: try WuOS now (it becomes the home screen at once, Android
+ * only asks to confirm) or stay on her Android as it is (WuOS stays an app;
+ * the home's card « En faire l'accueil » is there for later). Read again on
+ * each return from Android's question.
+ */
+@Composable
+private fun TryWuos(onNext: () -> Unit) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
+    val home = remember(tick) { runCatching { Device.isHome(context) }.getOrDefault(false) }
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(64.dp))
+        Bubble(if (home) "C'est fait, WuOS est ton écran d'accueil ! (◕‿◕)" else "Pas d'inquiétude : rien n'est effacé, et on peut revenir en arrière.", Modifier.weight(1f))
+    }
+    if (home) {
+        Title("WuOS est ton accueil")
+        Good("Le bouton Accueil t'amène ici maintenant.")
+        Big("Continuer", onClick = onNext)
+        return
+    }
+    Title("Tu veux essayer WuOS maintenant ?")
+    Choice("Essayer WuOS maintenant", "WuOS devient ton écran d'accueil tout de suite. Android te montre une liste : touche « WuOS ».", main = true) {
+        val intent = runCatching { Device.becomeHomeIntent(context) }.getOrNull()
+        if (intent == null) tick++ else runCatching { asked.launch(intent) }.onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+    Choice("Rester sur mon Android actuel", "Rien ne change. WuOS reste une appli : tu pourras l'essayer plus tard, depuis son écran.", main = false) { Guide.finish(context) }
+}
+
+/** One of the two answers: what it is, and what happens then. */
+@Composable
+private fun Choice(title: String, what: String, main: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Wu.elev2).border(if (main) 2.dp else 1.dp, if (main) Wu.teal else Wu.line, shape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, color = if (main) Wu.teal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(what, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 21.sp)
+    }
 }
 
 /** One of Android's settings: what it changes, its state (read again on each return), « Oui » / « Plus tard ». */
@@ -173,7 +220,6 @@ private fun AndroidSettings(model: WuModel) {
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
     val roles = buildList {
-        add(AndroidRole("Écran d'accueil", "WuOS devient l'écran d'accueil. Le bouton Accueil ramène ici.", { Device.isHome(it) }, { Device.becomeHomeIntent(it) }))
         add(AndroidRole("Appels", "L'écran d'appel de WuOS. Android garde le journal et les sonneries.", { Device.defaultDialer(it) == it.packageName }, { Device.becomeDialerIntent(it) }))
         add(AndroidRole("Messages (SMS)", "Les SMS dans WuOS. Ils restent sur le téléphone, rien n'est déplacé.", { Device.defaultSms(it) == it.packageName }, { Device.becomeSmsIntent(it) }))
         add(AndroidRole("Mots de passe", "WuOS remplit tes mots de passe à la place de Google.", ::autofillIsWuos, {
@@ -282,11 +328,10 @@ private fun WayBack(model: WuModel) {
     Card {
         Text("① Touche 3 fois vite juste sous la tête du loup, en haut à droite de l'accueil (là où sont les Réglages).", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
         Text("② Une petite croix ✕ apparaît : touche-la.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
-        Text("③ « Faire un tour sur Android » : Android s'ouvre, le bouton Accueil te ramène. « Revenir à Android pour de bon » : Android demande quel accueil garder.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
+        val other = remember { runCatching { Device.otherHomeName(context) }.getOrNull() }
+        Text("③ « Revenir à mon Android » : Android te montre la liste des accueils, touche " + (other?.let { "« $it »" } ?: "ton ancien") + ". WuOS reste installé, rien n'est effacé.", color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp, lineHeight = 23.sp)
     }
-    Body("Tu veux l'essayer maintenant, ou on continue ?")
-    Pill("Essayer maintenant", main = false, Modifier.fillMaxWidth()) { if (!model.leaveNow(context)) model.leave(context) }
-    Hint("Après l'essai, le bouton Accueil te ramène ici, au même endroit du guide.")
+    Hint("Pour revenir ensuite à WuOS : ouvre l'appli WuOS.")
     Good("Si WuOS plante ou se fige, le téléphone revient tout seul à Android, avec un message.")
     Hint("Dernier recours, toujours possible : appui long sur « Éteindre », puis encore un appui long sur « Éteindre » : le téléphone redémarre en mode sécurisé, sans WuOS. Un redémarrage normal le remet comme avant.")
 }

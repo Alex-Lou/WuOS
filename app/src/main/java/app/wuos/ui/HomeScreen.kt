@@ -195,8 +195,7 @@ fun HomeScreen(
             }
         }
         if (asking) QuitDialog(
-            onNow = { asking = false; if (!model.leaveNow(context)) model.leave(context) },
-            onForGood = { asking = false; model.leave(context) },
+            onBack = { asking = false; model.leave(context) },
             onCancel = { asking = false },
         )
         UpdatePill(model, resumed, Modifier.padding(start = 20.dp, top = 8.dp))
@@ -1044,37 +1043,31 @@ internal class QuitTaps {
     }
 }
 
-/** The cross touched: back to Android now (WuOS comes back with Home), or for good (Android's page of home screens). */
+/** The cross touched: back to her Android (Android's list of home screens, where she touches her old one), or stay. */
 @Composable
-private fun QuitDialog(onNow: () -> Unit, onForGood: () -> Unit, onCancel: () -> Unit) {
+private fun QuitDialog(onBack: () -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val other = remember { runCatching { Device.otherHomeName(context) }.getOrNull() }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onCancel,
         containerColor = Wu.elev1,
-        title = { Text("Quitter WuOS ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        title = { Text("Revenir à ton Android ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Rien n'est effacé. Tu choisis juste où tu veux être.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
-                QuitChoice(
-                    "Faire un tour sur Android",
-                    "Android s'ouvre. WuOS reste ton accueil : un appui sur le bouton Accueil et tu reviens ici.",
-                    main = true, onClick = onNow,
-                )
-                QuitChoice(
-                    "Revenir à Android pour de bon",
-                    "Android te demande quel accueil garder. WuOS reste installé : pour revenir, ouvre l'appli WuOS.",
-                    main = false, onClick = onForGood,
-                )
-            }
+            QuitChoice(
+                "Revenir à mon Android",
+                "Android te montre la liste des accueils : touche " + (other?.let { "« $it »" } ?: "ton ancien") + ". WuOS reste installé, rien n'est effacé.",
+                main = true, onClick = onBack,
+            )
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Rester dans WuOS", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+                Text("Rester sur WuOS", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
             }
         },
     )
 }
 
-/** One of the two ways out: what it is, and what happens then. */
+/** The way out: what it is, and what happens then. */
 @Composable
 private fun QuitChoice(title: String, what: String, main: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
