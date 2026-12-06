@@ -311,6 +311,11 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".mail.MailReadReceiver" android:exported="false" />
+        <!-- A new WuOS: a look every 15 minutes, and a notification whose touch updates. -->
+        <service
+            android:name=".update.UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Dictaphone: recording on with the screen off or WuOS left. -->
         <service
             android:name=".voice.RecordService"

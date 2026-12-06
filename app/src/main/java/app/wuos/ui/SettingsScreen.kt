@@ -91,10 +91,12 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp)) {
-            CustomizeLink(onCustomize)
             // One category open at a time, as in Personnaliser: short titles, a summary, plain words.
             var open by rememberSaveable { mutableStateOf<String?>(null) }
             fun at(key: String) = Fold(open == key) { open = if (open == key) null else key }
+            // First of all: WuOS's update (checked by itself on opening; one touch when there is one).
+            Updates(model, at("update"))
+            CustomizeLink(onCustomize)
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppsSettings(model, onApps, at("apps"))
                 WuosFirst(model, onBecomeHome, at("home"))
@@ -126,7 +128,6 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                 }
                 HiddenApps(model, at("hidden"))
                 Tidying(model, at("tidy"))
-                Updates(model, at("update"))
             }
 
             // The admin's secret way in: 5 taps here open MemoCat's sign-in.
@@ -154,14 +155,58 @@ private sealed interface Check {
     data object Failed : Check
 }
 
-/** At the very bottom: ask now whether WuOS is up to date (our server, else GitHub), and update it from here. */
+/**
+ * At the very top: whether WuOS is up to date (our server, else GitHub), asked by itself as Réglages opens.
+ * A newer build: a big « Mettre à jour WuOS » first, one touch; else the folded line, « Vérifier » inside.
+ */
 @Composable
 private fun Updates(model: WuModel, fold: Fold) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var check by remember { mutableStateOf<Check>(Check.Idle) }
     val progress = model.installing[context.packageName]
-    Category(WuIcons.update, "Mise à jour de WuOS", "Version ${BuildConfig.BUILD_NUMBER}", fold.open, fold.toggle) {
+    suspend fun ask() {
+        check = Check.Asking
+        val latest = UpdateCheck.latest(context)
+        check = when {
+            latest == null -> Check.Failed
+            UpdateCheck.isNewer(latest) -> Check.Newer(UpdateCheck.buildOfTag(latest.tag) ?: 0, latest.apkUrl)
+            else -> Check.UpToDate(latest.remembered)
+        }
+    }
+    LaunchedEffect(Unit) { if (BuildConfig.FROM_CI) ask() }
+    val newer = check as? Check.Newer
+    if (BuildConfig.FROM_CI && (newer != null || progress != null)) {
+        Row(
+            Modifier
+                .padding(top = 12.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Wu.tealGlow)
+                .clickable(enabled = progress == null && newer != null, role = Role.Button) { newer?.let { model.install(context, context.packageName, it.apkUrl) } }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("↓", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(
+                    when {
+                        progress == null -> "Mettre à jour WuOS"
+                        progress >= 100 -> "Installation…"
+                        progress < 0 -> "Téléchargement…"
+                        else -> "Téléchargement… $progress %"
+                    },
+                    color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                )
+                Text(
+                    if (newer != null) "Build ${newer.build} disponible · vous avez le ${BuildConfig.BUILD_NUMBER}" else "WuOS redémarre tout seul ensuite",
+                    color = Wu.onTeal.copy(alpha = 0.8f), fontFamily = Fonts.body, fontSize = 13.sp,
+                )
+            }
+        }
+        return
+    }
+    Box(Modifier.padding(top = 12.dp)) { Category(WuIcons.update, "Mise à jour de WuOS", "Version ${BuildConfig.BUILD_NUMBER}", fold.open, fold.toggle) {
         when {
             !BuildConfig.FROM_CI -> Note("Build local : il ne cherche pas de mise à jour.")
             progress != null -> Note(if (progress < 100) "Téléchargement… $progress %" else "Installation…")
@@ -176,21 +221,12 @@ private fun Updates(model: WuModel, fold: Fold) {
                         else "WuOS est à jour (build ${BuildConfig.BUILD_NUMBER}).",
                     )
                     if (c == Check.Failed) Note("Vérification impossible : vérifie la connexion et réessaie.")
-                    Line("Vérifier les mises à jour") {
-                        check = Check.Asking
-                        scope.launch {
-                            val latest = UpdateCheck.latest(context)
-                            check = when {
-                                latest == null -> Check.Failed
-                                UpdateCheck.isNewer(latest) -> Check.Newer(UpdateCheck.buildOfTag(latest.tag) ?: 0, latest.apkUrl)
-                                else -> Check.UpToDate(latest.remembered)
-                            }
-                        }
-                    }
+                    Line("Vérifier maintenant") { scope.launch { ask() } }
+                    Note("WuOS vérifie aussi tout seul : toutes les 15 minutes, même fermé (une notification le dit), et toutes les 10 minutes sur l'accueil.")
                 }
             }
         }
-    }
+    } }
 }
 
 /** The first line: the colours, fonts and bubbles have their own screen. */

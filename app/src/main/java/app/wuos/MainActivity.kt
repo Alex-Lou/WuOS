@@ -162,6 +162,11 @@ class MainActivity : ComponentActivity() {
         if (openKeyboard) { openKeyboard = false; model.want = WuModel.Want.KEYBOARD }
         // An Agenda reminder: the Agenda.
         if (openAgenda) { openAgenda = false; model.want = WuModel.Want.AGENDA }
+        // « Mise à jour de WuOS » touched: the update starts at once (the home's pill shows how far).
+        if (app.wuos.update.UpdateWatch.installAsked) {
+            app.wuos.update.UpdateWatch.installAsked = false
+            model.install(this, packageName, app.wuos.update.UpdateCheck.apkUrl)
+        }
         app.wuos.sms.OpenThread.take()?.let { number ->
             if (number.isBlank()) { model.phone.close() } else model.phone.openWith(number)
             app.wuos.sms.OpenThread.draft?.let { model.phone.draft = it; app.wuos.sms.OpenThread.draft = null }
@@ -196,8 +201,11 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
         if (intent?.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false) == true) openKeyboard = true
         if (intent?.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false) == true) openAgenda = true
+        if (intent?.getBooleanExtra(app.wuos.update.UpdateWatch.EXTRA_INSTALL, false) == true) app.wuos.update.UpdateWatch.installAsked = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
+        // A new WuOS: Android looks every 15 minutes too, even WuOS closed.
+        Thread { runCatching { app.wuos.update.UpdateWatch.schedule(applicationContext) } }.start()
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
@@ -492,6 +500,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false)) openVoice = true
         if (intent.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false)) openKeyboard = true
         if (intent.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false)) openAgenda = true
+        if (intent.getBooleanExtra(app.wuos.update.UpdateWatch.EXTRA_INSTALL, false)) app.wuos.update.UpdateWatch.installAsked = true
     }
 
     /**

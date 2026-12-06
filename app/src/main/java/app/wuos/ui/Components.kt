@@ -377,8 +377,13 @@ fun WordMark(size: Int) {
 fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var available by remember { mutableStateOf(false) }
-    // Asked again each time the home comes back: WuOS stays open for days (UpdateCheck asks at most every 10 min).
-    LaunchedEffect(resumed) { available = UpdateCheck.isUpdateAvailable(context) }
+    // Asked each time the home comes back, and every 10 minutes while it stays on screen (WuOS stays open for days).
+    LaunchedEffect(resumed) {
+        while (true) {
+            available = UpdateCheck.isUpdateAvailable(context)
+            kotlinx.coroutines.delay(10 * 60_000L)
+        }
+    }
     if (!available) return
     // Downloading WuOS itself: the pill says how far, and breathes.
     val progress = model.installing[context.packageName]

@@ -13,8 +13,9 @@ object UpdateCheck {
     fun buildOfTag(tag: String?): Int? = tag?.let { Regex("-build\\.(\\d+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
     /** The last release found and when: the home asks at most every 10 min. A failure is not kept, the next time asks again. */
-    private var last: Release? = null
-    private var lastAt = 0L
+    // Written by the home, Réglages and the 15-minute look (another thread): always seen fresh.
+    @Volatile private var last: Release? = null
+    @Volatile private var lastAt = 0L
     private const val PAUSE_MS = 10 * 60_000L
 
     /** The APK to install: the one the last check found (our server or GitHub), else GitHub's latest. */
