@@ -17,7 +17,6 @@ class NotifMuteTest {
         assertEquals(NotifMute.MESSAGES, NotifMute.keyOf(own, "messages_mms", own))
         assertEquals(NotifMute.MAIL, NotifMute.keyOf(own, "mail", own))
         assertEquals(NotifMute.VOICE, NotifMute.keyOf(own, "voice_wuos", own))
-        assertEquals(NotifMute.BUBBLE, NotifMute.keyOf(own, "claude_bubble_wuos", own))
     }
 
     @Test fun callsNeverOff() {
@@ -26,6 +25,6 @@ class NotifMuteTest {
     }
 
     @Test fun everyOwnSourceHasItsKey() {
-        assertEquals(setOf(NotifMute.MESSAGES, NotifMute.MAIL, NotifMute.VOICE, NotifMute.BUBBLE), NotifMute.own.map { it.key }.toSet())
+        assertEquals(setOf(NotifMute.MESSAGES, NotifMute.MAIL, NotifMute.VOICE), NotifMute.own.map { it.key }.toSet())
     }
 }

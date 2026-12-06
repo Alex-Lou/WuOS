@@ -227,11 +227,9 @@ class WuNotificationService : NotificationListenerService() {
     override fun onListenerDisconnected() = NotificationStore.detach()
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn != null) NotificationStore.posted(this, sbn) else NotificationStore.refreshFrom(this)
-        app.wuos.bubble.ClaudeBubble.tell(this)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn != null) NotificationStore.removed(sbn.key) else NotificationStore.refreshFrom(this)
-        app.wuos.bubble.ClaudeBubble.tell(this)
     }
 }
 

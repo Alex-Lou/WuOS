@@ -70,7 +70,7 @@ import java.time.format.DateTimeFormatter
  * and the phone's notifications once « accès aux notifications » is granted.
  */
 @Composable
-fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean, onBubble: () -> Unit, curtain: Curtain) {
+fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, curtain: Curtain) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { Torch.init(context) }
     // Re-checked each time the panel opens (the user may have just granted access).
@@ -119,8 +119,6 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, bubble: Boolean,
                 Toggle("📡", "Données", false, Modifier.weight(1f)) { Quick.data(context) }
                 Toggle("🔵", "Bluetooth", false, Modifier.weight(1f)) { Quick.bluetooth(context) }
             }
-            // Its own row: five tiles would cut the names on a narrow phone.
-            Toggle("💬", "Afficher la bulle Claude", bubble, Modifier.fillMaxWidth().padding(top = 10.dp)) { onBubble() }
 
             Box(Modifier.padding(vertical = 14.dp).fillMaxWidth().size(1.dp).background(Wu.line))
 

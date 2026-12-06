@@ -47,8 +47,6 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- The Claude bubble (only if switched on in Réglages): kept alive over the other apps. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- WuOS as the SMS app (only if chosen in Réglages, Android asks): receives the SMS and keeps
@@ -346,26 +344,6 @@
             android:name=".voice.RecordService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
-        <!-- The Claude bubble over the other apps (Réglages › Bulle Claude). -->
-        <service
-            android:name=".bubble.BubbleService"
-            android:exported="false"
-            android:process=":bubble"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Floating chat bubble over other apps, switched on by the user" />
-        </service>
-        <!-- Signing in to Claude for the bubble: a full screen in the bubble's process (same cookies),
-             never over the other apps, so Google's prompt or code can be answered. -->
-        <activity
-            android:name=".bubble.SignInActivity"
-            android:exported="false"
-            android:process=":bubble"
-            android:launchMode="singleTask"
-            android:taskAffinity="app.wuos.claude"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.WuOS" />
         <!-- WuOS's own crash screen, in a process of its own: Android's home, WuOS again, the report. -->
         <activity
             android:name=".system.CrashActivity"
@@ -373,12 +351,6 @@
             android:process=":crash"
             android:taskAffinity="app.wuos.crash"
             android:theme="@android:style/Theme.Material.NoActionBar" />
-        <!-- « Lu » from the bubble: Claude's notifications go (WuOS's own process). -->
-        <receiver android:name=".bubble.BubbleReadReceiver" android:exported="false">
-            <intent-filter>
-                <action android:name="app.wuos.bubble.READ" />
-            </intent-filter>
-        </receiver>
         <!-- MMS: Android's answers (downloaded, sent), « Réessayer », and our files handed to its MMS service. -->
         <!-- Agenda reminders: Android's calendar says one is due; WuOS shows it (and « Plus tard »). -->
         <receiver

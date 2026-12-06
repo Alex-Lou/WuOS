@@ -150,7 +150,6 @@ class MainActivity : ComponentActivity() {
             Installed.start(applicationContext, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName))
         }
         if (isFinishing) return
-        app.wuos.bubble.ClaudeBubble.sync(this, model.prefs.claudeBubble)
         // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
         app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.
@@ -188,7 +187,6 @@ class MainActivity : ComponentActivity() {
         Safety.newBuild(this, BuildConfig.BUILD_NUMBER)
         rescue = Safety.inRescue(this)
         if (rescue) {
-            app.wuos.bubble.ClaudeBubble.sync(this, false)
             if (startedAsHome) androidHome()
             setContent {
                 app.wuos.ui.RescueScreen(
@@ -208,6 +206,11 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(app.wuos.passwords.PasswordsInbox.EXTRA, false) == true) openPasswords = true
         // New mail while WuMail is closed: Android looks every 15 minutes (only when logged in).
         Thread { runCatching { app.wuos.mail.MailWatch.schedule(applicationContext) } }.start()
+        // The Claude bubble is gone: its leftover notification channel and crash mark too (once, harmless after).
+        Thread {
+            runCatching { getSystemService(android.app.NotificationManager::class.java)?.deleteNotificationChannel("claude_bubble_wuos") }
+            runCatching { java.io.File(filesDir, "bubble_paused").delete() }
+        }.start()
         // A new WuOS: Android looks every 15 minutes too, even WuOS closed.
         Thread { runCatching { app.wuos.update.UpdateWatch.schedule(applicationContext) } }.start()
         if (savedInstanceState == null) sayIfUpdated()
@@ -478,14 +481,6 @@ class MainActivity : ComponentActivity() {
                         if (panelOpen || panelShown) QuickPanel(
                             onClose = { panelOpen = false },
                             onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
-                            bubble = model.prefs.claudeBubble,
-                            onBubble = {
-                                // Switched on if it was off; Android's permission first if missing (the bubble follows on return).
-                                panelOpen = false
-                                if (!model.prefs.claudeBubble) model.updatePrefs(model.prefs.copy(claudeBubble = true))
-                                if (!Device.canShowOver(context)) Installed.start(context, Device.showOverSettings(context))
-                                else app.wuos.bubble.ClaudeBubble.show(context)
-                            },
                             curtain = panel,
                         )
                     }

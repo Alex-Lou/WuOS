@@ -2,8 +2,6 @@ package app.wuos.panel
 
 import android.content.Context
 import app.wuos.apps.Family
-import app.wuos.bubble.BubbleService
-import app.wuos.bubble.ClaudeBubble
 import app.wuos.mail.MailWatch
 import app.wuos.sms.SmsNotifications
 import app.wuos.voice.RecordService
@@ -24,13 +22,11 @@ object NotifMute {
     const val MESSAGES = "wuos:messages"
     const val MAIL = "wuos:mail"
     const val VOICE = "wuos:voice"
-    const val BUBBLE = "wuos:bubble"
 
     val own = listOf(
         Source(MESSAGES, "Messages", Family.MESSAGES),
         Source(MAIL, "Mail", Family.MAIL),
         Source(VOICE, "Dictaphone", Family.VOICE),
-        Source(BUBBLE, "Bulle Claude", ClaudeBubble.PKG),
     )
 
     /** What switches a notification off: one of WuOS's own by its channel, else its app; null: never off. */
@@ -38,7 +34,6 @@ object NotifMute {
         SmsNotifications.CHANNEL, SmsNotifications.MMS -> MESSAGES
         MailWatch.CHANNEL -> MAIL
         RecordService.CHANNEL -> VOICE
-        BubbleService.CHANNEL -> BUBBLE
         else -> null
     }
 

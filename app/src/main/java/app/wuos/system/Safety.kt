@@ -30,14 +30,7 @@ object Safety {
         val e = s.edit().putString("crashes", times.joinToString(","))
         if (tooMany(times, now)) e.putBoolean("rescue", true)
         e.commit()
-        pauseBubble(context)
     }
-
-    /** The bubble's own process crashed: only the bubble goes off; WuOS goes on. */
-    fun pauseBubble(context: Context) { runCatching { paused(context).createNewFile() } }
-
-    // A file, not preferences: the bubble runs in a process of its own, and both must see it at once.
-    private fun paused(context: Context) = File(context.filesDir, "bubble_paused")
 
     fun inRescue(context: Context) = store(context).getBoolean("rescue", false)
 
@@ -49,9 +42,4 @@ object Safety {
         val s = store(context)
         if (s.getInt("build", 0) != build) s.edit().remove("crashes").remove("rescue").putInt("build", build).apply()
     }
-
-    /** Switched off by a crash, until switched on again. */
-    fun bubblePaused(context: Context) = paused(context).exists()
-
-    fun resumeBubble(context: Context) { runCatching { paused(context).delete() } }
 }
