@@ -18,18 +18,19 @@ import java.net.URL
  * rules as MemoChat's kaomoji.ts, all on the phone: nothing typed leaves it.
  *  - The last word typed is one of a mood's words (exactly, accents counted):
  *    its first 8 kaomoji; a tap writes one instead of the word, and a space.
- *  - The text ends with « ( ^ = ʕ ฅ », alone or after a space: the 6 faces
+ *  - The text ends with one of its signs (« ( ^ = ʕ ฅ »), alone or after a space: the faces
  *    begun; a tap writes one instead of that sign, and a space.
  *  - In MemoChat and MemoCat only, a Cybwuji's word: its codes « ✦qui.geste »
  *    (drawn by MemoChat when the message is the code alone), without a space.
- * The list is the export published by Usy2 (kaomoji.json): a copy in the APK,
+ * The list is the export published by Usy2 with the site (memocat.fr/kaomoji.json,
+ * at each deploy): a copy in the APK (assets/kaomoji.json, with its MIT notice),
  * the newer one from our server kept on the phone.
  */
 object Kaomoji {
     data class Mood(val words: Set<String>, val kaomoji: List<String>)
-    data class Gesture(val id: String, val words: Set<String>)
+    data class Gesture(val code: String, val words: Set<String>)
     data class Character(val who: String, val gestures: List<Gesture>)
-    data class Data(val moods: List<Mood>, val begun: List<String>, val cybwuji: List<Character>)
+    data class Data(val moods: List<Mood>, val signs: Set<String>, val begun: List<String>, val cybwuji: List<Character>, val suggested: Int = MAX)
 
     /** What the bar offers: [typed] (just before the cursor) is replaced by the one touched. */
     data class Offer(val typed: String, val choices: List<String>) {
@@ -39,21 +40,21 @@ object Kaomoji {
 
     const val CYB = "✦"
     private const val MAX = 8
-    private val SIGNS = setOf("(", "^", "=", "ʕ", "ฅ")
 
     /** The apps where a Cybwuji code becomes a drawing. */
     val CYB_APPS = setOf("com.memocat.messenger", "com.memocat.mobile")
 
     fun offer(data: Data, before: String, cybwuji: Boolean): Offer? {
-        val sign = before.takeLast(1)
-        if (sign in SIGNS && (before.length == 1 || before[before.length - 2].isWhitespace()) && data.begun.isNotEmpty()) {
-            return Offer(sign, data.begun.take(MAX))
+        // A sign (one character, or two for some): alone or after a space.
+        data.signs.firstOrNull { s -> before.endsWith(s) && (before.length == s.length || before[before.length - s.length - 1].isWhitespace()) }?.let { sign ->
+            if (data.begun.isNotEmpty()) return Offer(sign, data.begun.take(MAX))
         }
         val word = before.takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }
         if (word.isEmpty() || !word.any { it.isLetter() }) return null
-        val key = word.lowercase()
-        val faces = data.moods.firstOrNull { key in it.words }?.kaomoji.orEmpty().take(MAX)
-        val codes = if (cybwuji) data.cybwuji.flatMap { c -> c.gestures.filter { key in it.words }.map { "$CYB${c.who}.${it.id}" } } else emptyList()
+        // As MemoChat: lower case, accents kept (the typographic apostrophe read as the plain one).
+        val key = word.lowercase().replace('’', '\'')
+        val faces = data.moods.firstOrNull { key in it.words }?.kaomoji.orEmpty().take(data.suggested)
+        val codes = if (cybwuji) data.cybwuji.flatMap { c -> c.gestures.filter { key in it.words }.map { it.code } } else emptyList()
         val all = (faces + codes).distinct()
         return if (all.isEmpty()) null else Offer(word, all)
     }
@@ -73,11 +74,17 @@ object Kaomoji {
             val gestures = (co["gestures"] as? JsonArray).orEmpty().mapNotNull { g ->
                 val go = g as? JsonObject ?: return@mapNotNull null
                 val id = go["id"]?.jsonPrimitive?.contentOrNull?.takeIf { CODE.matches(it) } ?: return@mapNotNull null
-                Gesture(id, strings(go["words"]).map { it.lowercase() }.toSet())
+                // Its code as given (already made by Usy2), only if it is exactly « ✦qui.geste ».
+                val code = go["code"]?.jsonPrimitive?.contentOrNull ?: "$CYB$who.$id"
+                if (code != "$CYB$who.$id") return@mapNotNull null
+                Gesture(code, strings(go["words"]).map { it.lowercase() }.toSet())
             }
             Character(who, gestures)
         }
-        Data(moods, strings(o["begun"]), cyb)
+        val begun = o["begun"] as? JsonObject
+        val signs = strings(begun?.get("signs")).filter { it.length <= 2 }.toSet()
+        val suggested = o["suggested"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()?.coerceIn(1, 20) ?: MAX
+        Data(moods, signs, strings(begun?.get("kaomoji")), cyb, suggested)
     }.getOrNull()
 
     /** A code's part: plain letters, digits, « - » or « _ » (nothing else is written in the text). */
@@ -86,7 +93,7 @@ object Kaomoji {
     // ── Where the list comes from ──
 
     /** Our server's export (republished at each deploy of Usy2). */
-    const val URL_EXPORT = "https://apps.memocat.fr/kaomoji/kaomoji.json"
+    const val URL_EXPORT = "https://memocat.fr/kaomoji.json"
     private const val MAX_BYTES = 2_000_000
     private const val EVERY_MS = 24 * 60 * 60 * 1000L
 

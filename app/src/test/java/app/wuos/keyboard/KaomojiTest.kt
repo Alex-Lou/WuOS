@@ -14,10 +14,12 @@ class KaomojiTest {
             { "id": "hug", "name": "Câlin", "words": ["câlin", "calin"], "kaomoji": ["(づ｡◕‿‿◕｡)づ", "a", "b", "c", "d", "e", "f", "g", "h", "i"] },
             { "id": "sleep", "name": "Dodo", "words": ["dodo"], "kaomoji": ["(－_－) zzZ"] }
           ],
-          "begun": ["(◕‿◕)", "(╥﹏╥)", "(^_^)", "(=^･ω･^=)", "ʕ•ᴥ•ʔ", "ฅ^•ﻌ•^ฅ"],
+          "suggested": 8,
+          "begun": { "signs": ["(", "^", "=", "ʕ", "ฅ"], "kaomoji": ["(◕‿◕)", "(╥﹏╥)", "(^_^)", "(=^･ω･^=)", "ʕ•ᴥ•ʔ", "ฅ^•ﻌ•^ฅ"] },
           "cybwuji": [
-            { "who": "miko", "name": "Miko", "gestures": [ { "id": "bisou", "name": "Bisou", "words": ["bisou"] }, { "id": "dodo", "name": "Dodo", "words": ["dodo"] } ] },
-            { "who": "bad id!", "gestures": [ { "id": "bisou", "words": ["bisou"] } ] }
+            { "who": "miko", "name": "Miko", "gestures": [ { "id": "bisou", "name": "Bisou", "words": ["bisou"], "code": "✦miko.bisou" }, { "id": "dodo", "name": "Dodo", "words": ["dodo"], "code": "✦miko.dodo" } ] },
+            { "who": "bad id!", "gestures": [ { "id": "bisou", "words": ["bisou"], "code": "✦bad id!.bisou" } ] },
+            { "who": "zoe", "gestures": [ { "id": "bisou", "words": ["bisou"], "code": "✦autre.chose" } ] }
           ]
         }
     """.trimIndent()
@@ -46,10 +48,21 @@ class KaomojiTest {
     @Test fun cybwujiOnlyWhereAllowedAndWithoutSpace() {
         assertNull(Kaomoji.offer(data, "bisou", cybwuji = false))
         val o = Kaomoji.offer(data, "bisou", cybwuji = true)!!
-        assertEquals(listOf("✦miko.bisou"), o.choices) // the badly named character is left out
+        assertEquals(listOf("✦miko.bisou"), o.choices) // a bad name, or a code not its own: left out
         assertFalse(o.spaced("✦miko.bisou"))
         // Both: the kaomoji first, then the codes.
         assertEquals(listOf("(－_－) zzZ", "✦miko.dodo"), Kaomoji.offer(data, "dodo", true)!!.choices)
+    }
+
+    @Test fun theCopyInTheApkReads() {
+        val text = java.io.File("src/main/assets/kaomoji.json").readText()
+        val d = Kaomoji.parse(text)!!
+        assertEquals(27, d.moods.size)
+        assertEquals(8, d.suggested)
+        assertTrue("(" in d.signs)
+        assertEquals("(づ｡◕‿‿◕｡)づ", Kaomoji.offer(d, "un câlin", false)!!.choices.first())
+        assertTrue(Kaomoji.offer(d, "bisou", true)!!.choices.any { it == "✦miko.bisou" })
+        assertTrue("MIT" in text)
     }
 
     @Test fun notTheExport() {
