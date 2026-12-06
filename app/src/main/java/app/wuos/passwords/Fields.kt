@@ -1,22 +1,25 @@
 package app.wuos.passwords
 
 import android.app.assist.AssistStructure
+import android.os.Build
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
 
-/** The login form Android shows WuOS: its two fields (either may be missing) and where it is. */
+/**
+ * The login form Android shows WuOS: its two fields (either may be missing) and
+ * where it is: the page address and its scheme of the password field itself
+ * (a frame of another site has its own), as the browser says.
+ */
 class Form(
     val pkg: String,
     val webDomain: String?,
+    val webScheme: String?,
     val user: AutofillId?,
     val pass: AutofillId?,
     val userText: String?,
     val passText: String?,
-) {
-    /** The page's address, only from a browser (see [Sites]). */
-    val trustedDomain: String? get() = webDomain?.takeIf { pkg in Sites.browsers && it.isNotBlank() }
-}
+)
 
 /** Finds the user name and password fields in what Android hands the autofill service. */
 object Fields {
@@ -43,13 +46,14 @@ object Fields {
         return null
     }
 
-    private class Field(val id: AutofillId, val kind: String?, val text: String?)
+    private class Field(val id: AutofillId, val kind: String?, val text: String?, val domain: String?, val scheme: String?)
 
     fun parse(structure: AssistStructure): Form {
         val fields = mutableListOf<Field>()
-        var domain: String? = null
-        fun walk(n: AssistStructure.ViewNode) {
-            n.webDomain?.takeIf { it.isNotBlank() }?.let { domain = it }
+        // The address goes down the tree: each field takes the nearest one above it.
+        fun walk(n: AssistStructure.ViewNode, domain: String?, scheme: String?) {
+            val d = n.webDomain?.takeIf { it.isNotBlank() } ?: domain
+            val sc = if (n.webDomain.isNullOrBlank()) scheme else if (Build.VERSION.SDK_INT >= 28) n.webScheme else null
             val id = n.autofillId
             if (id != null && n.autofillType == View.AUTOFILL_TYPE_TEXT && n.visibility == View.VISIBLE) {
                 val html = n.htmlInfo
@@ -59,16 +63,17 @@ object Fields {
                     val words = listOfNotNull(n.idEntry, n.hint, n.contentDescription?.toString()) +
                         (html?.attributes?.filter { it.first in setOf("name", "id", "autocomplete", "placeholder") }?.map { it.second } ?: emptyList())
                     val kind = kind(n.autofillHints?.toList() ?: emptyList(), n.inputType, htmlType, words)
-                    fields.add(Field(id, kind, n.autofillValue?.takeIf { it.isText }?.textValue?.toString()))
+                    fields.add(Field(id, kind, n.autofillValue?.takeIf { it.isText }?.textValue?.toString(), d, sc))
                 }
             }
-            for (i in 0 until n.childCount) walk(n.getChildAt(i))
+            for (i in 0 until n.childCount) walk(n.getChildAt(i), d, sc)
         }
-        for (i in 0 until structure.windowNodeCount) walk(structure.getWindowNodeAt(i).rootViewNode)
+        for (i in 0 until structure.windowNodeCount) walk(structure.getWindowNodeAt(i).rootViewNode, null, null)
         val pass = fields.firstOrNull { it.kind == "pass" }
-        // The user name: one that says so, else the text field just before the password.
-        val user = fields.firstOrNull { it.kind == "user" }
-            ?: pass?.let { p -> fields.takeWhile { it !== p }.lastOrNull { it.kind == null } }
-        return Form(structure.activityComponent.packageName, domain, user?.id, pass?.id, user?.text, pass?.text)
+        // The user name: one that says so (on the same page as the password), else the text field just before the password.
+        val user = fields.firstOrNull { it.kind == "user" && (pass == null || it.domain == pass.domain) }
+            ?: pass?.let { p -> fields.takeWhile { it !== p }.lastOrNull { it.kind == null && it.domain == p.domain } }
+        val where = pass ?: user
+        return Form(structure.activityComponent.packageName, where?.domain, where?.scheme, user?.id, pass?.id, user?.text, pass?.text)
     }
 }

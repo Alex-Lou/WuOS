@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -107,7 +108,7 @@ private sealed interface PwAsk {
     data class Imported(val count: Int, val csv: Uri?) : PwAsk
     data class Delete(val login: Login) : PwAsk
     data class Message(val text: String) : PwAsk
-    data class RescueCode(val text: String) : PwAsk
+    class RescueCode(val texts: List<String>) : PwAsk
     data class ShowCode(val code: String) : PwAsk
     data object KeepOthersCode : PwAsk
 }
@@ -151,7 +152,10 @@ fun PasswordsScreen(onBack: () -> Unit) {
             runCatching { keychain.completeRescue() }
             runCatching { keychain.logins() to keychain.health() }
         }
-        read.onSuccess { logins = it.first; health = it.second; broken = false }.onFailure { broken = true }
+        read.onSuccess { logins = it.first; health = it.second; broken = false }.onFailure {
+            // Only a real loss of key is « broken »; anything passing just says so (nothing changed).
+            if (it is Keychain.Unreadable) broken = true else ask = PwAsk.Message(trouble(it))
+        }
         // Then the copy off the phone, to the mailbox (only when it changed).
         if (read.isSuccess && health?.ready == true) mail = withContext(Dispatchers.IO) {
             val account = MailCopy.login(context)?.email
@@ -164,16 +168,23 @@ fun PasswordsScreen(onBack: () -> Unit) {
         val then = pending
         pending = null
         if (r.resultCode == Activity.RESULT_OK) then?.invoke()
+        else Toast.makeText(context, "Déverrouillage annulé", Toast.LENGTH_SHORT).show()
     }
 
-    /** [action] now if the fingerprint was given less than 5 minutes ago, else after it. */
+    /** [action] now if the fingerprint was given less than 5 minutes ago, else after it. The check runs off the main thread. */
     fun unlocked(action: () -> Unit) {
-        val state = runCatching { keychain.isUnlocked() }
-        // The key is gone (lock screen removed): no fingerprint can help, the code de secours will.
-        if (state.exceptionOrNull() is Keychain.Unreadable) { broken = true; return }
-        if (state.getOrDefault(false)) action() else {
-            pending = action
-            unlocker.launch(Intent(context, UnlockActivity::class.java))
+        scope.launch {
+            val state = withContext(Dispatchers.IO) { runCatching { keychain.isUnlocked() } }
+            when {
+                // The key is gone (lock screen removed): no fingerprint can help, the code de secours will.
+                state.exceptionOrNull() is Keychain.Unreadable -> broken = true
+                state.isFailure -> ask = PwAsk.Message(trouble(state.exceptionOrNull()!!))
+                state.getOrDefault(false) -> action()
+                else -> {
+                    pending = action
+                    unlocker.launch(Intent(context, UnlockActivity::class.java))
+                }
+            }
         }
     }
 
@@ -186,17 +197,18 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 unlocked { scope.launch { runCatching { withContext(Dispatchers.IO) { block() } }.onFailure { ask = PwAsk.Message(trouble(it)) } } }
             } catch (e: Keychain.Unreadable) {
                 broken = true
+                reload()
             } catch (e: Exception) {
                 ask = PwAsk.Message(trouble(e))
             }
         }
     }
 
-    /** From this phone's own copy, else the mailbox, else a file: then the code. */
+    /** Every copy within reach (this phone's, then the mailbox's, old codes' too): the code opens the first it can. */
     fun rescueFromCopy() = work {
-        val text = keychain.copies().firstOrNull()?.let { runCatching { it.readText() }.getOrNull() }
-            ?: runCatching { MailCopy.fetch(context) }.getOrNull()
-        if (text != null) ask = PwAsk.RescueCode(text)
+        val texts = (runCatching { keychain.copies().map { it.first } }.getOrDefault(emptyList()) +
+            runCatching { MailCopy.fetchAll(context) }.getOrDefault(emptyList())).distinct()
+        if (texts.isNotEmpty()) ask = PwAsk.RescueCode(texts)
         else withContext(Dispatchers.Main) {
             ask = PwAsk.Message("Aucune copie trouvée sur ce téléphone ni dans la boîte mail. Ajoutez votre compte memocat.fr dans Mail, ou choisissez le fichier de la copie.")
         }
@@ -226,7 +238,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         work {
             val text = readSmall(context, uri)
-            if (Rescue.isFile(text)) { ask = PwAsk.RescueCode(text); return@work }
+            if (Rescue.isFile(text)) { ask = PwAsk.RescueCode(listOf(text)); return@work }
             if (Backup.isBackup(text)) { ask = PwAsk.RestorePhrase(text); return@work }
             val found = Csv.logins(text) ?: run { ask = PwAsk.Message("Ce fichier n'est pas un export de mots de passe (CSV) ni une copie WuOS."); return@work }
             if (found.isEmpty()) { ask = PwAsk.Message("Ce fichier ne contient aucun mot de passe."); return@work }
@@ -291,8 +303,8 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 newCode = null
                 work { keychain.markNoted(); withContext(Dispatchers.Main) { reload() } }
             })
-            health?.ready == false -> RescueSetup(onCreate = {
-                work { val code = keychain.setUpRescue(); withContext(Dispatchers.Main) { newCode = code; reload() } }
+            health?.ready == false -> RescueSetup(canRecover = logins.isEmpty(), onRecover = ::rescueFromCopy, onCreate = { own ->
+                work { val code = keychain.setUpRescue(own); withContext(Dispatchers.Main) { newCode = code; reload() } }
             })
             importing is ImportStep.Sources -> ImportSources(
                 onPick = { importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*")) },
@@ -378,9 +390,9 @@ fun PasswordsScreen(onBack: () -> Unit) {
         is PwAsk.RescueCode -> CodeDialog(onDismiss = { ask = null }) { code ->
             ask = null
             work {
-                val n = keychain.restore(a.text, code)
-                if (n == null) { ask = PwAsk.Message("Ce code ne correspond pas. Vérifiez-le lettre par lettre (sans 0, O, 1, I ni L)."); return@work }
-                ask = PwAsk.Message(if (n == 1) "1 mot de passe récupéré." else "$n mots de passe récupérés. Tout est revenu.")
+                val n = keychain.restore(a.texts, code)
+                if (n == null) { ask = PwAsk.Message("Ce code n'ouvre aucune copie trouvée. Vérifiez-le lettre par lettre."); return@work }
+                ask = PwAsk.Message(when (n) { 0 -> "Tout était déjà là."; 1 -> "1 mot de passe récupéré."; else -> "$n mots de passe récupérés. Tout est revenu." })
                 withContext(Dispatchers.Main) { broken = false; unlocked { open = true; reload() } }
             }
         }
@@ -395,9 +407,18 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 ask = PwAsk.Message("Le code de $name est gardé dans votre coffre, chiffré. Si $name perd son téléphone, vous pourrez le lui redonner.")
             }
         }
-        is PwAsk.ShowCode -> InfoDialog(
-            "Votre code de secours", Rescue.normalize(a.code) + "\n\nGardez-le sur papier, avec vos papiers importants. Il remet tous vos mots de passe sur n'importe quel téléphone WuOS.",
-            confirm = "OK", onConfirm = { ask = null }, onDismiss = { ask = null },
+        is PwAsk.ShowCode -> AlertDialog(
+            onDismissRequest = { ask = null },
+            containerColor = Wu.elev2,
+            title = { Text("Votre code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SelectionContainer { Text(Rescue.normalize(a.code), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 20.sp) }
+                    Text("Gardez-le sur papier, avec vos papiers importants. Il remet tous vos mots de passe sur n'importe quel téléphone WuOS.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { copySecret(context, Rescue.normalize(a.code), "Code copié (effacé dans 45 s)") }) { Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Fermer", color = Wu.text2, fontFamily = Fonts.body) } },
         )
     }
 }
@@ -408,6 +429,7 @@ private fun wuosFills(context: Context): Boolean =
 private fun trouble(e: Throwable): String = when (e) {
     is Keychain.Locked -> "Déverrouillage annulé."
     is Keychain.Unreadable -> "Le coffre ne peut pas être lu. Rien n'a été modifié."
+    is Keychain.Busy -> "Le coffre est occupé un instant. Rien n'a été modifié : réessayez."
     else -> "Ça n'a pas marché. Rien n'a été modifié."
 }
 
@@ -431,14 +453,16 @@ private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
 }
 
 /** Copied as « sensitive » (Android hides it in its preview), wiped after 45 seconds. */
-private fun copySecret(context: Context, secret: String) {
+private fun copySecret(screen: Context, secret: String, said: String = "Mot de passe copié (effacé dans 45 s)") {
+    // The application, not the screen: the wipe 45 s later holds nothing that should be let go.
+    val context = screen.applicationContext
     val cm = context.getSystemService(ClipboardManager::class.java) ?: return
     val clip = ClipData.newPlainText(CLIP_LABEL, secret)
     clip.description.extras = PersistableBundle().apply {
         putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
     }
     cm.setPrimaryClip(clip)
-    Toast.makeText(context, "Mot de passe copié (effacé dans 45 s)", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, said, Toast.LENGTH_SHORT).show()
     Handler(Looper.getMainLooper()).postDelayed({
         runCatching {
             val label = cm.primaryClipDescription?.label
@@ -621,18 +645,60 @@ private fun Protection(h: Health, mail: MailState?, onShowCode: () -> Unit) {
     }
 }
 
-/** The first time: why a code, in two sentences, and one button. */
+/** The first time: why a code, then made by WuOS (advised) or chosen by the person. [onCreate]: null = made by WuOS. */
 @Composable
-private fun RescueSetup(onCreate: () -> Unit) = Notice(
-    "Protégez vos mots de passe",
-    "WuOS va créer un code de secours. Notez-le une fois sur papier : si le téléphone est perdu, changé ou réinitialisé, ce code remet tous vos mots de passe. Rien d'autre à faire ensuite, la copie se fait toute seule.",
-    "Créer mon code de secours",
-    onCreate,
-)
+private fun RescueSetup(canRecover: Boolean, onRecover: () -> Unit, onCreate: (String?) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Column {
+        Notice(
+            "Protégez vos mots de passe",
+            "Il faut un code de secours. Notez-le une fois sur papier : si le téléphone est perdu, changé ou réinitialisé, ce code remet tous vos mots de passe. Rien d'autre à faire ensuite, la copie se fait toute seule.",
+            "Générer mon code (conseillé)",
+        ) { onCreate(null) }
+        // A new phone (nothing here yet): the old passwords can come back with the old code.
+        if (canRecover) TextButton(onClick = onRecover, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp)) {
+            Text("J'ai déjà un code de secours : récupérer mes mots de passe", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+        TextButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp)) {
+            Text("Choisir mon propre code", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+    }
+    if (choosing) OwnCodeDialog(onDismiss = { choosing = false }) { own -> choosing = false; onCreate(own) }
+}
+
+/** A code of one's own, seen while typed (a mistake here would lock the safety net); « Générer » fills one in. */
+@Composable
+private fun OwnCodeDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    val left = Rescue.MIN_OWN - Rescue.normalize(code).count { it != '-' }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Wu.elev2,
+        title = { Text("Mon code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Une phrase ou des mots que vous retiendrez, ${Rescue.MIN_OWN} lettres ou chiffres au moins. Majuscules, espaces et tirets ne comptent pas.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                OutlinedTextField(code, { code = it }, label = { Text("Code de secours") }, colors = fieldColors(), minLines = 2,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                Text(if (left > 0) "Encore $left caractère${if (left > 1) "s" else ""}" else "Bien. Vous le reverrez juste après pour le noter.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                TextButton(onClick = { code = Rescue.newCode() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Générer un code à la place", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDone(code); code = "" }, enabled = left <= 0) {
+                Text("Utiliser ce code", color = if (left <= 0) Wu.teal else Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) } },
+    )
+}
 
 /** The code, big and spaced, to copy on paper; « Je l'ai noté » closes it. */
 @Composable
 private fun CodeScreen(code: String, onNoted: () -> Unit) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Votre code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.semantics { heading() })
         Text("Recopiez-le sur une feuille, à garder avec vos papiers importants.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp)
@@ -640,11 +706,21 @@ private fun CodeScreen(code: String, onNoted: () -> Unit) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wu.surface).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Rescue.normalize(code).split("-").chunked(3).forEach { line ->
-                Text(line.joinToString("  "), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 2.sp)
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Rescue.normalize(code).split("-").chunked(3).forEach { line ->
+                        Text(line.joinToString("  "), color = Wu.teal, fontFamily = Fonts.digits, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 2.sp)
+                    }
+                }
+            }
+            TextButton(onClick = { copySecret(context, Rescue.normalize(code), "Code copié (effacé dans 45 s)") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Copier", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
         }
-        Text("Il n'y a ni 0, ni O, ni 1, ni I, ni L : pas de confusion possible. Vous pourrez le revoir dans le menu ⋮, après l'empreinte.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+        Text(
+            (if (Rescue.looksLikeCode(code)) "Il n'y a ni 0, ni O, ni 1, ni I, ni L : pas de confusion possible. " else "") + "Vous pourrez le revoir dans le menu ⋮, après l'empreinte.",
+            color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
+        )
         Text("Un deuxième filet : sur le téléphone de votre proche, Mots de passe › ⋮ › « Garder le code de secours d'un proche », et tapez-le une fois.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
         Box(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(Wu.teal)
@@ -659,7 +735,7 @@ private fun CodeScreen(code: String, onNoted: () -> Unit) {
 private fun OthersCodeDialog(onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    val ok = name.isNotBlank() && Rescue.looksLikeCode(code)
+    val ok = name.isNotBlank() && Rescue.acceptable(code)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Wu.elev2,
@@ -670,7 +746,7 @@ private fun OthersCodeDialog(onDismiss: () -> Unit, onDone: (String, String) -> 
                 OutlinedTextField(name, { name = it }, label = { Text("Prénom") }, singleLine = true, colors = fieldColors())
                 OutlinedTextField(code, { code = it }, label = { Text("Son code de secours") }, singleLine = true, colors = fieldColors(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters))
-                if (code.isNotEmpty() && !Rescue.looksLikeCode(code)) Text("24 lettres et chiffres (sans 0, O, 1, I ni L)", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                if (code.isNotEmpty() && !Rescue.acceptable(code)) Text("${Rescue.MIN_OWN} lettres ou chiffres au moins", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -685,14 +761,14 @@ private fun OthersCodeDialog(onDismiss: () -> Unit, onDone: (String, String) -> 
 @Composable
 private fun CodeDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var code by remember { mutableStateOf("") }
-    val ok = Rescue.looksLikeCode(code)
+    val ok = Rescue.acceptable(code)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Wu.elev2,
         title = { Text("Code de secours", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Les 24 lettres et chiffres notés sur votre feuille. Tirets et espaces : comme vous voulez.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
+                Text("Le code noté sur votre feuille. Majuscules, tirets et espaces : comme vous voulez.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
                 OutlinedTextField(code, { code = it }, label = { Text("Code") }, singleLine = true, colors = fieldColors(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters))
             }

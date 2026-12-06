@@ -30,9 +30,14 @@ class UnlockActivity : Activity() {
         super.onCreate(savedInstanceState)
         val keychain = Keychain(this)
         if (!keychain.deviceSecure()) { finishWith(RESULT_CANCELED, null); return }
-        val already = runCatching { keychain.isUnlocked() }.getOrDefault(false)
-        if (already) done() else ask()
+        // The Keystore may take a moment (the first time, it makes the key): never on the main thread.
+        background {
+            val already = runCatching { keychain.isUnlocked() }.getOrDefault(false)
+            runOnUiThread { if (!isFinishing && !isDestroyed) { if (already) done() else ask() } }
+        }
     }
+
+    private fun background(work: () -> Unit) = Thread(work, "wuos-unlock").start()
 
     private fun ask() {
         val login = intent.getStringExtra(EXTRA_LOGIN)
@@ -61,33 +66,35 @@ class UnlockActivity : Activity() {
         if (requestCode == CONFIRM) if (resultCode == RESULT_OK) done() else finishWith(RESULT_CANCELED, null)
     }
 
-    /** Unlocked: hand back the login (autofill) or just say so (WuOS). */
+    /** Unlocked: hand back the login (autofill) or just say so (WuOS). The vault is read away from the main thread. */
     private fun done() {
         val id = intent.getStringExtra(EXTRA_LOGIN) ?: return finishWith(RESULT_OK, null)
-        try {
-            val keychain = Keychain(this)
-            val login = keychain.logins().firstOrNull { it.id == id } ?: return finishWith(RESULT_CANCELED, null)
-            val plain = keychain.reveal(login)
-            @Suppress("DEPRECATION")
-            val userId = intent.getParcelableExtra<AutofillId>(EXTRA_USER)
-            @Suppress("DEPRECATION")
-            val passId = intent.getParcelableExtra<AutofillId>(EXTRA_PASS)
-            val view = RemoteViews(packageName, R.layout.autofill_item).apply {
-                setTextViewText(R.id.autofill_title, login.username.ifEmpty { login.title })
-                setTextViewText(R.id.autofill_sub, "WuOS")
+        @Suppress("DEPRECATION")
+        val userId = intent.getParcelableExtra<AutofillId>(EXTRA_USER)
+        @Suppress("DEPRECATION")
+        val passId = intent.getParcelableExtra<AutofillId>(EXTRA_PASS)
+        background {
+            val result = try {
+                val (login, plain) = Keychain(this).reveal(id, WAIT_MS) ?: throw IllegalStateException("gone")
+                val view = RemoteViews(packageName, R.layout.autofill_item).apply {
+                    setTextViewText(R.id.autofill_title, login.username.ifEmpty { login.title })
+                    setTextViewText(R.id.autofill_sub, "WuOS")
+                }
+                @Suppress("DEPRECATION")
+                val ds = Dataset.Builder(view)
+                userId?.let { ds.setValue(it, AutofillValue.forText(plain.username)) }
+                passId?.let { ds.setValue(it, AutofillValue.forText(plain.password)) }
+                Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, ds.build())
+            } catch (e: Exception) {
+                runCatching { Journal.error(this, "Mots de passe", "Remplissage : " + e.javaClass.simpleName) }
+                null
             }
-            @Suppress("DEPRECATION")
-            val ds = Dataset.Builder(view)
-            userId?.let { ds.setValue(it, AutofillValue.forText(plain.username)) }
-            passId?.let { ds.setValue(it, AutofillValue.forText(plain.password)) }
-            finishWith(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, ds.build()))
-        } catch (e: Exception) {
-            runCatching { Journal.error(this, "Mots de passe", "Remplissage : " + e.javaClass.simpleName) }
-            finishWith(RESULT_CANCELED, null)
+            runOnUiThread { finishWith(if (result != null) RESULT_OK else RESULT_CANCELED, result) }
         }
     }
 
     private fun finishWith(code: Int, data: Intent?) {
+        if (isFinishing || isDestroyed) return
         setResult(code, data)
         finish()
     }
@@ -103,5 +110,6 @@ class UnlockActivity : Activity() {
         const val EXTRA_USER = "app.wuos.passwords.USER"
         const val EXTRA_PASS = "app.wuos.passwords.PASS"
         private const val CONFIRM = 7
+        private const val WAIT_MS = 5_000L
     }
 }

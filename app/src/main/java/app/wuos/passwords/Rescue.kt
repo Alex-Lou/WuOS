@@ -46,6 +46,13 @@ object Rescue {
     fun normalize(typed: String): String =
         typed.uppercase().filter { it.isLetterOrDigit() }.chunked(4).joinToString("-")
 
+    /** A code of one's own: 16 letters or digits at least (spaces and dashes don't count). */
+    const val MIN_OWN = 16
+
+    /** Long enough to be a code (made by WuOS, or chosen). */
+    fun acceptable(typed: String) = normalize(typed).count { it != '-' } >= MIN_OWN
+
+    /** Made by WuOS (24 of its letters). */
     fun looksLikeCode(typed: String) = normalize(typed).replace("-", "").let { c -> c.length == 24 && c.all { it in ALPHABET } }
 
     /** The pair, its private half sealed with the code. */
@@ -101,10 +108,14 @@ object Rescue {
 
     fun isFile(text: String) = text.trimStart().startsWith("$MAGIC:")
 
-    /** Everything in clear with the code; null: not a rescue copy, or the wrong code. */
-    fun read(text: String, code: String): List<Plain>? = runCatching {
+    /**
+     * Everything in clear with the code; null: not a rescue copy, or the wrong code. [cache]: keys already
+     * opened (several copies of the same key: the slow PBKDF2 only once).
+     */
+    fun read(text: String, code: String, cache: MutableMap<String, PrivateKey?> = HashMap()): List<Plain>? = runCatching {
         val body = json.decodeFromString<FileBody>(String(unb64.decode(text.trim().removePrefix("$MAGIC:"))))
-        val key = privateKey(body.sealedPrivate, code) ?: return null
+        val key = (if (cache.containsKey(body.sealedPrivate)) cache[body.sealedPrivate] else privateKey(body.sealedPrivate, code).also { cache[body.sealedPrivate] = it })
+            ?: return null
         json.decodeFromString<List<Item>>(open(key, body.data)).map { item ->
             val s = if (item.secret.isEmpty()) Secret() else json.decodeFromString<Secret>(open(key, item.secret))
             Plain(item.title, item.site, item.app, item.username, s.p, s.n)
@@ -116,6 +127,10 @@ object Rescue {
         val body = json.decodeFromString<FileBody>(String(unb64.decode(text.trim().removePrefix("$MAGIC:"))))
         Keys(body.public, body.sealedPrivate)
     }.getOrNull()
+
+    /** A short mark of a copy's key (in the mail's subject): copies of another code are never deleted. */
+    fun mark(public: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(public.toByteArray()).take(4).joinToString("") { "%02X".format(it) }
 
     private const val RSA = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
 }

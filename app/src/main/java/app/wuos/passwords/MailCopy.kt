@@ -44,17 +44,20 @@ object MailCopy {
 
     /** The copy of this phone sent if newer than the one in the mailbox. True: the mailbox is up to date. */
     fun push(context: Context): Boolean = try {
-        val local = Keychain(context).copies().firstOrNull()
+        val keychain = Keychain(context)
+        val local = keychain.copies().firstOrNull()
+        val keys = local?.let { Rescue.keysOf(it.first) }
         when {
-            local == null -> false
-            local.lastModified() <= (sentAt(context) ?: 0L) -> true
+            local == null || keys == null -> false
+            local.second <= (sentAt(context) ?: 0L) -> true
             else -> {
                 val login = login(context) ?: return false
-                val text = local.readText()
+                val text = local.first
+                val mark = Rescue.mark(keys.public)
                 val c = MailClient(login)
                 val account = c.session().accountId
                 val box = folder(c, account)
-                val day = SimpleDateFormat("d MMMM yyyy 'à' HH:mm", Locale.FRANCE).format(Date(local.lastModified()))
+                val day = SimpleDateFormat("d MMMM yyyy 'à' HH:mm", Locale.FRANCE).format(Date(local.second))
                 val body = "Copie de secours de vos mots de passe WuOS, du $day.\n" +
                     "Elle est chiffrée : elle ne s'ouvre qu'avec votre code de secours, dans WuOS (Mots de passe › Restaurer).\n" +
                     "Ne la supprimez pas : WuOS garde lui-même les trois plus récentes.\n\n" + text
@@ -66,17 +69,17 @@ object MailCopy {
                             putJsonObject("keywords") { put("\$seen", true) }
                             putJsonArray("from") { add(buildJsonObject { put("name", "WuOS"); put("email", login.email) }) }
                             putJsonArray("to") { add(buildJsonObject { put("email", login.email) }) }
-                            put("subject", "Copie de secours WuOS · $day")
+                            put("subject", "Copie de secours WuOS · $day · clé $mark")
                             putJsonObject("bodyValues") { putJsonObject("b") { put("value", body) } }
                             putJsonArray("textBody") { add(buildJsonObject { put("partId", "b"); put("type", "text/plain") }) }
                         }
                     }
                 }, "c"))
                 if (Jmap.createdId(made["c"], "copy") == null) error("not created: " + Jmap.setErrors(made["c"]))
-                // Older copies beyond the three newest: gone.
-                val newest = c.call(newestIds(account, box, 50))["q"]?.let(Jmap::readIds).orEmpty()
-                if (newest.size > KEEP) c.call(Jmap.destroy(account, newest.drop(KEEP)))
-                prefs(context).edit().putLong("mailCopyAt", local.lastModified()).apply()
+                // Older copies of this same key beyond the three newest: gone. Those of another code: never.
+                val mine = subjects(c, account, box, 50).filter { (_, subject) -> subject.endsWith("clé $mark") }.map { it.first }
+                if (mine.size > KEEP) c.call(Jmap.destroy(account, mine.drop(KEEP)))
+                prefs(context).edit().putLong("mailCopyAt", local.second).apply()
                 true
             }
         }
@@ -85,13 +88,14 @@ object MailCopy {
         false
     }
 
-    /** The newest copy in the mailbox (a new phone, or this one reset), or null. */
-    fun fetch(context: Context): String? {
-        val login = login(context) ?: return null
+    /** The copies in the mailbox, newest first (a new phone, or this one reset; old codes' too): up to [limit]. */
+    fun fetchAll(context: Context, limit: Int = 9): List<String> {
+        val login = login(context) ?: return emptyList()
         val c = MailClient(login)
         val account = c.session().accountId
-        val box = Jmap.readMailboxes(c.call(Jmap.mailboxes(account))["mb"] ?: return null).firstOrNull { it.name == FOLDER }?.id ?: return null
-        val ids = c.call(newestIds(account, box, KEEP))["q"]?.let(Jmap::readIds).orEmpty()
+        val box = Jmap.readMailboxes(c.call(Jmap.mailboxes(account))["mb"] ?: return emptyList()).firstOrNull { it.name == FOLDER }?.id ?: return emptyList()
+        val ids = c.call(newestIds(account, box, limit))["q"]?.let(Jmap::readIds).orEmpty()
+        val found = mutableListOf<String>()
         for (id in ids) {
             val got = c.call(Triple("Email/get", buildJsonObject {
                 put("accountId", account)
@@ -100,9 +104,25 @@ object MailCopy {
                 put("fetchTextBodyValues", true)
                 put("maxBodyValueBytes", 5_000_000)
             }, "g"))["g"]
-            bodyOf(got)?.let { extract(it) }?.let { return it }
+            bodyOf(got)?.let { extract(it) }?.let { found.add(it) }
         }
-        return null
+        return found
+    }
+
+    /** Each mail of [box] with its subject, newest first. */
+    private fun subjects(c: MailClient, account: String, box: String, limit: Int): List<Pair<String, String>> {
+        val got = c.call(newestIds(account, box, limit), Triple("Email/get", buildJsonObject {
+            put("accountId", account)
+            putJsonObject("#ids") { put("resultOf", "q"); put("name", "Email/query"); put("path", "/ids") }
+            putJsonArray("properties") { add(JsonPrimitive("id")); add(JsonPrimitive("subject")) }
+        }, "s"))
+        val order = got["q"]?.let(Jmap::readIds).orEmpty()
+        val subject = (got["s"]?.get("list") as? JsonArray).orEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            id to (o["subject"]?.jsonPrimitive?.contentOrNull ?: "")
+        }.toMap()
+        return order.map { it to subject[it].orEmpty() }
     }
 
     /** The sealed copy inside a mail's text (« WURS1:… »), line breaks the server may add removed. */

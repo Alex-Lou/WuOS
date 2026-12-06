@@ -28,11 +28,20 @@ class PasswordsTest {
         assertEquals("bbc.co.uk", Sites.base("www.news.bbc.co.uk"))
         assertTrue(Sites.sameSite("mail.memocat.fr", "memocat.fr"))
         assertFalse(Sites.sameSite("memocat.fr", "memocat.fr.evil.com"))
+        // Shared suffixes: each one's own site.
+        assertFalse(Sites.sameSite("bank.com.mx", "evil.com.mx"))
+        assertFalse(Sites.sameSite("alex.github.io", "evil.github.io"))
+        assertTrue(Sites.sameSite("www.ovh.com", "ovh.com"))
+        // IP addresses: only the same one.
+        assertFalse(Sites.sameSite("192.168.1.1", "10.0.1.1"))
+        assertTrue(Sites.sameSite("192.168.1.1", "http://192.168.1.1/admin"))
     }
 
     @Test fun onlyBrowsersAreBelievedForPages() {
         // Nyx on memocat.fr: offered.
         assertTrue(Sites.matches("memocat.fr", "", "io.nyx.browser", "www.memocat.fr"))
+        // A browser whose page isn't believed: nothing.
+        assertFalse(Sites.matches("memocat.fr", "", "io.nyx.browser", null))
         // Any other app claiming memocat.fr: not offered.
         assertFalse(Sites.matches("memocat.fr", "", "com.fake.app", "memocat.fr"))
         // An app's own login: by its package.
@@ -67,6 +76,16 @@ class RescueTest {
         assertEquals(code, Rescue.normalize(code.lowercase().replace("-", " ")))
         assertTrue(Rescue.looksLikeCode(code.replace("-", "")))
         assertFalse(Rescue.looksLikeCode("ABCD"))
+    }
+
+    @Test fun ownCode() {
+        assertFalse(Rescue.acceptable("trop court"))
+        val own = "Mon chat Wu a 7 ans et dort"
+        assertTrue(Rescue.acceptable(own))
+        val keys = Rescue.newKeys(Rescue.normalize(own))
+        val file = Rescue.file(keys, listOf(Rescue.Item("x", secret = Rescue.sealSecret(keys.public, "pw", ""))), 1L)
+        assertEquals("pw", Rescue.read(file, "MONCHATWU A7ANSETDORT")!!.single().password)
+        assertNull(Rescue.read(file, "Mon chat Wu a 8 ans et dort"))
     }
 
     @Test fun copyComesBackWithTheCodeOnly() {
