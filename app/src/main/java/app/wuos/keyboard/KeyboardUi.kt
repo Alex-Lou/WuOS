@@ -303,6 +303,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     // Android's « animations off »: no particles at all.
     val motion = remember { if (android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) 0f else 1f }
     val u = density.density
+    // What this phone can afford of the effects, learnt from the frames below (per process, never saved).
+    val budget = remember { EffectBudget.of(context) }
     var popup by remember { mutableStateOf<Popup?>(null) }
     var now by remember { mutableLongStateOf(0L) }
     var lastShift by remember { mutableLongStateOf(0L) }
@@ -311,9 +313,17 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     LaunchedEffect(Unit) {
         snapshotFlow { drops.size }.collect {
             var last = 0L
+            // The display's frame interval, read as each run starts (a 90/120 Hz screen may switch rates);
+            // 60 Hz when the view has no display yet or the value is odd.
+            val hz = try { view.display?.refreshRate ?: 60f } catch (_: Throwable) { 60f }
+            val intervalMs = 1000f / (if (hz in 24f..480f) hz else 60f)
             // The slow drift after a burst only for the styles that have one (the others: nothing to move, no frame).
             while (drops.isNotEmpty() || sparks.alive || (lookState.value.drift != null && sparks.driftUntil > now)) withFrameMillis { t ->
                 val frames = if (last == 0L) 1f else ((t - last) / 16.67f).coerceIn(0f, 3f)
+                // How long this frame took, judged only while something animates (the first frame of a run
+                // has nothing before it). A janky phone gets fewer, simpler particles; see EffectBudget.
+                if (last != 0L) budget.onFrame((t - last).toFloat(), intervalMs)
+                sparks.budget = budget.factor
                 last = t
                 now = t
                 drops.removeAll { t - it.start > DROP_MS }
@@ -613,6 +623,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         val inset = (GAP_X - lk.grow.dp).toPx()
                                         val near = if (lk.fx == Fx.BOLT) Sparks.neighbours(placed.filter { it.key.kind == Kind.CHAR }.map { Offset(it.centerX, it.centerY) }, hit.centerX, hit.centerY, hit.width) else emptyList()
                                         sparks.shift = lk.shift; sparks.only = lk.particle; sparks.second = lk.particle2; sparks.fade = lk.particleFade
+                                        sparks.budget = budget.factor
                                         sparks.burst(lk.fx, lk.spark ?: lk.ring ?: Wu.teal, hit.centerX, hit.centerY, hit.width - 2 * inset, hit.height - 2 * inset,
                                             size.width.toFloat(), near, state.particles.strength * motion, u, System.nanoTime() / 1_000_000)
                                     }

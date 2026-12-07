@@ -76,6 +76,16 @@ internal class Sparks {
     var second: Color? = null
     var fade = false
 
+    /**
+     * What this phone can afford right now ([EffectBudget.factor], 1 = all): fewer bits per touch, fewer
+     * alive at once and the simple drawing sooner as it goes down; 0 = no particles. On top of the user's
+     * strength, which keeps setting how pale they are: a slow phone gets fewer particles, not greyer ones.
+     */
+    var budget = 1f
+        set(v) { field = if (v.isNaN()) 1f else v.coerceIn(0f, 1f) }
+    /** The live cap at this budget (never below a couple of bursts' single marks while particles are on). */
+    private val cap: Int get() = if (budget <= 0f) 0 else maxOf(MIN_CAP, (MAX * budget).toInt())
+
     /** [q] in the colours chosen (« Les miennes »), if any. */
     private fun mine(q: P) {
         val a = only ?: return
@@ -95,15 +105,16 @@ internal class Sparks {
 
     /** A key touched, at ([kx], [ky]) its centre, [kw] × [kh] (px); [near] other keys' centres (Néon's arcs). */
     fun burst(fx: Fx, tint: Color, kx: Float, ky: Float, kw: Float, kh: Float, width: Float, near: List<Offset>, strength: Float, u: Float, now: Long) {
-        if (strength <= 0f || fx == Fx.NONE) return
+        if (strength <= 0f || budget <= 0f || fx == Fx.NONE) return
         driftUntil = now + DRIFT_MS
         val alpha = 0.55f + 0.45f * strength
         // The many small bits are thinned out; the single marks (ring, ink, frame, arc, comet) always come.
         // At the cap, the oldest bit goes (nearly faded by then): typing fast never piles up more than [MAX] to move
         // and draw each frame, yet each new touch still shows its own burst.
+        val keep = strength * budget
         fun add(p: P, many: Boolean = true) {
-            if (many && rnd.nextFloat() > strength) return
-            if (all.size >= MAX) all.removeAt(0)
+            if (many && rnd.nextFloat() > keep) return
+            while (all.isNotEmpty() && all.size >= cap) all.removeAt(0)
             all += p.also { q -> mine(q) }
         }
         fun ang() = R(0f, TAU)
@@ -170,9 +181,12 @@ internal class Sparks {
 
     /** One step of [f] frames: everything moves, the drift comes while typing, the finished go. */
     fun step(f: Float, drift: Drift?, w: Float, h: Float, strength: Float, u: Float, now: Long) {
-        if (drift != null && strength > 0f && now < driftUntil) {
+        // The budget lowered mid-burst: the oldest (most faded) go at once, so the next frames are cheaper.
+        val limit = cap
+        while (all.size > limit) all.removeAt(0)
+        if (drift != null && strength > 0f && budget > 0f && now < driftUntil) {
             driftClock += f
-            val every = 26f / strength
+            val every = 26f / (strength * budget)
             while (driftClock >= every) { driftClock -= every; spawnDrift(drift, w, h, u) }
         }
         val it = all.iterator()
@@ -197,7 +211,7 @@ internal class Sparks {
     }
 
     private fun spawnDrift(d: Drift, w: Float, h: Float, u: Float) {
-        if (all.size >= MAX) return
+        if (all.size >= cap) return
         all += when (d) {
             Drift.SNOW -> P(S.DOT, R(0f, w), -4 * u, h / (.7f * u), h(Color(0xFFDFE8FF)), vx = R(-.3f, .3f) * u, vy = R(.5f, 1.1f) * u, r = R(1f, 2.2f) * u, a = .6f, drift = true)
             Drift.PETALS -> P(S.PETAL, R(-20 * u, w), -10 * u, h / (.8f * u), h(pick(Color(0xFFFFC1D0), Color(0xFFFFD9E2))), vx = R(.3f, 1f) * u, vy = R(.6f, 1.2f) * u, rot = R(0f, TAU), vr = R(-.04f, .04f), sway = R(.3f, .8f) * u, ph = R(0f, TAU), r = R(4f, 6f) * u, a = .7f, drift = true)
@@ -210,7 +224,8 @@ internal class Sparks {
         // Many alive at once (typing fast with « Fort »): the dearest shapes drawn the simple way (a disc for a
         // gradient blob, a star, a petal, a bubble; one stroke for an arc or a trail), each frame cheap enough
         // on a mid-range phone. Nobody sees the difference in a crowd of fading bits.
-        val busy = all.size > BUSY
+        // A lower budget switches to it sooner.
+        val busy = all.size > BUSY * budget
         for (p in all) {
             if (p.delay > 0f) continue
             val f = p.t / p.life
@@ -306,6 +321,8 @@ internal class Sparks {
         const val MAX = 120
         /** Above this many alive, each is drawn the simple way (see [draw]). */
         const val BUSY = 60
+        /** The live cap never goes below this while particles are on at all. */
+        private const val MIN_CAP = 24
         private const val TAU = (PI * 2).toFloat()
         private const val DEG = (180 / PI).toFloat()
         private val CYAN = Color(0xFF00F0FF)
