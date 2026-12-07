@@ -767,7 +767,8 @@ private fun Flow(model: WuModel, resumed: Int, onSecurity: () -> Unit, onAppMenu
 
     for (row in HomeFlow.rows(order, shown, sizeOf)) {
         val first = row.first()
-        if (!HomeFlow.isWidget(first)) Box(Modifier.fillMaxWidth().onGloballyPositioned { bounds[first] = it.boundsInRoot() }) {
+        // A Column, not a Box: a section may give its title and its tiles as separate pieces (« Souvent utilisées »), one under the other.
+        if (!HomeFlow.isWidget(first)) Column(Modifier.fillMaxWidth().onGloballyPositioned { bounds[first] = it.boundsInRoot() }) {
             when (first) {
                 HomeFlow.FAVORITES -> Favorites(model, onAppMenu)
                 HomeFlow.FREQUENT -> Frequent(model, onAppMenu)
