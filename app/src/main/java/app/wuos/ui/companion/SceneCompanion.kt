@@ -22,6 +22,7 @@ object SceneCompanion {
         Prefs.LiveScene.VORTEX to ("vortex-compagnon" to null),   // Pip, the shooting star (in the scene itself)
         Prefs.LiveScene.TOPO to ("topo" to "nuage"),              // MemoChat's Nuage (cybwuji-host.js)
         Prefs.LiveScene.SOLAIRE to ("solaire" to "luna"),         // MemoChat's Luna
+        Prefs.LiveScene.SPHERE to ("sphere" to "mochi"),          // MemoChat's Mochi
     )
 
     /** The page's address end for [scene] with its companion (« ?c=nuage » part and « #id »), or null if it has none. */
