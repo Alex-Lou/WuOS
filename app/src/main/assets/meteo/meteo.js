@@ -158,16 +158,21 @@ void main(){vec3 V=normalize(uCam-vW);vec3 N=normalize(vN+vec3(noise(vW.xz*3.+uT
   for (let i = 0; i < 6; i++) { const st = add(new T3.CylinderGeometry(.16, .18, .05, 8), std(0xb8b2a8), -.15 + i * .1 + Math.sin(i) * .08, top + .02, .55 + i * .38, false, true); isl.add(st); }
   const tuftG = new T3.ConeGeometry(.04, .11, 3); tuftG.translate(0, .055, 0);
   const tuft = new T3.InstancedMesh(tuftG, std(0x4f9440), 260), flow = new T3.InstancedMesh(new T3.IcosahedronGeometry(.05, 0), std(0xffffff), 70);
-  const dm = new T3.Object3D(); let n = 0, f = 0;
+  const dm = new T3.Object3D(), tuftBase = []; let n = 0, f = 0;
   while (n < 260 || f < 70) { const a = rnd() * TAU, r = Math.sqrt(rnd()) * 3, x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.hypot(x - .7, z + .5) < 1.3 || Math.hypot(x + 1.25, (z - .9) / 1) < .9) continue;
-    if (n < 260) { dm.position.set(x, top, z); dm.rotation.set(0, rnd() * TAU, (rnd() - .5) * .5); dm.scale.set(1.4 + rnd() * .8, .6 + rnd() * .7, 1.4 + rnd() * .8); dm.updateMatrix(); tuft.setMatrixAt(n++, dm.matrix); }
+    if (n < 260) { const b = { x, z, ry: rnd() * TAU, rz: (rnd() - .5) * .5, sx: 1.4 + rnd() * .8, sy: .6 + rnd() * .7 }; tuftBase.push(b); dm.position.set(x, top, z); dm.rotation.set(0, b.ry, b.rz); dm.scale.set(b.sx, b.sy, b.sx); dm.updateMatrix(); tuft.setMatrixAt(n++, dm.matrix); }
     else { dm.position.set(x, top + .12, z); dm.scale.setScalar(.8 + rnd() * .6); dm.updateMatrix(); flow.setMatrixAt(f, dm.matrix); flow.setColorAt(f++, new T3.Color(['#ff8fc6', '#ffd65c', '#ffffff', '#b58cff'][f % 4])); } }
   tuft.castShadow = false; isl.add(tuft, flow);
   // clouds: puffy, they cast their shadows on the island
-  const cloudM = std(0xffffff, { roughness: 1 }), clouds = [];
-  for (let i = 0; i < 6; i++) { const c = new T3.Group(); for (let k = 0; k < 6; k++) { const m = add(new T3.IcosahedronGeometry(.5 + rnd() * .5, 1), cloudM, (k - 2.5) * .55 + rnd() * .2, rnd() * .35, (rnd() - .5) * .7, true, false); c.add(m); } c.position.set(-9 + i * 3.4, 4.4 + rnd() * 1.3, -4 + rnd() * 3.5); /* behind and over the island, never in front of the camera */ c.userData.v = .25 + rnd() * .25; c.scale.setScalar(.8 + rnd() * .5); scene.add(c); clouds.push(c); }
+  const cloudM = new T3.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new T3.Color(0x666a72) }), clouds = [];   // soft and round, lit a little from within (never like rocks)
+  for (let i = 0; i < 6; i++) { const c = new T3.Group(); for (let k = 0; k < 6; k++) { const m = add(new T3.IcosahedronGeometry(.5 + rnd() * .5, 3), cloudM, (k - 2.5) * .55 + rnd() * .2, rnd() * .35, (rnd() - .5) * .7, true, false); c.add(m); } c.position.set(-9 + i * 3.4, 2.2 + rnd() * .7, -6.2 + rnd() * 1.8); /* behind and above the island, in the window's view, never in front of the camera */ c.userData.v = .25 + rnd() * .25; c.scale.set(1 + rnd() * .4, .75 + rnd() * .2, .9); scene.add(c); clouds.push(c); }
+  // the wind, seen: thin trails curling through the air, leaves tumbling by
+  const trails = []; for (let i = 0; i < 7; i++) { const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.BufferAttribute(new Float32Array(28 * 3), 3)); const l = new T3.Line(g, new T3.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); l.userData = { x: -10 + rnd() * 20, y: .6 + rnd() * 2.4, z: -2.5 + rnd() * 5, ph: rnd() * TAU, sp: 4 + rnd() * 3 }; scene.add(l); trails.push(l); }
+  const leafG = new T3.PlaneGeometry(.13, .07), leaves = new T3.InstancedMesh(leafG, new T3.MeshStandardMaterial({ side: T3.DoubleSide, roughness: .8 }), 36), leafS = [];
+  for (let i = 0; i < 36; i++) { leafS.push({ x: -9 + rnd() * 18, y: .3 + rnd() * 2.5, z: -3 + rnd() * 6, r: rnd() * TAU, s: 1 + rnd() }); leaves.setColorAt(i, new T3.Color(['#e0a24a', '#c2603e', '#8fbf4a', '#d9c25a'][i % 4])); }
+  scene.add(leaves);
   // smoke from the chimney
-  const smoke = []; for (let i = 0; i < 7; i++) { const m = new T3.Mesh(new T3.IcosahedronGeometry(.13, 1), new T3.MeshStandardMaterial({ color: 0xe8e8ee, transparent: true, opacity: 0, flatShading: true, roughness: 1 })); m.userData.t = i / 7; scene.add(m); smoke.push(m); }
+  const smoke = []; for (let i = 0; i < 11; i++) { const m = new T3.Mesh(new T3.IcosahedronGeometry(.13, 1), new T3.MeshStandardMaterial({ color: 0xe8e8ee, transparent: true, opacity: 0, flatShading: true, roughness: 1 })); m.userData.t = i / 11; scene.add(m); smoke.push(m); }
   // rain and snow
   const NR = 700, rPos = new Float32Array(NR * 6), rGeo = new T3.BufferGeometry(); rGeo.setAttribute('position', new T3.BufferAttribute(rPos, 3));
   const rainDrops = Array.from({ length: NR }, () => ({ x: (rnd() - .5) * 11, y: rnd() * 10, z: (rnd() - .5) * 9, v: 11 + rnd() * 5 }));
@@ -215,15 +220,23 @@ void main(){vec3 V=normalize(uCam-vW);vec3 N=normalize(vN+vec3(noise(vW.xz*3.+uT
     // land or island
     landOnly.visible = !S.island; seaOnly.visible = S.island; for (const tr of trees) if (tr.userData.round) tr.visible = !S.island; for (const pm of palms) { pm.visible = S.island; pm.userData.crown.rotation.z = Math.sin(t * 1.4 + pm.userData.p) * (.04 + w.wind * .12) - w.wind * .1; }
     seaMat.uniforms.uT.value = t; seaMat.uniforms.uTop.value.copy(C(st)); seaMat.uniforms.uBot.value.copy(C(sb)); seaMat.uniforms.uSun.value.copy(night > .5 ? md : sd); seaMat.uniforms.uDay.value = Math.max(day, .12 * night); seaMat.uniforms.uWind.value = w.wind + w.storm; seaMat.uniforms.uFog.value = w.fog; seaMat.uniforms.uCam.value.copy(cam.position);
+    // the wind, seen: trails, leaves, the grass bending
+    const wk = clamp(w.wind + w.storm * .5, 0, 1.4);
+    for (const l of trails) { const u = l.userData; u.x += dt * u.sp * (.4 + wk * 1.6); if (u.x > 11) { u.x = -11; u.y = .6 + rnd() * 2.4; u.z = -2.5 + rnd() * 5; } const a = l.geometry.attributes.position;
+      for (let k = 0; k < 28; k++) { const x = u.x - k * .12, c = Math.sin(x * .9 + u.ph + t * .5) * .35, loop = k > 10 && k < 20 ? Math.sin((k - 10) / 10 * Math.PI) * .25 : 0; a.setXYZ(k, x, u.y + c + loop, u.z + Math.cos(x * .7 + u.ph) * .3); }
+      a.needsUpdate = true; l.material.opacity = clamp((wk - .3) * .7, 0, .5) * clamp(1 - Math.abs(u.x) / 11, 0, 1) * (day > .3 ? 1 : .5); }
+    leaves.visible = wk > .25;
+    if (leaves.visible) { leafS.forEach((L, i) => { L.x += dt * (1.5 + wk * 4) * L.s; L.y += Math.sin(t * 3 + i) * dt * .8 - dt * .15; L.r += dt * 6 * L.s; if (L.x > 9 || L.y < -.5) { L.x = -9; L.y = .5 + rnd() * 2.6; L.z = -3 + rnd() * 6; } dm.position.set(L.x, L.y, L.z); dm.rotation.set(L.r, L.r * .7, L.r * .4); dm.scale.setScalar(1); dm.updateMatrix(); leaves.setMatrixAt(i, dm.matrix); }); leaves.instanceMatrix.needsUpdate = true; }
+    if (wk > .05 || S.swayed) { S.swayed = wk > .05; tuftBase.forEach((b, i) => { dm.position.set(b.x, top, b.z); dm.rotation.set(0, b.ry, b.rz - (Math.sin(t * 3.2 + b.x * 1.3 + b.z) * .25 + .35) * wk); dm.scale.set(b.sx, b.sy, b.sx); dm.updateMatrix(); tuft.setMatrixAt(i, dm.matrix); }); tuft.instanceMatrix.needsUpdate = true; }
     // wind in the trees
     for (const tr of trees) { tr.rotation.z = Math.sin(t * 1.6 + tr.userData.p) * (.02 + w.wind * .09) - w.wind * .08; tr.rotation.x = Math.sin(t * 1.1 + tr.userData.p) * .015 * (1 + w.wind * 3); }
     // clouds, as many as the weather has, drifting
     const nC = Math.round(w.cloud * clouds.length + .2);
-    cloudM.color.setRGB(1, 1, 1).lerp(new T3.Color(.45, .47, .55), w.rain * .5 + w.storm * .45);
-    clouds.forEach((c, i) => { c.visible = i < nC; c.position.x += dt * c.userData.v * (1 + w.wind * 3); if (c.position.x > 11) c.position.x = -11; });
+    cloudM.color.setRGB(1, 1, 1).lerp(new T3.Color(.45, .47, .55), w.rain * .5 + w.storm * .45); cloudM.emissive.setRGB(.42, .43, .46).multiplyScalar(day * (1 - w.rain * .5 - w.storm * .4) + .04);
+    clouds.forEach((c, i) => { c.visible = i < nC; c.position.x += dt * c.userData.v * (1 + (w.wind + w.storm * .5) * 5); if (c.position.x > 11) c.position.x = -11; });
     // smoke
     const ch = new T3.Vector3(.45, 1.95, .25); house.localToWorld(ch);
-    for (const m of smoke) { m.userData.t = (m.userData.t + dt * .22) % 1; const k = m.userData.t; m.position.set(ch.x + k * (.3 + w.wind * 2.2) + Math.sin(k * 9 + t) * .05, ch.y + k * 1.6, ch.z); m.scale.setScalar(.6 + k * 2.2); m.material.opacity = (1 - k) * .55 * (1 - w.rain * .5); m.material.color.setRGB(lerp(.4, .92, day), lerp(.4, .92, day), lerp(.45, .95, day)); }
+    for (const m of smoke) { m.userData.t = (m.userData.t + dt * .22) % 1; const k = m.userData.t; const wk = w.wind + w.storm * .6; m.position.set(ch.x + Math.pow(k, 1.25) * (.25 + wk * 3.4) + Math.sin(k * 9 + t * (1 + wk * 3)) * (.05 + wk * .08), ch.y + k * (1.7 - wk * 1.05), ch.z + Math.sin(k * 5 + t) * .06 * wk); m.scale.setScalar(.6 + k * 2.2); m.material.opacity = (1 - k) * .55 * (1 - w.rain * .5); m.material.color.setRGB(lerp(.4, .92, day), lerp(.4, .92, day), lerp(.45, .95, day)); }
     // rain and snow, as much as the weather has
     const nr = Math.round(NR * w.rain), sl = .2 + w.wind * .6;
     for (let i = 0; i < nr; i++) { const d = rainDrops[i]; d.y -= d.v * dt; d.x += d.v * sl * .3 * dt; if (d.y < -.1 || d.x > 6) { d.y = 8 + rnd() * 3; d.x = (rnd() - .5) * 11 - 1; } const o = i * 6; rPos[o] = d.x; rPos[o + 1] = d.y; rPos[o + 2] = d.z; rPos[o + 3] = d.x - sl * .12; rPos[o + 4] = d.y + .35; rPos[o + 5] = d.z; }
