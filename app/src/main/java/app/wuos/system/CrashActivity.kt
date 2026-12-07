@@ -3,6 +3,7 @@ package app.wuos.system
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -10,6 +11,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -19,6 +22,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.wuos.BuildConfig
+import app.wuos.apps.Family
+import app.wuos.apps.FamilyTrust
+import app.wuos.gallery.Media
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,7 +35,8 @@ import java.util.Locale
  * own process is already gone (so nothing stays stuck), this screen runs
  * in a process of its own (« :crash ») with plain Android views (the less
  * it needs, the surer it shows). It offers Android's home screen, WuOS
- * again, and the report: copied, saved to a file, or shared.
+ * again, and the report: copied, saved (in Fold-Up when it's there), noted
+ * in Kit-nNote, or shared.
  */
 class CrashActivity : Activity() {
     private var report = ""
@@ -82,6 +89,7 @@ class CrashActivity : Activity() {
         column.addView(button("Relancer WuOS", false) { restart() })
         column.addView(button("Copier le rapport", false) { copy() })
         column.addView(button("Enregistrer dans un fichier", false) { save() })
+        if (FamilyTrust.isFamily(this, Family.NOTES)) column.addView(button("Noter dans Kit-nNote", false) { note() })
         column.addView(button("Partager le rapport", false) { share() })
         text = TextView(this).apply {
             text = report; textSize = 11f; setTextColor(Color.rgb(0xC8, 0xD2, 0xDC)); typeface = Typeface.MONOSPACE
@@ -110,10 +118,45 @@ class CrashActivity : Activity() {
         if (Build.VERSION.SDK_INT < 33) say("Rapport copié")
     }
 
-    /** Android asks where (no permission needed); written in [onActivityResult]. */
+    /**
+     * Fold-Up there (the real one): kept in Téléchargements/WuOS, then Fold-Up opens on it (to move it, rename it…).
+     * Otherwise Android asks where (no permission needed); written in [onActivityResult].
+     */
     private fun save() {
         val name = "wuos-plantage-" + SimpleDateFormat("yyyy-MM-dd-HH'h'mm", Locale.FRANCE).format(Date()) + ".txt"
+        if (inFoldUp(name)) return
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE, name), SAVE)
+    }
+
+    /** True once the report is in Téléchargements/WuOS and Fold-Up shows it; false (nothing left behind) to ask Android instead. */
+    private fun inFoldUp(name: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !FamilyTrust.isFamily(this, Family.FILES)) return false
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/WuOS")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val r = contentResolver
+        val uri = runCatching { r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) }.getOrNull() ?: return false
+        val written = runCatching {
+            r.openOutputStream(uri)?.use { it.write(report.toByteArray()) } ?: error("not writable")
+            r.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        }.isSuccess
+        if (!written) { runCatching { r.delete(uri, null, null) }; return false }
+        @Suppress("DEPRECATION")
+        val path = File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOWNLOADS + "/WuOS/" + name).path
+        say("Rapport enregistré dans Téléchargements/WuOS")
+        Media.inFoldUp(this, path)?.let { runCatching { startActivity(it) } }
+        return true
+    }
+
+    /** Kit-nNote makes a note of it (only the real Kit-nNote: the button shows only then). */
+    private fun note() {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(Family.NOTES)
+            .putExtra(Intent.EXTRA_SUBJECT, "Rapport de plantage WuOS")
+            .putExtra(Intent.EXTRA_TEXT, report.take(MAX_SHARE))
+        if (runCatching { startActivity(send) }.isFailure) say("Kit-nNote ne répond pas")
     }
 
     @Deprecated("Plain Activity on purpose: nothing more to load")
