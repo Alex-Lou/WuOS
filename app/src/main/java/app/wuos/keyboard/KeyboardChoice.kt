@@ -85,6 +85,8 @@ data class KeyboardChoice(
     val style: KeyboardStyle = KeyboardStyle.MATCHED, val custom: CustomKeys? = null,
     val particles: Particles = Particles.SOFT, val colours: ColourMode = ColourMode.THEME, val own: OwnColours = OwnColours(),
     val themed: Boolean? = null,
+    /** How strongly the keys vibrate ([Haptics]); « Comme Android » as before. */
+    val vibration: Vibration = Vibration.SYSTEM,
 ) {
     /**
      * An older choice made today's: « Sur mesure » turned into « Les miennes »,

@@ -65,6 +65,7 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
         runCatching { KeyboardChoice.save(context, c) }
         state.style = c.style
         state.particles = c.particles
+        state.vibration = c.vibration
         state.colours = c.colours
         state.own = c.own
     }
@@ -117,6 +118,13 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
                         }
                     }
                     Hint("Pétales, éclairs, étincelles… L'anneau de la touche et la grande lettre restent toujours.", soft)
+                    Text("Vibrations", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                    val feel = androidx.compose.ui.platform.LocalView.current
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Vibration.entries.forEach { v ->
+                            Segment(v.label, if (v.strength >= 0) "${(v.strength * 100).toInt()} %" else "", v == choice.vibration, look) { set(choice.copy(vibration = v)); Haptics.feel(feel, v) }
+                        }
+                    }
                 }
                 else -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

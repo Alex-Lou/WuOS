@@ -642,6 +642,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         applyLook(prefs)
         state.style = choice.style
         state.particles = choice.particles
+        state.vibration = choice.vibration
         state.colours = choice.colours
         state.own = choice.own
         // Taken after reading: a choice turned into today's (written back by load) is not read twice.

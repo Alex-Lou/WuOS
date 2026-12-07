@@ -1067,7 +1067,13 @@ private fun KeyboardCategory(
         Block(2, "Effets au toucher", "pétales, éclairs, étincelles…") {
             Segments(app.wuos.keyboard.Particles.entries.map { it to it.label }, choice.particles, { "${(it.strength * 100).toInt()} %" }) { set(choice.copy(particles = it)) }
         }
-        Block(3, "Couleurs", null) {
+        Block(3, "Vibrations", "la force des touches") {
+            val feel = androidx.compose.ui.platform.LocalView.current
+            Segments(app.wuos.keyboard.Vibration.entries.map { it to it.label }, choice.vibration, { if (it.strength >= 0) "${(it.strength * 100).toInt()} %" else "" }) {
+                set(choice.copy(vibration = it)); app.wuos.keyboard.Haptics.feel(feel, it)   // felt at once
+            }
+        }
+        Block(4, "Couleurs", null) {
             Segments(app.wuos.keyboard.ColourMode.entries.map { it to it.label }, choice.colours) { set(choice.copy(colours = it)) }
             Hint(choice.colours.hint)
             // The palettes, whatever the mode: one touch puts its colours on (« Les miennes »).

@@ -154,6 +154,7 @@ class KeyboardState {
     var style by mutableStateOf(KeyboardStyle.MATCHED)
     /** How much a touch's effect shows (Personnaliser). */
     var particles by mutableStateOf(Particles.SOFT)
+    var vibration by mutableStateOf(Vibration.SYSTEM)
     /** The colours: the theme's hue, the style's own, or « Les miennes » ([own]). */
     var colours by mutableStateOf(ColourMode.THEME)
     var own by mutableStateOf(OwnColours())
@@ -277,7 +278,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         }
     }
 
-    fun tap() { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+    fun tap() { Haptics.feel(view, state.vibration) }
     // Read when used (the touch handling outlives a recomposition).
     fun isUpper() = state.shift != KeyboardState.Shift.OFF && state.page == Page.LETTERS
     val upper = isUpper()
@@ -439,7 +440,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                             state.holding = 0f
                                             t.done = true
                                             pressed.remove(t.placed)
-                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            Haptics.feel(view, state.vibration, Haptics.Kind.LONG)
                                             state.tuning = true
                                         }
                                         // 🌐 held down: Android's window to choose another keyboard (Gboard…).
@@ -482,7 +483,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                                 if (steps != t.steps) {
                                                     typist.moveCursor(steps - t.steps)
                                                     t.steps = steps
-                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                    Haptics.feel(view, state.vibration, Haptics.Kind.TICK)
                                                 }
                                             }
                                         }
