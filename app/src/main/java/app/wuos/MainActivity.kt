@@ -365,7 +365,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    LiveScene(model.prefs.liveScene, running = screen == Screen.Home, Modifier.fillMaxSize())
+                    LiveScene(
+                        model.prefs.liveScene, running = screen == Screen.Home, Modifier.fillMaxSize(),
+                        companion = app.wuos.ui.companion.MeduseLink.wanted(model.prefs, androidx.compose.ui.platform.LocalContext.current),
+                    )
 
                     // The two curtains held by the thumb: the drawers (raised from the home) and the panel (pulled from the top).
                     val curtainScope = rememberCoroutineScope()

@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.wuos.home.Prefs
+import app.wuos.ui.companion.MeduseLink
 import java.io.ByteArrayInputStream
 
 /**
@@ -39,7 +40,7 @@ import java.io.ByteArrayInputStream
  * 20 % battery or less (not charging): the theme's own background then.
  */
 @Composable
-fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Modifier) {
+fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Modifier, companion: Boolean = false) {
     if (scene == Prefs.LiveScene.NONE) return
     val context = LocalContext.current
     if (rememberSparing(context)) return
@@ -48,12 +49,15 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = running && resumed.isAtLeast(Lifecycle.State.RESUMED)
 
-    key(scene) {
+    // With the companion, « Méduses » comes with her: the same scene, plus the jelly that is her.
+    val jelly = companion && scene == Prefs.LiveScene.MEDUSES
+    key(scene, jelly) {
         AndroidView(
             factory = { SceneView(it).apply {
                 setBackgroundColor(palette.bg.toArgb())
-                loadUrl("$PAGE?t=${Uri.encode(tokens)}#${scene.id}")
+                loadUrl("$PAGE?t=${Uri.encode(tokens)}#${if (jelly) "meduses-compagnon" else scene.id}")
                 shown = tokens
+                if (jelly) MeduseLink.attach(this)
             } },
             update = { view ->
                 if (view.shown != tokens) { // the theme changed: new colours, same scene
@@ -63,7 +67,7 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
                 }
                 view.run(active)
             },
-            onRelease = { it.destroy() },
+            onRelease = { MeduseLink.detach(it); it.destroy() },
             modifier = modifier.graphicsLayer { alpha = if (running) 1f else 0f }, // kept, stopped and unseen elsewhere: no reload on the way back
         )
     }

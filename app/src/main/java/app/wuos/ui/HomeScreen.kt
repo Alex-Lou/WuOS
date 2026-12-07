@@ -137,7 +137,9 @@ fun HomeScreen(
 
     // Miko: as her companion (Personnaliser), or waiting for her passwords (« plus tard » in the guide).
     // He lives behind everything of the home: under it here, his marks on the apps over it.
-    val mikoOn = remember(resumed, model.prefs.companion) { model.prefs.companion == "miko" || Guide.pwPending(context) }
+    // With the « Méduses » scene, the companion is a jelly of the scene (MeduseLink) instead of Miko.
+    val meduseOn = remember(resumed, model.prefs.companion, model.prefs.liveScene) { app.wuos.ui.companion.MeduseLink.wanted(model.prefs, context) }
+    val mikoOn = remember(resumed, model.prefs.companion, meduseOn) { (model.prefs.companion == "miko" && !meduseOn) || Guide.pwPending(context) }
     val miko = remember { app.wuos.ui.companion.CompanionState() }
     val where = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) } // his layer, the home's content
     val homeCarry = LocalCarry.current
@@ -145,6 +147,21 @@ fun HomeScreen(
     val mikoApps = { mikoApps(homeCarry, where[0], iconPx) }
     var askPasswords by remember { mutableStateOf(false) }
     val mikoNow by androidx.compose.runtime.rememberUpdatedState(mikoOn)
+    val meduseNow by androidx.compose.runtime.rememberUpdatedState(meduseOn)
+    // The jelly's scene sees nothing of the home: where its apps and its dock are, a few times a second (sent when they move).
+    if (meduseOn) LaunchedEffect(Unit) {
+        while (true) {
+            val c = where[1]
+            if (c != null && c.isAttached) {
+                val o = c.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
+                val apps = mikoApps(homeCarry, c, iconPx).map { it.copy(left = it.left + o.x, top = it.top + o.y, right = it.right + o.x, bottom = it.bottom + o.y) }
+                val d = homeCarry.zones[Zone.DOCK]
+                val dock = if (d != null && d.isAttached) c.localBoundingBoxOf(d, false).top + o.y else null
+                app.wuos.ui.companion.MeduseLink.home(apps, dock)
+            }
+            kotlinx.coroutines.delay(250)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     if (mikoOn) app.wuos.ui.companion.CompanionLayer(
         miko, mikoApps,
@@ -172,7 +189,11 @@ fun HomeScreen(
                     return true
                 }
                 detectTapGestures(
-                    onTap = { at -> if (!onMiko(at) && corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true },
+                    onTap = { at ->
+                        // The jelly hears the tap (she shies away if it was on her); the rest goes on as before.
+                        if (meduseNow) where[1]?.takeIf { it.isAttached }?.localToWindow(at)?.let { app.wuos.ui.companion.MeduseLink.tap(it.x, it.y) }
+                        if (!onMiko(at) && corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true
+                    },
                     onDoubleTap = { at ->
                         if (corner(at)) { if (taps.add(2, android.os.SystemClock.uptimeMillis())) showQuit = true } else openCamera(context)
                     },
