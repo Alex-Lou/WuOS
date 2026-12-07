@@ -1,7 +1,9 @@
 package app.wuos.keyboard
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -22,9 +24,10 @@ class InContextTest {
     /**
      * [typed] as the keyboard leaves it, key after key: at each space or mark what [InContext.atEnd] puts
      * right, else the sure fix of a slip ([Speller.guessed], as the keyboard writes it just after the space,
-     * the next letter not typed yet), and at the end ↵ (a message sent).
+     * the next letter not typed yet, or [ahead] letters of it already typed: a fast typist), and at the end ↵
+     * (a message sent).
      */
-    private fun type(typed: String, learned: Learned = Learned()): String {
+    private fun type(typed: String, learned: Learned = Learned(), ahead: Int = 0): String {
         var text = ""
         for (ch in typed) {
             if (ch !in Corrector.ENDS) { text += ch; continue }
@@ -38,7 +41,7 @@ class InContextTest {
             val prev = Learned.wordBefore(before, word) ?: InContext.elidedBefore(before, word)
             val g = fr.guessed(word, prev, learned)
             val sure = g.sure ?: continue
-            if (!fr.mayFixBehind(word, sure, 0, g.margin, learned)) continue
+            if (!fr.mayFixBehind(word, sure, ahead, g.margin, learned, prev)) continue
             val (was, now) = InContext.withElision(before.dropLast(word.length), word, sure)
             text = text.dropLast(was.length + 1) + now + ch
         }
@@ -58,6 +61,83 @@ class InContextTest {
         val meant = "Je t'écris vite ce soir : on mange quoi ? J'aimerais bien des pâtes, mais il n'y en a plus. " +
             "Tu peux passer au magasin avant de rentrer ? Merci à tout à l'heure"
         assertEquals(meant, type(typed))
+    }
+
+    // ——— The user's third fast try, measured ———
+
+    /** Without the spaces French puts before : ? ! (she types none; nothing adds them). */
+    private fun noFrenchSpaces(s: String) = s.replace(Regex(" +([:?!])"), "$1")
+
+    @Test fun theThirdMeasuredMessageComesOutAsMeant() {
+        // As she typed it, fast: each word ended by what she typed after it (« pates » by a comma, « a » after
+        // « Merci, »), the next word's letters already typed when a slip's fix is found (two of them).
+        val typed = "Je t'écris vite ce soir: on mange quoi? J'aimerais bien des pates, mais il n'yen a plus. " +
+            "Tu oeux passer au magasin avant de rentrer ? Merci, a toute a l'heure!"
+        val meant = "Je t'écris vite ce soir : on mange quoi ? J'aimerais bien des pâtes, mais il n'y en a plus. " +
+            "Tu peux passer au magasin avant de rentrer ? Merci, à tout à l'heure !"
+        assertEquals(noFrenchSpaces(meant), noFrenchSpaces(type(typed, ahead = 2)))
+        // And the sure fix found at once, before the next letter.
+        assertEquals(noFrenchSpaces(meant), noFrenchSpaces(type(typed)))
+    }
+
+    @Test fun pastaEndedByACommaOrAMark() {
+        assertEquals("des pâtes", after("des pates"))
+        assertEquals("bien des pâtes, mais", type("bien des pates, mais"))
+        assertEquals("des pâtes.", type("des pates."))
+        // Paws are a word: never touched.
+        assertEquals("des pattes, mais", type("des pattes, mais"))
+        assertNull(fixed("des pattes"))
+    }
+
+    @Test fun aFirstLetterSlipAfterTheWordItFollows() {
+        // « tu peux » is a pair known from the start: two letters into the next word, still fixed.
+        val g = fr.guessed("oeux", "Tu", Learned())
+        assertEquals("peux", g.sure)
+        assertTrue(fr.mayFixBehind("oeux", "peux", 2, g.margin, Learned(), "Tu"))
+        assertEquals("Tu peux passer", type("Tu oeux passer", ahead = 2))
+        // Without that word before: peux, veux, deux… only proposed, never written (nor œufs, nor yeux).
+        assertNull(fr.guessed("oeux").sure)
+        assertNull(fr.guessed("oeux", "des").sure)
+        assertEquals("des oeux mais", type("des oeux mais", ahead = 2))
+        // The same margin without a pair known: left as typed once she typed on.
+        assertFalse(fr.mayFixBehind("oeux", "peux", 2, g.margin, Learned()))
+        // Eggs are a word: never touched.
+        assertEquals("des oeufs mais", type("des oeufs mais", ahead = 2))
+    }
+
+    @Test fun aMissedSpaceAfterY() {
+        assertEquals("il n'y en", after("il n'yen"))
+        assertEquals("Il n'y a", after("Il n'ya"))
+        assertEquals("j'y vais", after("j'yvais"))
+        assertEquals("il y a", after("il ya"))
+        assertEquals("il y en", after("il yen"))
+        assertEquals("il n'y en a plus.", type("il n'yen a plus."))
+        assertEquals(Corrector.Fix("yen", "y en"), fixed("il n'yen"))
+        // The currency, and anything not after « n' » or a subject: left alone.
+        for (s in listOf("le yen", "du yen", "yen", "un yen", "il n'yeux", "l'yeti")) assertNull(s, fixed(s))
+        assertNull(fixed("il n'yen", kept = "yen")) // put back with ⌫
+    }
+
+    @Test fun aAfterMerciAndAComma() {
+        assertEquals("Merci, à", after("Merci, a"))
+        assertEquals("merci, à demain", type("merci, a demain"))
+        // After a comma, only « merci »: anything else may be the subject.
+        assertNull(fixed("Paul, a"))
+        assertNull(fixed("Paul, lui, a plus"))
+        assertNull(fixed("Merci, a", kept = "a"))
+    }
+
+    @Test fun touteAlHeureIsToutAlHeure() {
+        assertEquals("à tout à l'heure", after("à toute a l'heure"))
+        assertEquals("tout à l'heure", after("toute a l'heure"))
+        assertEquals("À tout à l'heure", after("À toute à l'heure"))
+        assertEquals("À tout à l'heure", type("A toute a l heure"))
+        assertEquals(Corrector.Fix("toute a l'heure", "tout à l'heure"), fixed("à toute a l'heure"))
+        // Anywhere else « toute » stays, and the verb « a » too.
+        assertEquals("toute la journée", type("toute la journée"))
+        assertEquals("il a toute sa tête", type("il a toute sa tête"))
+        assertNull(fixed("il a toute"))
+        assertNull(fixed("toute a fait"))
     }
 
     // ——— 1. The apostrophe typed as a space ———

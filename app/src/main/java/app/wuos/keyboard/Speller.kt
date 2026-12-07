@@ -242,14 +242,17 @@ class Speller private constructor(private val words: Array<String>, private val 
      * fix goes through: the same letters with their accents put back, or, on a word of four
      * letters or more, a single letter that was the key right beside, the fix far ahead of any
      * other ([margin]). A real word, or one this person uses, is never rewritten at all.
+     * [prev]: the word before; when [fixed] is known to follow it (« tu peux »), a little less far ahead will do
+     * ([BEHIND_PAIR_GAP]): « Tu oeux » then « pa… » is still « Tu peux ».
      */
-    fun mayFixBehind(typed: String, fixed: String, ahead: Int, margin: Double, learned: Learned? = null): Boolean {
+    fun mayFixBehind(typed: String, fixed: String, ahead: Int, margin: Double, learned: Learned? = null, prev: String? = null): Boolean {
         if (isWord(typed) || learned?.knows(typed) == true) return false
         if (ahead <= 1) return true
         val w = norm(typed)
         val c = norm(fixed)
         if (fold(w) == fold(c)) return true
-        if (w.length < 4 || w.length != c.length || margin < BEHIND_GAP) return false
+        val paired = prev != null && learned != null && learned.follows(prev, c) > 0
+        if (w.length < 4 || w.length != c.length || margin < if (paired) BEHIND_PAIR_GAP else BEHIND_GAP) return false
         val diff = w.indices.filter { w[it] != c[it] }
         if (diff.size != 1) return false
         val i = diff[0]
@@ -510,6 +513,12 @@ class Speller private constructor(private val words: Array<String>, private val 
 
         /** Rewritten behind the finger (letters of the next word already typed): this far ahead of the next word at least. */
         private const val BEHIND_GAP = 8.0
+
+        /**
+         * The same when the word before is one it is known to follow (« tu peux »): that pair already lifted it
+         * (in [margin]), but the slip is still a single key beside; a fast typist is often two letters on by then.
+         */
+        private const val BEHIND_PAIR_GAP = 6.0
 
         /** Two words glued ([glued]): written at once from this score, and this far ahead of any single word. */
         private const val SPLIT_SURE = 9.0

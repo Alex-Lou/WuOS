@@ -550,14 +550,16 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 } else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
             }
             slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
-            // Left as typed (no sure correction), not a dictionary word: counted towards learning it.
-            if (end != null && sure == null && !s.isWord(word) && !learned.knows(word)) learned.typed(word)
+            // Left as typed (no sure correction), not a dictionary word: counted towards learning it. Not when its
+            // letters are a word with accents (« pates »: pâtes, pâtés): that is a word typed without them, not one of
+            // hers, and once learned it would never get its accents again (« des pates » → pâtes, InContext).
+            if (end != null && sure == null && !s.isWord(word) && !learned.knows(word) && s.otherAccents(word).isEmpty()) learned.typed(word)
             // Letters of the next word typed meanwhile (only those: no other space, no cursor moved).
             val ahead = if (end != null) typedSince(word + end) ?: return@launch else ""
             sure?.let { fixed ->
                 // Never a real word or one of hers; and once she is two letters into the next word,
                 // only a near-certain fix (accents, one key beside on a longer word): else left as typed.
-                if (!s.mayFixBehind(word, fixed, ahead.length, margin, learned)) return@launch
+                if (!s.mayFixBehind(word, fixed, ahead.length, margin, learned, prev)) return@launch
                 // « t zcris » → t'écris: the lone letter before it, meant with its apostrophe, joined in the same change.
                 val (typedRun, writtenRun) = InContext.withElision(before, word, fixed)
                 if (ahead.isNotEmpty()) { fixBehind(typedRun, end!!, writtenRun, ahead); return@launch }

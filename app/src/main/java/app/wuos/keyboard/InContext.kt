@@ -8,8 +8,10 @@ package app.wuos.keyboard
  *  - the accents that have only one way ([Speller.accents]: « deja » → déjà);
  *  - the accents chosen by the word before when the letters take several ([Speller.accentsAfter]:
  *    « des pates » → pâtes, not pâtés);
- *  - « a » or « à », from a short list of sure cases only (merci à, c'est à, tout à l'heure, À demain);
- *    « il a », « on a », « y a », « n'a » and anything not in the list are left as typed.
+ *  - « a » or « à », from a short list of sure cases only (merci à, « Merci, à », c'est à, tout à l'heure,
+ *    « toute a l'heure » → tout à l'heure, À demain); « il a », « on a », « y a », « n'a » and anything not in
+ *    the list are left as typed;
+ *  - « y » glued to the next word by a missed space, only after « n' », « j' »… or a subject (« n'yen » → n'y en).
  * All of it as one change, so that one ⌫ puts back what was typed.
  */
 object InContext {
@@ -24,6 +26,9 @@ object InContext {
         var fix = Corrector.fixLast(text, kept)
         // « t en » → t'en: only when the word after the apostrophe is French (« j azerty » stays as typed).
         if (fix != null && ' ' in fix.word && speller != null) fix = elisionChecked(fix, speller, learned)
+        // « n'yen » → n'y en: the space after « y » missed. Checked before the accents: « yen » is a word (the
+        // currency) and would be left as it is, but never after « n' » or « il ».
+        if (fix == null && word != null && word.lowercase() != kept) fix = yGlued(text, word)
         if (fix == null && word != null && word.lowercase() != kept && speller != null) {
             fix = speller.accents(word)?.let { Corrector.Fix(word, it) }
                 ?: Learned.wordBefore(text, word)?.let { prev -> speller.accentsAfter(word, prev, learned) }?.let { Corrector.Fix(word, it) }
@@ -52,6 +57,44 @@ object InContext {
         return Corrector.Fix(fix.word, head + fixed)
     }
 
+    /**
+     * What may follow « y » when its space was missed (« n'yen » → n'y en, « il ya » → il y a), as typed
+     * (without accents) → as written. Only the few that make « y » + word in everyday French.
+     */
+    private val AFTER_Y = mapOf(
+        "en" to "en", "a" to "a", "ai" to "ai", "as" to "as", "avait" to "avait", "aura" to "aura", "aurait" to "aurait",
+        "est" to "est", "etait" to "était", "vais" to "vais", "va" to "va", "vas" to "vas", "vont" to "vont",
+        "allons" to "allons", "allez" to "allez", "suis" to "suis", "sont" to "sont",
+    )
+
+    /** The letters « y » follows with its apostrophe (n'y, j'y, m'y, t'y, s'y, l'y). */
+    private val BEFORE_Y_ELIDED = setOf("n", "j", "m", "t", "s", "l")
+
+    /** The subjects « y » follows with a space (« il y a », « on y va »): after them « ya », « yen » are never meant. */
+    private val BEFORE_Y_SUBJECT = setOf("il", "elle", "on", "ils", "elles", "tu", "nous", "vous")
+
+    /**
+     * [word] (the word just ended, at the end of [text]) is « y » glued to the next word by a missed space,
+     * when it can only be that: just after « n' », « j' »… (« n'yen » is nothing else), or a subject
+     * (« il ya »). Never anywhere else: « le yen », « du yen » (the currency) stay. The fix, or null.
+     */
+    private fun yGlued(text: String, word: String): Corrector.Fix? {
+        if (word.length < 2 || (word[0] != 'y' && word[0] != 'Y')) return null
+        val rest = AFTER_Y[norm(word.substring(1))] ?: return null
+        if (!text.endsWith(word)) return null
+        val head = text.dropLast(word.length)
+        val elided = head.endsWith("'") || head.endsWith("’")
+        if (elided) {
+            val letter = head.dropLast(1).takeLastWhile { it.isLetter() }
+            if (norm(letter) !in BEFORE_Y_ELIDED) return null
+        } else {
+            val prev = Learned.wordBefore(text, word)?.let(::norm) ?: return null
+            if (prev !in BEFORE_Y_SUBJECT) return null
+        }
+        val written = if (word.substring(1).all { !it.isLetter() || it.isUpperCase() } && word.length > 2) rest.uppercase() else rest
+        return Corrector.Fix(word, word[0] + " " + written)
+    }
+
     /** After these, « a » is always « à » (« merci à », « c'est à », « je vais à »): « a » the verb never follows them. */
     private val BEFORE_GRAVE = setOf("merci", "c'est", "est", "suis", "es", "sont", "vais", "vas", "va")
 
@@ -59,11 +102,12 @@ object InContext {
     private val AFTER_TOUT = setOf("l'heure", "coup", "fait")
 
     /**
-     * « a » opening a sentence is « à » before these (« À demain », « à plus », « à tout à l'heure », « à toi »):
-     * the verb « a » has its subject before it. Not after a comma (« Paul, lui, a plus de temps »).
+     * « a » opening a sentence is « à » before these (« À demain », « à plus », « à tout à l'heure », « à toi »,
+     * « À toute ! » said for « à tout à l'heure »): the verb « a » has its subject before it. Not after a comma
+     * (« Paul, lui, a plus de temps »).
      */
     private val OPENING_GRAVE = setOf(
-        "demain", "bientôt", "plus", "tout", "toi", "moi", "ce", "la", "l'heure",
+        "demain", "bientôt", "plus", "tout", "toute", "toi", "moi", "ce", "la", "l'heure",
         "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
     )
 
@@ -82,7 +126,9 @@ object InContext {
         // « jusqu'a » (or « jusqu a », joined just before): always « jusqu'à ».
         if (lower == "jusqu'a") return text.dropLast(1) + grave(last.last())
         if (lower == "a") {
-            val prev = Learned.wordBefore(text, last)?.let(::norm) ?: return null
+            // « Merci, a »: the comma hides the word before ([Learned.wordBefore] stops there), but after
+            // « merci » the verb never comes, comma or not (« Merci, à tout à l'heure »). Only « merci ».
+            val prev = Learned.wordBefore(text, last)?.let(::norm) ?: if (afterMerciComma(text.dropLast(last.length))) "merci" else return null
             return if (prev in BEFORE_GRAVE) text.dropLast(1) + grave(last.last()) else null
         }
         // The word before the one just ended: « a » between two words, decided by both.
@@ -90,14 +136,29 @@ object InContext {
         if (!rest.endsWith(" ")) return null
         val head = rest.dropLast(1)
         val a = token(head)
-        if (norm(a) != "a") return null
         val prev = Learned.wordBefore(head, a)?.let(::norm)
+        // « toute a l'heure » (« à toute ! » said, « à tout à l'heure » meant): the set phrase, « toute » made
+        // « tout ». Only before « l'heure »: « toute la journée », « il a toute sa tête » are left alone.
+        if (prev == "toute" && lower == "l'heure" && norm(a) in setOf("a", "à")) {
+            val upToA = head.dropLast(a.length)
+            val words = upToA.trimEnd()
+            return words.dropLast(1) + upToA.substring(words.length) + grave(a.single()) + " " + last
+        }
+        if (norm(a) != "a") return null
         val sure = when (prev) {
             "tout" -> lower in AFTER_TOUT
             null -> lower in OPENING_GRAVE && opensSentence(head.dropLast(a.length), whole)
             else -> false
         }
         return if (sure) head.dropLast(1) + grave(a.single()) + " " + last else null
+    }
+
+    /** [head] (what comes before « a ») ends with « merci, » (spaces after the comma). */
+    private fun afterMerciComma(head: String): Boolean {
+        if (head.isEmpty() || !head.last().isWhitespace()) return false
+        val t = head.trimEnd()
+        if (!t.endsWith(",")) return false
+        return norm(t.dropLast(1).trimEnd().takeLastWhile { it.isLetter() }) == "merci"
     }
 
     /** [before] (what comes before a word) means that word starts a sentence: the text's start, a new line, or after . ! ? */
