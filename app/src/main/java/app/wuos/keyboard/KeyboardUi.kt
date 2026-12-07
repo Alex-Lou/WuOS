@@ -115,6 +115,11 @@ interface Typist {
     fun pickKaomoji(choice: String) {}
     /** Where this person really touches the letters (learned as they type); null: not learned here (a preview). */
     val touchModel: TouchModel? get() = null
+    /**
+     * The letter about to be [type]d was touched [dx], [dy] off its key's centre (key widths, heights): kept for
+     * the word's correction ([TouchTrail]). Called just before that letter only, on the letters page.
+     */
+    fun aimed(dx: Float, dy: Float) {}
     /** The keyboard's other language (🌐). */
     fun nextLanguage()
     /** Android's window to choose another keyboard (🌐 held down). */
@@ -589,7 +594,9 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         val offset = { ch: Char -> habit?.offset(ch, left) ?: Keys.NO_OFFSET }
                                         spaceInstead = if (only == null) Keys.spaceInstead(placed, pos.x, pos.y, lift, so,
                                             complete = { typist.wordWeight(it) }, goesOn = { typist.goesOn(it) }, offset = offset) else null
-                                        spaceInstead ?: Keys.aim(placed, pos.x, pos.y, lift, likely = { ch -> typist.likely(so + ch.lowercaseChar()) },
+                                        // No word pull at a word's start, nor where the corrector is off (passwords, addresses, numbers:
+                                        // wordSoFar is "" there): only the key drawn, moved by her habit.
+                                        spaceInstead ?: Keys.aim(placed, pos.x, pos.y, lift, likely = { ch -> if (so.isEmpty()) null else typist.likely(so + ch.lowercaseChar()) },
                                             offset = offset, spread = { ch -> habit?.spread(ch, left) })
                                     }
                                     val t = Touch(hit, pos.x, pos.y)
@@ -614,6 +621,10 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         t.upper = isUpper()
                                         choices = Keys.accentsOf(hit.key.text, t.upper, state.layout)
                                         t.written = Keys.cased(hit.key.text, t.upper)
+                                        // Where on its key the finger landed, for the word's correction at its end (two plain sums).
+                                        if (state.page == Page.LETTERS && hit.key.text.length == 1 && unit > 0f && hit.height > 0f) {
+                                            typist.aimed((pos.x - hit.centerX) / unit, (pos.y - lift - hit.centerY) / hit.height)
+                                        }
                                         write(hit.key.text)
                                     }
                                     if (hit != null) pressed += hit

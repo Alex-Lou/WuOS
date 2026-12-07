@@ -115,23 +115,27 @@ class Speller private constructor(private val words: Array<String>, private val 
      * space bar touched instead of a space (« quenje » → que je). Null if
      * nothing is likely enough.
      */
-    fun propose(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? =
-        proposals(typed, prev, learned, 1, alive).firstOrNull()
+    fun propose(typed: String, prev: String? = null, learned: Learned? = null, taps: TouchTrail.Taps? = null, alive: () -> Boolean = { true }): String? =
+        proposals(typed, prev, learned, 1, taps, alive).firstOrNull()
 
-    /** The [most] likeliest words meant by [typed] (not a word), best first ([propose] gives the first). */
-    fun proposals(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): List<String> =
-        scored(typed, prev, learned, alive).entries.filter { it.value >= MIN_SCORE }.sortedByDescending { it.value }.take(most).map { shaped(it.key, typed) }
+    /**
+     * The [most] likeliest words meant by [typed] (not a word), best first ([propose] gives the first).
+     * [taps]: where the finger landed for each of its letters, when known ([TouchTrail]): a slip to a key
+     * then costs what the touch says ([TouchTrail.Taps.cost]), not a flat price. Null: as before.
+     */
+    fun proposals(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, taps: TouchTrail.Taps? = null, alive: () -> Boolean = { true }): List<String> =
+        scored(typed, prev, learned, alive, taps).entries.filter { it.value >= MIN_SCORE }.sortedByDescending { it.value }.take(most).map { shaped(it.key, typed) }
 
     /**
      * The one word [typed] surely meant, to write it at once (a plain slip:
      * « jje » → je): far likelier than anything else, else null (then only proposed).
      */
-    fun sure(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? =
-        sureOf(scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }, typed, elides(prev))
+    fun sure(typed: String, prev: String? = null, learned: Learned? = null, taps: TouchTrail.Taps? = null, alive: () -> Boolean = { true }): String? =
+        sureOf(scored(typed, prev, learned, alive, taps).entries.sortedByDescending { it.value }, typed, elides(prev), tapsOf(typed, taps))
 
     /** At a word's end: the word surely meant (written at once), else up to [most] proposals; the search done once for both. */
-    fun guess(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Pair<String?, List<String>> =
-        guessed(typed, prev, learned, most, alive).let { Pair(it.sure, it.proposals) }
+    fun guess(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, taps: TouchTrail.Taps? = null, alive: () -> Boolean = { true }): Pair<String?, List<String>> =
+        guessed(typed, prev, learned, most, taps, alive).let { Pair(it.sure, it.proposals) }
 
     /**
      * What [guess] finds, with [margin]: how far the sure word is ahead of the next one
@@ -140,9 +144,9 @@ class Speller private constructor(private val words: Array<String>, private val 
      */
     class Guess(val sure: String?, val proposals: List<String>, val margin: Double)
 
-    fun guessed(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Guess {
-        val ranked = scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }
-        val sure = sureOf(ranked, typed, elides(prev))
+    fun guessed(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, taps: TouchTrail.Taps? = null, alive: () -> Boolean = { true }): Guess {
+        val ranked = scored(typed, prev, learned, alive, taps).entries.sortedByDescending { it.value }
+        val sure = sureOf(ranked, typed, elides(prev), tapsOf(typed, taps))
         val margin = (ranked.firstOrNull()?.value ?: 0.0) - (ranked.getOrNull(1)?.value ?: 0.0)
         if (sure != null) return Guess(sure, emptyList(), margin)
         // Two (or three) words glued by a key just above the space bar: written at once when clearly
@@ -334,19 +338,19 @@ class Speller private constructor(private val words: Array<String>, private val 
      * [elided]: the word comes just after a letter that lost its vowel (« t' », or « t » and a space): only a
      * word starting with a vowel can be meant there, which makes the one left a little surer ([ELISION_HELP]).
      */
-    private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String, elided: Boolean = false): String? {
+    private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String, elided: Boolean = false, taps: TouchTrail.Taps? = null): String? {
         val first = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.value ?: Double.NEGATIVE_INFINITY
-        twoKeysBeside(ranked, norm(typed))?.let { return shaped(it, typed) }
+        twoKeysBeside(ranked, norm(typed), taps)?.let { return shaped(it, typed) }
         if (' ' in first.key || first.value - second < SURE_GAP) return null
         // Only one small slip: a key beside, two letters swapped, one too many.
         // (« tst », « jsuis », « oki » may be meant as they are: only proposed.)
         val w = norm(typed)
         val c = first.key
         // The first letter is where a word is most often meant as typed: changed only by the key right beside it.
-        if (fold(c).firstOrNull() != fold(w).firstOrNull() && !firstKeySlip(w, c)) return null
+        if (fold(c).firstOrNull() != fold(w).firstOrNull() && !firstKeySlip(w, c, taps)) return null
         if (w.length < 4 && c.length == w.length) return null // « oki », « pk »: too short to be sure of a key beside
-        val slip = edits(w, all = false).filter { it.first == c }.minOfOrNull { it.second }
+        val slip = edits(w, all = false, taps = taps).filter { it.first == c }.minOfOrNull { it.second }
             ?: (if (c in repeatedSlips(w)) REPEATED_COST else null) ?: return null
         if (slip > 2.5) return null
         // A long word (« mninuit », seven letters) with one small slip is far less often meant as typed than a
@@ -374,7 +378,7 @@ class Speller private constructor(private val words: Array<String>, private val 
      * and no other word of that length comes near it ([SURE_GAP]). A word that only lines up once a letter is dropped
      * (« effets ») does not stand against it. Else null.
      */
-    private fun twoKeysBeside(ranked: List<Map.Entry<String, Double>>, w: String): String? {
+    private fun twoKeysBeside(ranked: List<Map.Entry<String, Double>>, w: String, taps: TouchTrail.Taps? = null): String? {
         if (w.length < LONG_WORD) return null
         val first = ranked.firstOrNull() ?: return null
         val c = first.key
@@ -384,6 +388,8 @@ class Speller private constructor(private val words: Array<String>, private val 
         if (fw.length != fc.length) return null
         val diff = fw.indices.filter { fw[it] != fc[it] }
         if (diff.size != 2 || diff.any { fc[it] !in neighbours(fw[it]) }) return null
+        // Where the finger landed is known: neither letter was typed dead in the middle of its own key.
+        if (taps != null && diff.any { (taps.cost(it, fc[it]) ?: 0.0) > TOUCH_SURE_SLIP }) return null
         if (ranked.drop(1).any { it.key.length == c.length && first.value - it.value < SURE_GAP }) return null
         return c
     }
@@ -394,13 +400,18 @@ class Speller private constructor(private val words: Array<String>, private val 
      * common word: a short or rare one is too easily meant as typed (« zut »). Whether [w] is a word or one of
      * hers was asked before ([scored] finds nothing for those), and how far ahead [c] is too ([sureOf]).
      */
-    private fun firstKeySlip(w: String, c: String): Boolean {
+    private fun firstKeySlip(w: String, c: String, taps: TouchTrail.Taps? = null): Boolean {
         if (w.length < 4 || c.length != w.length || frequency(c) < FIRST_KEY_COMMON) return false
         val fw = fold(w)
         val fc = fold(c)
         if (fw.length != fc.length || fw.drop(1) != fc.drop(1)) return false
+        // Where the finger landed is known: not a first letter typed dead in the middle of its own key.
+        if (taps != null && (taps.cost(0, fc[0]) ?: 0.0) > TOUCH_SURE_SLIP) return false
         return fc[0] in neighbours(fw[0])
     }
+
+    /** [taps] when they are those of [typed] (one per letter, the same keys), else null: the old costs then. */
+    private fun tapsOf(typed: String, taps: TouchTrail.Taps?): TouchTrail.Taps? = taps?.takeIf { it.matches(norm(typed)) }
 
     /** [prev] is a letter that loses its vowel (« t' », « qu' », or « t » alone before a space meant as the apostrophe). */
     private fun elides(prev: String?): Boolean = prev != null && norm(prev).trimEnd('\'') in ELIDED
@@ -419,9 +430,11 @@ class Speller private constructor(private val words: Array<String>, private val 
     }
 
     /** Each word [typed] may have meant, with how likely (its frequency, less the cost of the slips). */
-    private fun scored(typed: String, prev: String?, learned: Learned?, alive: () -> Boolean): Map<String, Double> {
+    private fun scored(typed: String, prev: String?, learned: Learned?, alive: () -> Boolean, touches: TouchTrail.Taps? = null): Map<String, Double> {
         if (!plain(typed) || typed.length < 2 || isWord(typed) || learned?.knows(typed) == true) return emptyMap()
         val w = norm(typed)
+        // Where the finger landed for each letter, only when they are this word's own touches.
+        val taps = tapsOf(typed, touches)
         val best = HashMap<String, Double>()
         fun offer(candidate: String, cost: Double) {
             val f = frequency(candidate)
@@ -435,7 +448,7 @@ class Speller private constructor(private val words: Array<String>, private val 
             if (score > (best[candidate] ?: Double.NEGATIVE_INFINITY)) best[candidate] = score
         }
         folded[fold(w)]?.forEach { offer(words[it], 0.5) }
-        val near = edits(w)
+        val near = edits(w, taps = taps)
         near.forEach { (c, cost) -> offer(c, cost) }
         // The same key beside hit each time for one letter (« progrzsszr »: z for e, twice): one slip, not two.
         for (c in repeatedSlips(w)) offer(c, REPEATED_COST)
@@ -471,7 +484,8 @@ class Speller private constructor(private val words: Array<String>, private val 
         if (best.isEmpty() && w.length >= 5) {
             for ((c, cost) in near) {
                 if (!alive()) return emptyMap()
-                for ((c2, cost2) in edits(c, all = false)) {
+                // A second key changed in a word of the same length: its letters are still where they were touched.
+                for ((c2, cost2) in edits(c, all = false, taps = if (c.length == w.length) taps else null)) {
                     val f = frequency(c2)
                     if (f >= 8) best.merge(c2, f - cost - cost2, ::maxOf)
                 }
@@ -609,8 +623,10 @@ class Speller private constructor(private val words: Array<String>, private val 
      * The strings one change away from [w], with what the change costs: a
      * neighbouring key is a small slip, any other letter a bigger one.
      * [all] false: only the common slips (for a second change).
+     * [taps]: where each letter of [w] was touched (same positions): a letter changed for another key then
+     * costs what that touch says ([TouchTrail.Taps.cost]: cheap from a border, dear from a key's middle).
      */
-    private fun edits(w: String, all: Boolean = true): List<Pair<String, Double>> {
+    private fun edits(w: String, all: Boolean = true, taps: TouchTrail.Taps? = null): List<Pair<String, Double>> {
         val out = ArrayList<Pair<String, Double>>()
         for (i in w.indices) {
             out += (w.removeRange(i, i + 1) to 2.5) // a letter too many
@@ -622,7 +638,7 @@ class Speller private constructor(private val words: Array<String>, private val 
                 if (c == w[i]) continue
                 val near = FOLDED[k] in around
                 if (!all && !near) continue
-                out += (w.substring(0, i) + c + w.substring(i + 1) to if (near) 2.0 else 4.0)
+                out += (w.substring(0, i) + c + w.substring(i + 1) to (taps?.cost(i, c) ?: if (near) 2.0 else 4.0))
             }
         }
         if (all) for (i in 0..w.length) for (c in LETTERS) out += (w.substring(0, i) + c + w.substring(i) to 3.0) // a letter missing
@@ -709,6 +725,12 @@ class Speller private constructor(private val words: Array<String>, private val 
 
         /** The same letter on the same key beside, wherever it comes ([repeatedSlips]): what that costs, as one key beside. */
         private const val REPEATED_COST = 2.0
+
+        /**
+         * Where the finger landed is known: a key read as its neighbour costing more than this (the touch well
+         * inside its own key, see [TouchTrail.Taps.cost]) is never written without asking.
+         */
+        private const val TOUCH_SURE_SLIP = 2.5
 
         /** A word written without asking when nothing else is near at all ([sureOf]): this common at least. */
         private const val ALONE_FREQ = 8

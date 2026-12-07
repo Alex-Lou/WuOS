@@ -58,13 +58,20 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     private val typist = object : Typist {
         override fun type(text: String) {
             val started = System.nanoTime()
-            try { typeNow(text) } finally { slow("Une touche", started, 40) }
+            try { typeNow(text) } finally {
+                // The word ended: its touches were handed to its correction (propose), the next word starts afresh.
+                if (text.firstOrNull()?.let { it in Corrector.ENDS } == true) trail.clear()
+                slow("Une touche", started, 40)
+            }
             if (kaoHere && state.proposal == null) lookKaomoji()
         }
+
+        override fun aimed(dx: Float, dy: Float) { aimX = dx; aimY = dy; aimSet = true }
 
         override fun pickKaomoji(choice: String) {
             val offer = state.kaomoji ?: return
             state.kaomoji = null
+            trail.clear()
             val ic = currentInputConnection ?: return
             // Only if the text is still as it was (the cursor not moved meanwhile).
             if (ic.getTextBeforeCursor(offer.typed.length, 0)?.toString() != offer.typed) return
@@ -85,6 +92,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val ic = currentInputConnection ?: return
             own = true
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
+            noteTouch(text, ends)
             // Each question to the app waits for it (slow when it is busy): the selection is known from onUpdateSelection.
             val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
             val spacing = frenchSpaces && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
@@ -172,6 +180,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // Known from our own typing (no question to the app) when nothing else moved the cursor.
             val now = justBefore ?: ic.getTextBeforeCursor(old.length, 0)
             val meant = Keys.retype(now, old, new) ?: return false
+            // Another key (the finger slid to it): its touch was not on that key, the word goes without touches.
+            // An accent of the same key keeps it.
+            if (old.length != 1 || meant.length != 1 || TouchTrail.plainOf(old[0]) != TouchTrail.plainOf(meant[0])) trail.clear()
             forgetProposal(keepEnding = true)
             own = true
             undo = null
@@ -188,6 +199,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         override fun accept(word: String) {
             val p = state.proposal ?: return
             forgetProposal()
+            trail.clear()
             val ic = currentInputConnection ?: return
             val end = p.end ?: ""
             val typed = p.typed + end
@@ -225,6 +237,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         override fun stop() {
+            trail.clear()
             own = true
             justBefore = null
             undo = null
@@ -239,6 +252,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun paste(id: Long) {
             val copy = copies.firstOrNull { it.at == id } ?: return
+            trail.clear()
             own = true
             justBefore = null
             undo = null
@@ -264,6 +278,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val ic = currentInputConnection
             val now = if (u == null) null else was?.takeIf { it.length >= u.written.length }?.takeLast(u.written.length) ?: ic?.getTextBeforeCursor(u.written.length, 0)?.toString()
             if (u != null && ic != null && now == u.written) {
+                trail.clear()
                 ic.beginBatchEdit()
                 ic.deleteSurroundingText(u.written.length, 0)
                 ic.commitText(u.restore, 1)
@@ -282,12 +297,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // known (no question to the app at the next key, nor for the capitals now). Anything else (an emoji,
             // a selection, nothing known): by an amount not known here, asked again when needed.
             val one = was?.takeIf { !selecting && Keys.erasesOne(it) }
-            if (one != null) { ownEdit(-1); justBefore = rewritten(one, 1, "") }
-            else ownEdit(null)
+            if (one != null) { ownEdit(-1); justBefore = rewritten(one, 1, ""); trail.pop() }
+            else { ownEdit(null); trail.clear() }
         }
 
         // The app's own action (Envoyer, Rechercher…) when it has one, else a new line.
-        override fun enter() { fixAtEnter(); own = true; justBefore = null; undo = null; forgetProposal(); sendKeyChar('\n'); ownEdit(null) }
+        override fun enter() { trail.clear(); fixAtEnter(); own = true; justBefore = null; undo = null; forgetProposal(); sendKeyChar('\n'); ownEdit(null) }
 
         /**
          * ↵ ends the last word too (a message sent with « à tout a l heure »): what a space would have put right
@@ -311,6 +326,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         override fun moveCursor(steps: Int) {
+            trail.clear()
             own = false
             justBefore = null
             undo = null
@@ -358,7 +374,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             return if (learned.starts(start)) maxOf(dictionary, LEARNED_WEIGHT) else dictionary
         }
 
-        override fun newLine() { own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1); ownEdit(1) }
+        override fun newLine() { trail.clear(); own = true; justBefore = null; undo = null; forgetProposal(); currentInputConnection?.commitText("\n", 1); ownEdit(1) }
 
         override fun openSettings() {
             state.tuning = false
@@ -406,6 +422,32 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** Text is selected in the field (told by onUpdateSelection: not asked at each letter). */
     private var selecting = false
+    /**
+     * Where the finger landed for each letter of the word being typed (TouchTrail), for its correction at
+     * its end. Main thread only; the search gets a copy. Forgotten whenever the text moves in a way the
+     * keyboard did not type letter by letter (the cursor moved, a paste, a word chosen…).
+     */
+    private val trail = TouchTrail()
+    /** The touch told by [Typist.aimed] for the letter about to be typed ([aimSet]: one is waiting). */
+    private var aimX = 0f
+    private var aimY = 0f
+    private var aimSet = false
+
+    /**
+     * [text] is being typed: a letter with its touch joins the word's touches; a letter without one (or over a
+     * selection) leaves the word without them; any other sign that does not end the word too. The word's end
+     * forgets them after its correction is looked for (in [Typist.type]).
+     */
+    private fun noteTouch(text: String, ends: Boolean) {
+        val had = aimSet
+        aimSet = false
+        val c = text.singleOrNull()
+        when {
+            ends -> {}
+            c != null && (c.isLetter() || c == '\'' || c == '’') && had && !selecting -> trail.add(c, aimX, aimY)
+            else -> trail.clear()
+        }
+    }
     /**
      * The text before the cursor (its last 48 letters) as our own typing left
      * it: kept while nothing else moves the cursor, so a letter does not ask
@@ -559,6 +601,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val g = grammar.takeIf { end != null && before != null }
         // A word, and no agreement to check: nothing to look for.
         if (g == null && s.isWord(word)) return
+        // Where the finger landed for each of its letters (a copy: the next letters change the trail), when known.
+        val taps = trail.forWord(word)
         // A word ended: its search goes on while the next one is typed (typing fast, it was lost), one at a time.
         if (end != null) ending?.cancel()
         val job = scope.launch {
@@ -572,11 +616,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 // The word ended with a plain slip (« jje » → je): written at once, as on an iPhone.
                 // One search for both (the sure word, else the proposals); stopped as soon as the next letter comes.
                 if (end != null && agreed == null && !s.isWord(word)) {
-                    val guess = s.guessed(word, prev, learned, 3) { isActive }
+                    val guess = s.guessed(word, prev, learned, 3, taps) { isActive }
                     sure = guess.sure
                     margin = guess.margin
                     if (guess.sure != null) emptyList() else (listOfNotNull(agreed) + guess.proposals).distinct().take(3)
-                } else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
+                } else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3, taps) { isActive }).distinct().take(3)
             }
             slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
             // Left as typed (no sure correction), not a dictionary word: counted towards learning it. Not when its
@@ -869,6 +913,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         undo = null
         kept = null
         justBefore = null
+        trail.clear()
+        aimSet = false
         edits.reset(info.initialSelStart, info.initialSelEnd)
         if (!oldFingerGone) {
             oldFingerGone = true
@@ -912,7 +958,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // Where one of our own edits put the cursor (typing fast, several are told late, one after the other):
         // the text kept is still right. Anywhere else (a tap in the text, the app): asked again when needed.
         val mine = edits.moved(newSelStart, newSelEnd)
-        if (!mine) justBefore = null
+        if (!mine) { justBefore = null; trail.clear() }
         state.refreshCaps(typist)
         // The cursor went elsewhere (a tap in the text): the proposal goes.
         state.proposal?.let { p ->
