@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.panel.EqProfile
 import app.wuos.panel.NightSchedule
 import app.wuos.panel.NightScreen
+import app.wuos.panel.ShieldState
 import app.wuos.panel.SoundBoost
 import app.wuos.panel.ToolsPrefs
 import app.wuos.panel.ToolsState
@@ -43,7 +44,7 @@ import app.wuos.panel.Torch
 import app.wuos.panel.TorchMode
 import kotlin.math.roundToInt
 
-private enum class Tool(val icon: String, val label: String) { TORCH("🔦", "Lampe"), NIGHT("🌙", "Écran nuit"), SOUND("🔊", "Son boosté") }
+private enum class Tool(val icon: String, val label: String) { TORCH("🔦", "Lampe"), NIGHT("🌙", "Écran nuit"), SOUND("🔊", "Son boosté"), SHIELD("🛡️", "Bouclier") }
 
 /**
  * The panel's « Outils »: one small chip per tool (lit when it is on); a touch
@@ -57,7 +58,7 @@ fun ToolsSection() {
     Text("Outils", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         tools.forEach { t ->
-            val on = when (t) { Tool.TORCH -> Torch.lit; Tool.NIGHT -> ToolsState.night; Tool.SOUND -> ToolsState.boost }
+            val on = when (t) { Tool.TORCH -> Torch.lit; Tool.NIGHT -> ToolsState.night; Tool.SOUND -> ToolsState.boost; Tool.SHIELD -> ShieldState.running }
             ToolChip("${t.icon}  ${t.label}", lit = on, open = open == t.name) { open = if (open == t.name) null else t.name }
         }
     }
@@ -65,11 +66,16 @@ fun ToolsSection() {
         Text(m, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp,
             modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Compris") { ToolsState.message = null })
     }
+    ShieldState.message?.let { m ->
+        Text(m, color = Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp,
+            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Compris") { ShieldState.message = null })
+    }
     val p = ToolsState.prefs(context)
     when (open) {
         Tool.TORCH.name -> ToolBox { TorchControls(p) }
         Tool.NIGHT.name -> ToolBox { NightControls(p) }
         Tool.SOUND.name -> ToolBox { SoundControls(p) }
+        Tool.SHIELD.name -> ToolBox { ShieldControls() }
     }
 }
 
@@ -198,14 +204,14 @@ private fun SoundControls(p: ToolsPrefs) {
 }
 
 @Composable
-private fun Small(text: String) = Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+internal fun Small(text: String) = Text(text, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
 
 @Composable
 private fun sliderColors() = SliderDefaults.colors(thumbColor = Wu.teal, activeTrackColor = Wu.teal)
 
 /** A small round button: [lit] when on (or chosen), [open] when its settings show. */
 @Composable
-private fun ToolChip(text: String, lit: Boolean = false, open: Boolean = false, onClick: () -> Unit) {
+internal fun ToolChip(text: String, lit: Boolean = false, open: Boolean = false, onClick: () -> Unit) {
     Text(
         text, color = if (lit) Wu.teal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(50))

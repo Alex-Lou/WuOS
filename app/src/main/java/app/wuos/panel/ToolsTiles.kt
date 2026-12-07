@@ -10,7 +10,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 /**
- * Android's quick settings tiles for three of the panel's tools: the same
+ * Android's quick settings tiles for the panel's tools: the same
  * switches as the panel ([ToolsState]), so both always agree.
  */
 abstract class ToolTile : TileService() {
@@ -72,4 +72,20 @@ class NightTile : ToolTile() {
 class BoostTile : ToolTile() {
     override val isOn get() = ToolsState.boost
     override fun flip() = ToolsState.setBoost(this, !ToolsState.boost)
+}
+
+class ShieldTile : ToolTile() {
+    override val isOn get() = ShieldState.running
+    override fun flip() {
+        if (ShieldState.running) return ShieldState.turnOff(this)
+        // Android's consent first (its own dialog): once given, a touch here switches it on.
+        val ask = ShieldState.consent(this)
+        if (ask != null) {
+            ShieldState.message = "Accepte la demande d'Android, puis touche à nouveau « Bouclier »."
+            openPage(ask)
+            return
+        }
+        ShieldState.turnOn(this)
+    }
+    override fun after(wasOn: Boolean) = !wasOn && ShieldState.consent(this) == null
 }

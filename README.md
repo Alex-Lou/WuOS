@@ -158,7 +158,10 @@ qui ont une icône (et laquelle est l'appareil photo). Seule exception, si tu ou
 Téléphone ou Messages et l'autorises : les contacts, le journal d'appels et les SMS/MMS,
 lus sur le téléphone et jamais envoyés ailleurs. Ses seules connexions : GitHub, pour la liste de nos apps,
 leurs nouvelles versions et leurs APK ; memocat.fr, seulement si on se
-connecte à la console de sécurité. Installer passe toujours par Android
+connecte à la console de sécurité. Seulement si on allume le **Bouclier** (Outils du panneau) :
+OISD (`small.oisd.nl`), pour télécharger sa liste de pubs et pisteurs, au plus une fois par
+semaine ; et Quad9 (9.9.9.9, 149.112.112.112), pour résoudre les noms autorisés (les questions
+DNS des applis, rien d'autre ; aucun nom n'est enregistré). Installer passe toujours par Android
 (qui demande une fois d'autoriser WuOS à installer des apps). Le rangement et les réglages sont enregistrés dans son dossier privé
 (`layout.json`, `prefs.json`).
 

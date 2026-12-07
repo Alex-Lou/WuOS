@@ -236,6 +236,9 @@ class MainActivity : ComponentActivity() {
         Thread { runCatching { app.wuos.update.UpdateWatch.schedule(applicationContext) } }.start()
         // Écran nuit's hours: Android forgets alarms when the phone restarts, and WuOS has no boot receiver.
         app.wuos.panel.NightSchedule.arm(applicationContext)
+        // The Bouclier, if it was on: WuOS has no boot receiver, so it comes back with WuOS
+        // (Android's « VPN permanent » brings it back by itself too). Nothing if it was off.
+        runCatching { app.wuos.panel.ShieldState.restore(applicationContext) }
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
