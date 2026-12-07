@@ -96,8 +96,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val word = if (french) lastWord(if (ends) before else "$before$text") else null
             // A word the person uses (learned): never corrected.
             val known = word != null && learned.knows(word)
-            var fix = if (french && ends && !known) Corrector.fixLast(before, kept) else null
-            if (fix == null && ends && !known && word != null && word.lowercase() != kept) speller?.accents(word)?.let { fix = Corrector.Fix(word, it) }
+            // With the words around it: « t ecris » → t'écris, « des pates » → pâtes, « merci a » → à (InContext).
+            val fix = if (french && ends && !known) InContext.atEnd(before, word, speller, learned, kept) else null
             val prev = word?.let { Learned.wordBefore(if (ends) before else "$before$text", it) }
             val wasKept = kept
             if (ends) kept = null
@@ -122,7 +122,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                     propose(glued, text, Learned.wordBefore(before, glued), before.dropLast(glued.length).toString())
                     return
                 }
-                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, prev, if (ends) before.dropLast(word.length).toString() else null)
+                // Just after « t' » (glued, no space): its search knows only a word starting with a vowel can come.
+                val searchPrev = prev ?: if (ends && word != null) InContext.elidedBefore(before, word) else null
+                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, searchPrev, if (ends) before.dropLast(word.length).toString() else null)
                 return
             }
             ic.beginBatchEdit()
@@ -256,7 +258,28 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         // The app's own action (Envoyer, Rechercher…) when it has one, else a new line.
-        override fun enter() { own = true; justBefore = null; undo = null; forgetProposal(); sendKeyChar('\n'); ownEdit(null) }
+        override fun enter() { fixAtEnter(); own = true; justBefore = null; undo = null; forgetProposal(); sendKeyChar('\n'); ownEdit(null) }
+
+        /**
+         * ↵ ends the last word too (a message sent with « à tout a l heure »): what a space would have put right
+         * (the hand list, a lone letter's apostrophe, the accents, « a » or « à ») is put before it goes. Not the
+         * slower search for a slip, and no ⌫ to put it back (the message may be gone already).
+         */
+        private fun fixAtEnter() {
+            if (!correct || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return
+            val ic = currentInputConnection ?: return
+            val before = justBefore ?: ic.getTextBeforeCursor(KEPT, 0)?.toString() ?: return
+            val word = lastWord(before) ?: return
+            if (learned.knows(word)) return
+            val fix = InContext.atEnd(before, word, speller, learned, kept) ?: return
+            if (!before.endsWith(fix.word)) return
+            own = true
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(fix.word.length, 0)
+            ic.commitText(fix.replacement, 1)
+            ic.endBatchEdit()
+            ownEdit(fix.replacement.length - fix.word.length)
+        }
 
         override fun moveCursor(steps: Int) {
             own = false
@@ -535,12 +558,14 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 // Never a real word or one of hers; and once she is two letters into the next word,
                 // only a near-certain fix (accents, one key beside on a longer word): else left as typed.
                 if (!s.mayFixBehind(word, fixed, ahead.length, margin, learned)) return@launch
-                if (ahead.isNotEmpty()) { fixBehind(word, end!!, fixed, ahead); return@launch }
-                state.proposal = Proposal(word, listOf(fixed), end)
-                typist.accept(fixed)
-                // ⌫ just after: the word as it was typed comes back (and stays).
-                val written = fixed + if (end!!.last().isWhitespace()) end else "$end "
-                undo = Undo(word, written, word + end)
+                // « t zcris » → t'écris: the lone letter before it, meant with its apostrophe, joined in the same change.
+                val (typedRun, writtenRun) = InContext.withElision(before, word, fixed)
+                if (ahead.isNotEmpty()) { fixBehind(typedRun, end!!, writtenRun, ahead); return@launch }
+                state.proposal = Proposal(typedRun, listOf(writtenRun), end)
+                typist.accept(writtenRun)
+                // ⌫ just after: what was typed comes back (and stays); the word alone is the one kept.
+                val written = writtenRun + if (end!!.last().isWhitespace()) end else "$end "
+                undo = Undo(word, written, typedRun + end)
                 return@launch
             }
             if (found.isEmpty() || ahead.isNotEmpty()) return@launch
@@ -634,14 +659,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
 
-    private fun lastWord(before: CharSequence): String? {
-        val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
-        if (run.isEmpty()) return null
-        val s = speller
-        val cut = run.lastIndexOfAny(charArrayOf('\'', '’'))
-        val word = if (cut >= 0 && s != null && !s.isWord(run)) run.substring(cut + 1) else run
-        return word.trimEnd('\'', '’', '-').takeIf { it.isNotEmpty() && it.first().isLetter() }
-    }
+    private fun lastWord(before: CharSequence): String? = InContext.lastWord(before, speller)
 
     private val MAX_COPIES = 3
 

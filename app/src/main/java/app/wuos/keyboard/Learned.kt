@@ -143,6 +143,8 @@ class Learned {
             "comme ça", "ça va", "je suis", "tu es", "il est", "elle est", "je vais", "on va", "je pense",
             "tu peux", "je peux", "de rien", "merci beaucoup", "bonne nuit", "bonne journée", "bonne soirée",
             "à demain", "à plus", "pas de", "tout le", "c'est ça", "il y", "je t'aime", "je sais",
+            // Also choose the accents of a word typed without them (« des pates » → pâtes, not pâtés): Speller.accentsAfter.
+            "des pâtes", "les pâtes", "de pâtes",
         )
 
         private fun key(word: String) = word.lowercase().replace('’', '\'')

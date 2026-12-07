@@ -127,7 +127,7 @@ class Speller private constructor(private val words: Array<String>, private val 
      * « jje » → je): far likelier than anything else, else null (then only proposed).
      */
     fun sure(typed: String, prev: String? = null, learned: Learned? = null, alive: () -> Boolean = { true }): String? =
-        sureOf(scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }, typed)
+        sureOf(scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }, typed, elides(prev))
 
     /** At a word's end: the word surely meant (written at once), else up to [most] proposals; the search done once for both. */
     fun guess(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Pair<String?, List<String>> =
@@ -142,7 +142,7 @@ class Speller private constructor(private val words: Array<String>, private val 
 
     fun guessed(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Guess {
         val ranked = scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }
-        val sure = sureOf(ranked, typed)
+        val sure = sureOf(ranked, typed, elides(prev))
         val margin = (ranked.firstOrNull()?.value ?: 0.0) - (ranked.getOrNull(1)?.value ?: 0.0)
         if (sure != null) return Guess(sure, emptyList(), margin)
         // Two (or three) words glued by a key just above the space bar: written at once when clearly
@@ -257,15 +257,20 @@ class Speller private constructor(private val words: Array<String>, private val 
         return base in neighbours(w[i])
     }
 
-    private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String): String? {
+    /**
+     * [elided]: the word comes just after a letter that lost its vowel (« t' », or « t » and a space): only a
+     * word starting with a vowel can be meant there, which makes the one left a little surer ([ELISION_HELP]).
+     */
+    private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String, elided: Boolean = false): String? {
         val first = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.value ?: Double.NEGATIVE_INFINITY
         if (' ' in first.key || first.value < SURE || first.value - second < SURE_GAP) return null
-        // Only one small slip, never the first letter: a key beside, two letters swapped, one too many.
+        // Only one small slip: a key beside, two letters swapped, one too many.
         // (« tst », « jsuis », « oki » may be meant as they are: only proposed.)
         val w = norm(typed)
         val c = first.key
-        if (fold(c).firstOrNull() != fold(w).firstOrNull()) return null
+        // The first letter is where a word is most often meant as typed: changed only by the key right beside it.
+        if (fold(c).firstOrNull() != fold(w).firstOrNull() && !firstKeySlip(w, c)) return null
         if (w.length < 4 && c.length == w.length) return null // « oki », « pk »: too short to be sure of a key beside
         val slip = edits(w, all = false).filter { it.first == c }.minOfOrNull { it.second } ?: return null
         if (slip > 2.5) return null
@@ -274,8 +279,39 @@ class Speller private constructor(private val words: Array<String>, private val 
         val f = frequency(c)
         if (f < 0) return null
         // The word before ([Learned.follows]) may tip a close call, never make a rarer word sure on its own.
-        if (f - slip < SURE - PAIR_HELP) return null
+        // After « t' » it may tip a little more: there, only a word starting with a vowel can come at all.
+        if (f - slip < SURE - if (elided) ELISION_HELP else PAIR_HELP) return null
         return shaped(c, typed)
+    }
+
+    /**
+     * [c] is [w] with only its first letter changed for the key right beside it on AZERTY (its accents put back
+     * anywhere): « zcris » → écris, the thumb landing on z for e. Only on a word of four letters or more, for a
+     * common word: a short or rare one is too easily meant as typed (« zut »). Whether [w] is a word or one of
+     * hers was asked before ([scored] finds nothing for those), and how far ahead [c] is too ([sureOf]).
+     */
+    private fun firstKeySlip(w: String, c: String): Boolean {
+        if (w.length < 4 || c.length != w.length || frequency(c) < FIRST_KEY_COMMON) return false
+        val fw = fold(w)
+        val fc = fold(c)
+        if (fw.length != fc.length || fw.drop(1) != fc.drop(1)) return false
+        return fc[0] in neighbours(fw[0])
+    }
+
+    /** [prev] is a letter that loses its vowel (« t' », « qu' », or « t » alone before a space meant as the apostrophe). */
+    private fun elides(prev: String?): Boolean = prev != null && norm(prev).trimEnd('\'') in ELIDED
+
+    /**
+     * [typed] (not a word) could take its accents in several ways (« pates »: pâtes, pâtés), and the word
+     * before chooses one: the only one of them this person (or the few pairs known from the start, « des
+     * pâtes ») puts after [prev]. Null when none, or more than one, follows it: then left to the proposals.
+     */
+    fun accentsAfter(typed: String, prev: String?, learned: Learned?): String? {
+        if (prev == null || learned == null || !plain(typed) || isWord(typed)) return null
+        val all = folded[fold(norm(typed))] ?: return null
+        if (all.size < 2) return null
+        val liked = all.map { words[it] }.filter { learned.follows(prev, it) > 0 }
+        return liked.singleOrNull()?.let { shaped(it, typed) }
     }
 
     /** Each word [typed] may have meant, with how likely (its frequency, less the cost of the slips). */
@@ -340,6 +376,12 @@ class Speller private constructor(private val words: Array<String>, private val 
         if (prev != null && learned != null) best.replaceAll { c, score ->
             val n = learned.follows(prev, c.substringBefore(' '))
             if (n > 0) score + minOf(2 + n, 6) else score
+        }
+        // Just after « t' » (or « t » then a space for it): only a word starting with a vowel or an h can be
+        // meant (« t zcris » is t'écris, never t'cris), the others go, and those left are a little likelier.
+        if (elides(prev)) {
+            best.keys.removeAll { !startsVowel(it) }
+            best.replaceAll { _, score -> score + ELISION_HELP }
         }
         return best
     }
@@ -460,6 +502,12 @@ class Speller private constructor(private val words: Array<String>, private val 
         /** How much the word before can lift a word towards [SURE] (no more: a rarer word is only offered). */
         private const val PAIR_HELP = 2.0
 
+        /** After a letter that lost its vowel (« t' »): how much likelier a word starting with a vowel is. */
+        private const val ELISION_HELP = 3.0
+
+        /** A first letter changed for the key beside it ([firstKeySlip]): only for a word at least this common. */
+        private const val FIRST_KEY_COMMON = 12
+
         /** Rewritten behind the finger (letters of the next word already typed): this far ahead of the next word at least. */
         private const val BEHIND_GAP = 8.0
 
@@ -512,6 +560,9 @@ class Speller private constructor(private val words: Array<String>, private val 
         private fun plain(s: String) = s.isNotEmpty() && s.first().isLetter() && s.all { it.isLetter() || it == '\'' || it == '’' || it == '-' }
 
         private fun norm(s: String) = s.lowercase().replace('’', '\'')
+
+        /** Starts with a vowel or an h (accents and œ too): what a letter that lost its vowel can come before. */
+        fun startsVowel(s: String): Boolean = fold(s.take(1)).lowercase().firstOrNull()?.let { it in "aeiouyh" } == true
 
         /** Without accents (œ, æ as two letters). */
         fun fold(s: String): String = Normalizer.normalize(s.replace("œ", "oe").replace("æ", "ae"), Normalizer.Form.NFD)

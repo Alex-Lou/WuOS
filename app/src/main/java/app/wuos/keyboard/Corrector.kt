@@ -75,8 +75,11 @@ object Corrector {
         return Fix(word, shapedLike(target, word))
     }
 
-    /** The letters that lose their vowel before a vowel: « t en » is t'en. A lone one of these is never a word. */
-    private val ELIDING = setOf("c", "d", "j", "l", "m", "n", "s", "t", "qu")
+    /**
+     * The letters that lose their vowel before a vowel: « t en » is t'en, « jusqu a » jusqu'a (then à). A lone
+     * one of these is never a word.
+     */
+    private val ELIDING = setOf("c", "d", "j", "l", "m", "n", "s", "t", "qu", "jusqu", "lorsqu", "puisqu")
 
     /**
      * « t en » → t'en, « j ai » → j'ai, « c etait » → c'était: a lone [ELIDING]
@@ -91,6 +94,10 @@ object Corrector {
         if (head.lowercase() !in ELIDING) return null
         val previous = before.getOrNull(rest.length - 2 - head.length)
         if (previous != null && !previous.isWhitespace() && previous !in BEFORE) return null
+        // After a number the letter is a unit (« 3 m en hauteur »), not one that lost its vowel.
+        if (rest.dropLast(1 + head.length).trimEnd().lastOrNull()?.isDigit() == true) return null
+        // « j a », « c a », « s a », « d a » make nothing French (j'ai, ça…): left for the person to see.
+        if (head.lowercase() in setOf("c", "d", "j", "s") && word.lowercase() in setOf("a", "à")) return null
         val fixed = words[word.lowercase()]?.let { shapedLike(it, word) } ?: word
         return Fix("$head $word", "$head'$fixed")
     }
