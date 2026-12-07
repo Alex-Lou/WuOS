@@ -52,6 +52,13 @@
     <!-- Dictaphone: the microphone, on with the screen off (its notification shows it). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- « Appareil photo »: the camera, asked when it opens, used only while its window is on screen
+         (its video mode asks for the microphone above, only when chosen). Before Android 10, saving
+         photos, videos and scans in Pictures/Movies/Documents also needs this (asked with the camera). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -135,7 +142,7 @@
             </intent-filter>
         </activity>
 
-        <!-- WuOS's own apps (Mail, Agenda, Calculatrice, Dictaphone, Galerie, Dessins, Télécommande),
+        <!-- WuOS's own apps (Mail, Agenda, Calculatrice, Dictaphone, Galerie, Appareil photo, Dessins, Télécommande),
              each in a window of its own: one entry each in Android's recent apps, with its name and
              icon. A « document » per address (wuos://app/mail): opened again, the same window comes
              back. Kept in the recent apps after Back. No icon in the app list (no intent filter).

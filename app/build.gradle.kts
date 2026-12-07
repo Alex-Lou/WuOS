@@ -91,6 +91,16 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // The MemoCat security console: HTTPS calls and its live link (STOMP over WebSocket).
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // « Appareil photo »: CameraX (AndroidX only, no Google Play services). 1.5.x is the newest line
+    // that still builds with compileSdk 35 and AGP 8.7 (1.6 asks for compileSdk 36 and AGP 8.9).
+    val cameraX = "1.5.3"
+    implementation("androidx.camera:camera-core:$cameraX")
+    implementation("androidx.camera:camera-camera2:$cameraX")
+    implementation("androidx.camera:camera-lifecycle:$cameraX")
+    implementation("androidx.camera:camera-video:$cameraX")
+    implementation("androidx.camera:camera-view:$cameraX")
+    // Its scanner: QR codes and barcodes read on the phone (pure Java, no network, no Play services).
+    implementation("com.google.zxing:core:3.5.4")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

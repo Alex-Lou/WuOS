@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.wuos.apps.Family
 
 /** A photo or a video of the phone, as MediaStore knows it. */
@@ -193,4 +196,15 @@ object Media {
     const val LUMO = "app.lumo"
     private const val FOLDUP_SHOW = "app.foldup.action.SHOW_FILE"
     private const val FOLDUP_PATH = "app.foldup.extra.PATH"
+}
+
+/**
+ * A photo or video another WuOS screen asks the Galerie to show (« Appareil photo »'s
+ * last shot): its MediaStore id, taken by the Galerie once its list is read. Both
+ * windows live in WuOS's one process, so a plain value is enough.
+ */
+object GalleryOpen {
+    data class Target(val id: Long, val video: Boolean)
+
+    var pending by mutableStateOf<Target?>(null)
 }

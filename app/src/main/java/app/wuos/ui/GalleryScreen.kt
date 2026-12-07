@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.gallery.Album
 import app.wuos.gallery.Days
+import app.wuos.gallery.GalleryOpen
 import app.wuos.gallery.Item
 import app.wuos.gallery.Media
 import app.wuos.gallery.Pictures
@@ -224,6 +225,15 @@ fun GalleryScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(undo) { if (undo != null) { delay(5000); undo = null } }
+    // Asked by the Appareil photo (its last shot): shown alone, among all photos, once the list has it.
+    LaunchedEffect(GalleryOpen.pending, items) {
+        val want = GalleryOpen.pending ?: return@LaunchedEffect
+        val list = items ?: return@LaunchedEffect
+        val at = list.indexOfFirst { it.id == want.id && it.video == want.video }
+        if (at < 0) return@LaunchedEffect // not read yet (MediaStore a moment late): the next reload tries again
+        GalleryOpen.pending = null
+        show = Show.ALL; done(); viewing = at
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {

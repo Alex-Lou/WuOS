@@ -652,7 +652,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             update(recordLaunch(layout, pkg))
             return true
         }
-        // Mail, Agenda, Calculatrice, Dictaphone, Galerie, Dessins, Télécommande: each in its own
+        // Mail, Agenda, Calculatrice, Dictaphone, Galerie, Appareil photo, Dessins, Télécommande: each in its own
         // window, so that Android's recent apps show it as an app of its own (with its name and icon).
         OwnApp.ofPkg(pkg)?.let { own ->
             if (!app.wuos.OwnAppActivity.open(context, own)) return false

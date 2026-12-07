@@ -28,6 +28,7 @@ import app.wuos.remote.Remote
 import app.wuos.system.Safety
 import app.wuos.ui.AgendaScreen
 import app.wuos.ui.CalcScreen
+import app.wuos.ui.CameraScreen
 import app.wuos.ui.DrawingsScreen
 import app.wuos.ui.GalleryScreen
 import app.wuos.ui.MailScreen
@@ -89,6 +90,7 @@ class OwnAppActivity : ComponentActivity() {
                         OwnApp.CALC -> CalcScreen(onBack = back)
                         OwnApp.VOICE -> VoiceScreen(onBack = back)
                         OwnApp.GALLERY -> GalleryScreen(onBack = back)
+                        OwnApp.CAMERA -> CameraScreen(onBack = back)
                         OwnApp.DRAWINGS -> DrawingsScreen(onBack = back)
                         OwnApp.REMOTE -> RemoteScreen(keep.remote, onBack = back)
                     }

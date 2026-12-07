@@ -19,6 +19,7 @@ enum class OwnApp(val id: String, val pkg: String, val label: String, @DrawableR
     CALC("calc", Family.CALC, "Calculatrice", R.drawable.ic_calc),
     VOICE("voice", Family.VOICE, "Dictaphone", R.drawable.ic_voice),
     GALLERY("gallery", Family.GALLERY, "Galerie", R.drawable.ic_gallery),
+    CAMERA("camera", Family.CAMERA, "Appareil photo", R.drawable.ic_camera),
     DRAWINGS("drawings", Family.DRAWINGS, "Dessins", R.drawable.ic_drawings),
     REMOTE("remote", Family.REMOTE, "Télécommande", R.drawable.ic_remote);
 

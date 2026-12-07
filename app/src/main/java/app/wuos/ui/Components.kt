@@ -175,9 +175,9 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
         Box(Modifier.size(size).clip(iconShape)) { DrawingsIcon(size) }
         return
     }
-    if (pkg == Family.CALC || pkg == Family.VOICE || pkg == Family.GALLERY || pkg == Family.PASSWORDS) {
+    if (pkg == Family.CALC || pkg == Family.VOICE || pkg == Family.GALLERY || pkg == Family.CAMERA || pkg == Family.PASSWORDS) {
         Box(Modifier.size(size).clip(iconShape)) {
-            Image(painterResource(when (pkg) { Family.CALC -> R.drawable.ic_calc; Family.VOICE -> R.drawable.ic_voice; Family.PASSWORDS -> R.drawable.ic_passwords; else -> R.drawable.ic_gallery }), contentDescription = null, modifier = Modifier.size(size))
+            Image(painterResource(when (pkg) { Family.CALC -> R.drawable.ic_calc; Family.VOICE -> R.drawable.ic_voice; Family.PASSWORDS -> R.drawable.ic_passwords; Family.CAMERA -> R.drawable.ic_camera; else -> R.drawable.ic_gallery }), contentDescription = null, modifier = Modifier.size(size))
         }
         return
     }
