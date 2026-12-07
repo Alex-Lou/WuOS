@@ -47,4 +47,19 @@ class KdeTest {
         assertNull(Kde.parse("hello"))
         assertNull(Kde.peer(Kde.parse("""{"type":"kdeconnect.identity","body":{}}""")!!))
     }
+
+    @Test fun keyCombosCarryOnlyTheModifiersPressed() {
+        val copy = Kde.keyBody(text = "c", ctrl = true)
+        assertEquals("""{"key":"c","ctrl":true}""", copy.toString())
+        val esc = Kde.keyBody(key = Kde.Key.ESCAPE)
+        assertEquals("""{"specialKey":14}""", esc.toString())
+        val all = Kde.keyBody(text = "a", ctrl = true, alt = true, shift = true, win = true)
+        assertEquals("""{"key":"a","ctrl":true,"alt":true,"shift":true,"super":true}""", all.toString())
+    }
+
+    @Test fun keyframeAsksWithAnEmptyBody() {
+        val p = Kde.parse(Kde.packet(Kde.KEYFRAME))!!
+        assertEquals("wulink.keyframe", p.type)
+        assertTrue(p.body.isEmpty())
+    }
 }

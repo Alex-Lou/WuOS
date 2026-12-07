@@ -7,6 +7,11 @@ import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -55,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.wuos.remote.Kde
 import app.wuos.remote.Remote
+import app.wuos.remote.Taps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,13 +69,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
+import kotlin.math.roundToInt
 
 /**
  * The PC's screen, live (WuLink only: KDE Connect does not show it).
  * Touch it as the PC's screen: a touch clicks there, two quick touches
- * double-click, a held touch is the right click, a finger that slides
- * drags (the button held). Two fingers: pinch to zoom, slide to move the
- * view when zoomed, or to scroll the page when not.
+ * double-click, three right-click, a finger that slides drags (the button
+ * held). Held still then slid, it holds the button and moves the pointer
+ * by how far it slides (for games). Two fingers: pinch to zoom, slide to
+ * move the view when zoomed, or to scroll the page when not.
  */
 @Composable
 fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, onFull: (Boolean) -> Unit = {}) {
@@ -181,62 +189,105 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer) {
 
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(offer) {
+                .pointerInput(offer, cw, ch) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val origin = down.position
-                        var mode = 0 // 0: touch, 1: drag, 2: two fingers
-                        val decided = withTimeoutOrNull(450) {
-                            while (true) {
-                                val e = awaitPointerEvent()
-                                if (e.changes.count { it.pressed } >= 2) { mode = 2; break }
-                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) break
-                                if ((c.position - origin).getDistance() > viewConfiguration.touchSlop) { mode = 1; break }
-                            }
-                            true
-                        }
-                        when {
-                            decided == null -> {
-                                send(origin, "rightclick")
-                                do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
-                            }
-                            mode == 0 -> send(origin, "click")
-                            mode == 1 -> {
-                                send(origin, "down")
-                                var last = origin
+                        var taps = 0 // quick taps made, waiting to see if more come
+                        var tapAt = Offset.Zero
+                        var upAt = 0L
+                        var down = awaitFirstDown(requireUnconsumed = false)
+                        fun flush() { if (taps > 0) { send(tapAt, Taps.action(taps)); taps = 0 } }
+                        while (true) {
+                            val touch = down
+                            // A touch too late or too far from the last tap is a new count: the old one goes now.
+                            if (taps > 0 && !Taps.joins(taps, touch.uptimeMillis - upAt, (touch.position - tapAt).getDistance(), viewConfiguration.touchSlop)) flush()
+                            val origin = touch.position
+                            var mode = 0 // 0: touch, 1: drag, 2: two fingers
+                            val decided = withTimeoutOrNull(450) {
                                 while (true) {
                                     val e = awaitPointerEvent()
-                                    val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (c.positionChanged()) { last = c.position; send(last, "move"); c.consume() }
-                                    if (!c.pressed) break
+                                    if (e.changes.count { it.pressed } >= 2) { mode = 2; break }
+                                    val c = e.changes.firstOrNull { it.id == touch.id } ?: break
+                                    if (!c.pressed) { upAt = c.uptimeMillis; break }
+                                    if ((c.position - origin).getDistance() > viewConfiguration.touchSlop) { mode = 1; break }
                                 }
-                                // Lifted outside the image: let go at its edge.
-                                edge(last).let { remote.pointer(link, it.x, it.y, "up") }
+                                true
                             }
-                            else -> {
-                                var zoomed = false
-                                var scroll = 0f
-                                while (true) {
-                                    val e = awaitPointerEvent()
-                                    if (e.changes.none { it.pressed }) break
-                                    val z = e.calculateZoom()
-                                    val p = e.calculatePan()
-                                    if (z != 1f && (zoomed || kotlin.math.abs(z - 1f) > 0.02f)) zoomed = true
-                                    if (zoomed || scale > 1.01f) {
-                                        scale = (scale * z).coerceIn(1f, 6f)
-                                        val limit = Offset(cw * (scale - 1) / 2, ch * (scale - 1) / 2)
-                                        pan = Offset((pan.x + p.x).coerceIn(-limit.x, limit.x), (pan.y + p.y).coerceIn(-limit.y, limit.y))
-                                    } else {
-                                        // Not zoomed: two fingers scroll the page (as on a touchpad).
-                                        scroll += p.y
-                                        val steps = (scroll / 24f).toInt()
-                                        // Fingers down: the page goes up (as on a touchscreen).
-                                        if (steps != 0) { remote.scroll(link, -steps.toFloat()); scroll -= steps * 24f }
+                            if (decided != null && mode == 0) {
+                                // A tap: one clicks, two double-click, three right-click; wait a moment for the next one.
+                                if (taps == 0) tapAt = origin
+                                taps++
+                                if (Taps.final(taps)) { flush(); return@awaitEachGesture }
+                                val next = withTimeoutOrNull(Taps.WINDOW) { awaitFirstDown(requireUnconsumed = false) }
+                                if (next == null) { flush(); return@awaitEachGesture }
+                                down = next
+                                continue
+                            }
+                            flush()
+                            when {
+                                decided == null -> {
+                                    // Held still: the left button goes down and the finger now moves the pointer by
+                                    // how far it slides (not to a place), so a game that holds the mouse follows too.
+                                    val e0 = edge(origin)
+                                    remote.pointer(link, e0.x, e0.y, "move")
+                                    remote.hold(link, true)
+                                    try {
+                                        val k = offer.width / (bw * scale)
+                                        var rest = Offset.Zero
+                                        while (true) {
+                                            val e = awaitPointerEvent()
+                                            val c = e.changes.firstOrNull { it.id == touch.id } ?: break
+                                            if (c.positionChanged()) {
+                                                val d = (c.position - c.previousPosition) * k + rest
+                                                val ix = d.x.roundToInt()
+                                                val iy = d.y.roundToInt()
+                                                // What was rounded away is kept for the next move.
+                                                rest = Offset(d.x - ix, d.y - iy)
+                                                if (ix != 0 || iy != 0) remote.move(link, ix.toFloat(), iy.toFloat())
+                                                c.consume()
+                                            }
+                                            if (!c.pressed) break
+                                        }
+                                    } finally {
+                                        remote.hold(link, false)
                                     }
-                                    e.changes.forEach { it.consume() }
+                                }
+                                mode == 1 -> {
+                                    send(origin, "down")
+                                    var last = origin
+                                    while (true) {
+                                        val e = awaitPointerEvent()
+                                        val c = e.changes.firstOrNull { it.id == touch.id } ?: break
+                                        if (c.positionChanged()) { last = c.position; send(last, "move"); c.consume() }
+                                        if (!c.pressed) break
+                                    }
+                                    // Lifted outside the image: let go at its edge.
+                                    edge(last).let { remote.pointer(link, it.x, it.y, "up") }
+                                }
+                                else -> {
+                                    var zoomed = false
+                                    var scroll = 0f
+                                    while (true) {
+                                        val e = awaitPointerEvent()
+                                        if (e.changes.none { it.pressed }) break
+                                        val z = e.calculateZoom()
+                                        val p = e.calculatePan()
+                                        if (z != 1f && (zoomed || kotlin.math.abs(z - 1f) > 0.02f)) zoomed = true
+                                        if (zoomed || scale > 1.01f) {
+                                            scale = (scale * z).coerceIn(1f, 6f)
+                                            val limit = Offset(cw * (scale - 1) / 2, ch * (scale - 1) / 2)
+                                            pan = Offset((pan.x + p.x).coerceIn(-limit.x, limit.x), (pan.y + p.y).coerceIn(-limit.y, limit.y))
+                                        } else {
+                                            // Not zoomed: two fingers scroll the page (as on a touchpad).
+                                            scroll += p.y
+                                            val steps = (scroll / 24f).toInt()
+                                            // Fingers down: the page goes up (as on a touchscreen).
+                                            if (steps != 0) { remote.scroll(link, -steps.toFloat()); scroll -= steps * 24f }
+                                        }
+                                        e.changes.forEach { it.consume() }
+                                    }
                                 }
                             }
+                            return@awaitEachGesture
                         }
                     }
                 },
@@ -289,6 +340,9 @@ private suspend fun play(remote: Remote, link: Remote.Link, offer: Kde.ScreenOff
         codec = c
         c.configure(format, surface, null, 0)
         c.start()
+        // A whole picture to begin with (a PC that does not know this asks nothing more).
+        remote.keyframe(link)
+        var errors = 0
         val info = MediaCodec.BufferInfo()
         var frame = ByteArray(1 shl 18)
         kotlinx.coroutines.currentCoroutineContext().let { ctx ->
@@ -297,15 +351,24 @@ private suspend fun play(remote: Remote, link: Remote.Link, offer: Kde.ScreenOff
                 if (n <= 0 || n > 16_000_000) return "Image illisible"
                 if (n > frame.size) frame = ByteArray(n)
                 input.readFully(frame, 0, n)
-                var slot = -1
-                while (slot < 0 && ctx.isActive) {
-                    slot = c.dequeueInputBuffer(10_000)
+                try {
+                    var slot = -1
+                    while (slot < 0 && ctx.isActive) {
+                        slot = c.dequeueInputBuffer(10_000)
+                        drain(c, info)
+                    }
+                    if (slot < 0) break
+                    c.getInputBuffer(slot)!!.apply { clear(); put(frame, 0, n) }
+                    c.queueInputBuffer(slot, 0, n, System.nanoTime() / 1000, 0)
                     drain(c, info)
+                    errors = 0
+                } catch (e: MediaCodec.CodecException) {
+                    // The decoder tripped: start it clean and ask for a whole picture; give up if it keeps failing.
+                    if (++errors > 5) throw e
+                    c.flush()
+                    c.start()
+                    remote.keyframe(link)
                 }
-                if (slot < 0) break
-                c.getInputBuffer(slot)!!.apply { clear(); put(frame, 0, n) }
-                c.queueInputBuffer(slot, 0, n, System.nanoTime() / 1000, 0)
-                drain(c, info)
             }
         }
         return null
@@ -330,27 +393,46 @@ private fun drain(c: MediaCodec, info: MediaCodec.BufferInfo) {
     }
 }
 
-/** Under the screen: typing, and the keys most needed. */
+/**
+ * Under the screen: the keys most needed, and « Clavier » that unfolds a text
+ * field here (the picture shrinks above it, it is not covered). The bar folds
+ * to a small handle to give the picture all the room.
+ */
 @Composable
 private fun ScreenKeys(remote: Remote, link: Remote.Link, onFull: (() -> Unit)?) {
+    var open by remember { mutableStateOf(true) }
     var typing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
     fun send() { if (text.isNotEmpty()) { remote.type(link, text); text = "" } }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (typing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                text, { text = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("Écrire sur le PC") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
-            )
-            Key("Envoyer", Modifier.width(96.dp)) { send() }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Key(if (typing) "✕" else "⌨", Modifier.weight(1f)) { typing = !typing }
-            Key("Entrée", Modifier.weight(1.4f)) { remote.key(link, Kde.Key.ENTER) }
-            Key("⌫", Modifier.weight(1f)) { remote.key(link, Kde.Key.BACKSPACE) }
-            Key("Échap", Modifier.weight(1.3f)) { remote.key(link, Kde.Key.ESCAPE) }
-            Key("Tab", Modifier.weight(1f)) { remote.key(link, Kde.Key.TAB) }
-            if (onFull != null) Key("⛶", Modifier.weight(1f)) { onFull() }
+    LaunchedEffect(typing) { if (typing) runCatching { focus.requestFocus() } }
+    Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { open = !open },
+            contentAlignment = Alignment.Center,
+        ) { Text(if (open) "⌄" else "⌃  touches", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp) }
+        if (open) {
+            if (typing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    text, { text = it }, modifier = Modifier.weight(1f).focusRequester(focus), singleLine = true, placeholder = { Text("Écrire sur le PC") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
+                )
+                Key("Envoyer", Modifier.width(96.dp)) { send() }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Key("Clic droit", Modifier.width(92.dp)) { remote.click(link, "rightclick") }
+                Key("Échap", Modifier.width(72.dp)) { remote.key(link, Kde.Key.ESCAPE) }
+                Key("Ctrl+C", Modifier.width(76.dp)) { remote.combo(link, text = "c", ctrl = true) }
+                Key("Ctrl+V", Modifier.width(76.dp)) { remote.combo(link, text = "v", ctrl = true) }
+                Key("Ctrl+Z", Modifier.width(76.dp)) { remote.combo(link, text = "z", ctrl = true) }
+                Key("Tab", Modifier.width(60.dp)) { remote.key(link, Kde.Key.TAB) }
+                if (typing) {
+                    Key("Entrée", Modifier.width(76.dp)) { remote.key(link, Kde.Key.ENTER) }
+                    Key("⌫", Modifier.width(60.dp)) { remote.key(link, Kde.Key.BACKSPACE) }
+                }
+                Key(if (typing) "Clavier ✕" else "Clavier", Modifier.width(96.dp)) { typing = !typing }
+                if (onFull != null) Key("⛶", Modifier.width(60.dp)) { onFull() }
+            }
         }
     }
 }

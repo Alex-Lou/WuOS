@@ -58,6 +58,12 @@ class RemoteKeys(context: Context) {
         }
     }
 
+    /** Our own certificate's SHA-256 (32 bytes), for the pairing code. */
+    fun ownDigest(): ByteArray {
+        ensureKey()
+        return MessageDigest.getInstance("SHA-256").digest((store.getCertificate(ALIAS) as X509Certificate).encoded)
+    }
+
     /**
      * TLS with our certificate; the other side's is taken if [expect] (its
      * fingerprint) is null — a PC not paired yet — or if it matches.

@@ -196,6 +196,15 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     fun click(link: Link, kind: String) = link.send(Kde.packet(Kde.MOUSE, kind to true))
     fun type(link: Link, text: String) = text.forEach { link.send(Kde.packet(Kde.MOUSE, "key" to it.toString())) }
     fun key(link: Link, special: Int) = link.send(Kde.packet(Kde.MOUSE, "specialKey" to special))
+    /** A letter or special key with Ctrl / Alt / Shift / Win held (Ctrl+C is « c » with ctrl). */
+    fun combo(link: Link, text: String? = null, key: Int? = null, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, win: Boolean = false) =
+        link.send(Kde.packet(Kde.MOUSE, Kde.keyBody(text, key, ctrl, alt, shift, win)))
+    /** The left button held down (true) or let go (false), where the pointer is. */
+    fun hold(link: Link, down: Boolean) = link.send(Kde.packet(Kde.MOUSE, (if (down) "singlehold" else "singlerelease") to true))
+    /** « Send a whole picture » (the video starts or went wrong); a PC that does not know it ignores it. */
+    fun keyframe(link: Link) = link.send(Kde.packet(Kde.KEYFRAME))
+    /** The pairing code of this phone and [link]'s PC (« 123 456 »): the same must show on the PC. */
+    fun code(link: Link): String? = runCatching { PairCode.codeOfHex(keys.ownDigest().joinToString("") { "%02x".format(it) }, link.fingerprint) }.getOrNull()
     fun ping(link: Link) = link.send(Kde.packet(Kde.PING, "message" to "Coucou de $myName"))
 
     fun choose(link: Link, player: String) {

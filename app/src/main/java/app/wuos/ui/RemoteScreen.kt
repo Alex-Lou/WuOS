@@ -199,6 +199,10 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
                         },
                         color = if (l.paired) Wu.teal else Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
                     )
+                    if (l.asking || l.asked) {
+                        val code = remember(l.fingerprint) { remote.code(l) }
+                        if (code != null) Text("Code : $code — il doit être le même sur le PC.", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    }
                     when {
                         l.asking -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Action("Accepter", SuccessGreen, Modifier.weight(1f)) { remote.answer(l, true) }
@@ -224,7 +228,7 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
             }
         }
         Text(
-            "Sur le PC : WuLink (écran, souris, clavier, son) ou KDE Connect (sans l'écran). Tout passe chiffré, et seulement entre ce téléphone et un PC que tu as jumelé.",
+            "Sur le PC : WuLink (écran, souris, clavier) ou KDE Connect (sans l'écran). Tout passe chiffré, et seulement entre ce téléphone et un PC que tu as jumelé.",
             color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp, bottom = 16.dp),
         )
     }

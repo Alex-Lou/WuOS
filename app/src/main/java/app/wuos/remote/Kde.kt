@@ -43,10 +43,12 @@ object Kde {
     /** WuLink on or off: we ask { on }, it says { on } (kept on the PC, even after a restart). */
     const val POWER = "wulink.power"
     const val STATE = "wulink.state"
+    /** « Send me a whole picture now » (empty body): when the video starts or after an error. */
+    const val KEYFRAME = "wulink.keyframe"
 
     /** What we take from the PC, and what we send it. */
     private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
@@ -64,6 +66,20 @@ object Kde {
         const val DELETE = 13
         const val ESCAPE = 14
     }
+
+    /**
+     * The body of a key with modifiers (Ctrl, Alt, Shift, Win): a letter in
+     * [text] or a special [key]. Only the modifiers pressed are written.
+     */
+    fun keyBody(text: String? = null, key: Int? = null, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, win: Boolean = false) =
+        buildJsonObject {
+            if (text != null) put("key", text)
+            if (key != null) put("specialKey", key)
+            if (ctrl) put("ctrl", true)
+            if (alt) put("alt", true)
+            if (shift) put("shift", true)
+            if (win) put("super", true)
+        }
 
     class Packet(val type: String, val body: JsonObject)
 
