@@ -7,9 +7,10 @@
 (function () {
   'use strict';
   // What WuOS tells it (wuos.js has no touch): the home's apps {k, left, top, width, height} and the dock's top, CSS px.
-  const LINK = { apps: [], dock: 0 };
-  window.meduseHome = (apps, dock) => { LINK.apps = apps.map(a => ({ k: a[0], left: a[1], top: a[2], width: a[3], height: a[4] })); LINK.dock = dock; };
-  window.meduseTap = (x, y) => { const C = window.MeduseCompagnonNow; if (C) C.poke(x, y); };
+  // One link for every companion's file (all are loaded; only the scene's own companion lives).
+  const LINK = window.companionLink || (window.companionLink = { apps: [], dock: 0 });
+  window.companionHome = (apps, dock) => { LINK.apps = apps.map(a => ({ k: a[0], left: a[1], top: a[2], width: a[3], height: a[4] })); LINK.dock = dock; };
+  window.companionTap = (x, y) => { for (const C of [window.PipNow, window.MeduseCompagnonNow]) if (C) C.poke(x, y); };
   const rnd = Math.random, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
   window.MeduseCompagnon = {
     create(scene) {

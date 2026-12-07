@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
@@ -137,19 +139,19 @@ fun HomeScreen(
 
     // Miko: as her companion (Personnaliser), or waiting for her passwords (« plus tard » in the guide).
     // He lives behind everything of the home: under it here, his marks on the apps over it.
-    // With the « Méduses » scene, the companion is a jelly of the scene (MeduseLink) instead of Miko.
-    val meduseOn = remember(resumed, model.prefs.companion, model.prefs.liveScene) { app.wuos.ui.companion.MeduseLink.wanted(model.prefs, context) }
-    val mikoOn = remember(resumed, model.prefs.companion, meduseOn) { (model.prefs.companion == "miko" && !meduseOn) || Guide.pwPending(context) }
+    // With a scene that has its own companion (the jellyfish, Pip…), he lives in the scene (SceneCompanion) instead of Miko.
+    val sceneOn = remember(resumed, model.prefs.companion, model.prefs.liveScene) { app.wuos.ui.companion.SceneCompanion.wanted(model.prefs, context) }
+    val mikoOn = remember(resumed, model.prefs.companion, sceneOn) { (model.prefs.companion == "miko" && !sceneOn) || Guide.pwPending(context) }
     val miko = remember { app.wuos.ui.companion.CompanionState() }
-    val where = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) } // his layer, the home's content
+    val where = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(3) } // his layer, the home's content, the whole home
     val homeCarry = LocalCarry.current
     val iconPx = with(androidx.compose.ui.platform.LocalDensity.current) { LocalTileSizes.current.icon.toPx() to 4.dp.toPx() }
     val mikoApps = { mikoApps(homeCarry, where[0], iconPx) }
     var askPasswords by remember { mutableStateOf(false) }
     val mikoNow by androidx.compose.runtime.rememberUpdatedState(mikoOn)
-    val meduseNow by androidx.compose.runtime.rememberUpdatedState(meduseOn)
-    // The jelly's scene sees nothing of the home: where its apps and its dock are, a few times a second (sent when they move).
-    if (meduseOn) LaunchedEffect(Unit) {
+    val sceneNow by androidx.compose.runtime.rememberUpdatedState(sceneOn)
+    // The scene sees nothing of the home: where its apps and its dock are (sent when they move), and where he is, ten times a second.
+    if (sceneOn) LaunchedEffect(Unit) {
         while (true) {
             val c = where[1]
             if (c != null && c.isAttached) {
@@ -157,12 +159,43 @@ fun HomeScreen(
                 val apps = mikoApps(homeCarry, c, iconPx).map { it.copy(left = it.left + o.x, top = it.top + o.y, right = it.right + o.x, bottom = it.bottom + o.y) }
                 val d = homeCarry.zones[Zone.DOCK]
                 val dock = if (d != null && d.isAttached) c.localBoundingBoxOf(d, false).top + o.y else null
-                app.wuos.ui.companion.MeduseLink.home(apps, dock)
+                app.wuos.ui.companion.SceneCompanion.home(apps, dock)
             }
-            kotlinx.coroutines.delay(250)
+            kotlinx.coroutines.delay(100)
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { where[2] = it }
+            // A finger down on the scene's companion (not on an app): he's taken, follows it, and stays where let go.
+            // A touch without moving is a tap on him. Nothing under gets that touch (no scroll, no drawers).
+            .then(if (!sceneOn) Modifier else Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val box = where[2]?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                    val at = box.localToWindow(down.position)
+                    if (!app.wuos.ui.companion.SceneCompanion.isOn(at, 34.dp.toPx())) return@awaitEachGesture
+                    val p = down.position
+                    if (mikoApps(homeCarry, box, iconPx).any { p.x >= it.left && p.x <= it.right && p.y >= it.top && p.y <= it.bottom }) return@awaitEachGesture
+                    down.consume()
+                    var moved = false
+                    try {
+                        app.wuos.ui.companion.SceneCompanion.grab(at)
+                        while (true) {
+                            val c = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            c.consume()
+                            if (!c.pressed) break
+                            if ((c.position - p).getDistance() > viewConfiguration.touchSlop) moved = true
+                            if (moved) app.wuos.ui.companion.SceneCompanion.drag(box.localToWindow(c.position))
+                        }
+                    } finally {
+                        app.wuos.ui.companion.SceneCompanion.drop()
+                    }
+                    if (!moved) app.wuos.ui.companion.SceneCompanion.tap(at)
+                }
+            }),
+    ) {
     if (mikoOn) app.wuos.ui.companion.CompanionLayer(
         miko, mikoApps,
         floor = { val l = where[0]; val d = homeCarry.zones[Zone.DOCK]; if (l != null && d != null && l.isAttached && d.isAttached) l.localBoundingBoxOf(d, false).top else null },
@@ -190,8 +223,8 @@ fun HomeScreen(
                 }
                 detectTapGestures(
                     onTap = { at ->
-                        // The jelly hears the tap (she shies away if it was on her); the rest goes on as before.
-                        if (meduseNow) where[1]?.takeIf { it.isAttached }?.localToWindow(at)?.let { app.wuos.ui.companion.MeduseLink.tap(it.x, it.y) }
+                        // The scene's companion hears the tap (he reacts if it was on him); the rest goes on as before.
+                        if (sceneNow) where[1]?.takeIf { it.isAttached }?.localToWindow(at)?.let { app.wuos.ui.companion.SceneCompanion.tap(it) }
                         if (!onMiko(at) && corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true
                     },
                     onDoubleTap = { at ->

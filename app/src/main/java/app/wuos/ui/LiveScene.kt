@@ -29,7 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.wuos.home.Prefs
-import app.wuos.ui.companion.MeduseLink
+import app.wuos.ui.companion.SceneCompanion
 import java.io.ByteArrayInputStream
 
 /**
@@ -49,15 +49,15 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = running && resumed.isAtLeast(Lifecycle.State.RESUMED)
 
-    // With the companion, « Méduses » comes with her: the same scene, plus the jelly that is her.
-    val jelly = companion && scene == Prefs.LiveScene.MEDUSES
-    key(scene, jelly) {
+    // With the companion, a scene that has one comes with him: the same scene, plus him (SceneCompanion).
+    val variant = if (companion) SceneCompanion.variant(scene) else null
+    key(scene, variant) {
         AndroidView(
             factory = { SceneView(it).apply {
                 setBackgroundColor(palette.bg.toArgb())
-                loadUrl("$PAGE?t=${Uri.encode(tokens)}#${if (jelly) "meduses-compagnon" else scene.id}")
+                loadUrl("$PAGE?t=${Uri.encode(tokens)}#${variant ?: scene.id}")
                 shown = tokens
-                if (jelly) MeduseLink.attach(this)
+                if (variant != null) SceneCompanion.attach(this)
             } },
             update = { view ->
                 if (view.shown != tokens) { // the theme changed: new colours, same scene
@@ -67,7 +67,7 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
                 }
                 view.run(active)
             },
-            onRelease = { MeduseLink.detach(it); it.destroy() },
+            onRelease = { SceneCompanion.detach(it); it.destroy() },
             modifier = modifier.graphicsLayer { alpha = if (running) 1f else 0f }, // kept, stopped and unseen elsewhere: no reload on the way back
         )
     }
