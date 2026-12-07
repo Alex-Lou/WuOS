@@ -86,6 +86,11 @@ internal object Layer {
 internal class TryTypist(private val onNextStyle: () -> Unit = {}) : Typist {
     var text by mutableStateOf("")
     override fun type(text: String) { this.text = (this.text + text).takeLast(80) }
+    override fun retype(old: String, new: String): Boolean {
+        val meant = Keys.retype(text, old, new) ?: return false
+        text = text.dropLast(old.length) + meant
+        return true
+    }
     override fun delete() { text = text.dropLast(1) }
     override fun enter() {}
     override fun moveCursor(steps: Int) {}

@@ -65,6 +65,9 @@ internal class Sparks {
 
     val alive: Boolean get() = all.isNotEmpty()
 
+    /** How many particles are alive (never more than [MAX]). */
+    val count: Int get() = all.size
+
     /** The style's colours turned round the wheel by this many degrees (« Du thème »). */
     var shift = 0f
     /** One colour for every particle (« Les miennes »), else null. */
@@ -96,7 +99,13 @@ internal class Sparks {
         driftUntil = now + DRIFT_MS
         val alpha = 0.55f + 0.45f * strength
         // The many small bits are thinned out; the single marks (ring, ink, frame, arc, comet) always come.
-        fun add(p: P, many: Boolean = true) { if (all.size < MAX && (!many || rnd.nextFloat() <= strength)) all += p.also { q -> mine(q) } }
+        // At the cap, the oldest bit goes (nearly faded by then): typing fast never piles up more than [MAX] to move
+        // and draw each frame, yet each new touch still shows its own burst.
+        fun add(p: P, many: Boolean = true) {
+            if (many && rnd.nextFloat() > strength) return
+            if (all.size >= MAX) all.removeAt(0)
+            all += p.also { q -> mine(q) }
+        }
         fun ang() = R(0f, TAU)
         when (fx) {
             Fx.FROST -> {
@@ -198,6 +207,10 @@ internal class Sparks {
     }
 
     fun draw(scope: DrawScope, measurer: TextMeasurer, u: Float) = with(scope) {
+        // Many alive at once (typing fast with « Fort »): the dearest shapes drawn the simple way (a disc for a
+        // gradient blob, a star, a petal, a bubble; one stroke for an arc or a trail), each frame cheap enough
+        // on a mid-range phone. Nobody sees the difference in a crowd of fading bits.
+        val busy = all.size > BUSY
         for (p in all) {
             if (p.delay > 0f) continue
             val f = p.t / p.life
@@ -212,14 +225,14 @@ internal class Sparks {
                 S.SQ -> rotate(p.rot * DEG, at) { drawRect(c, Offset(p.x - p.r, p.y - p.r * .7f), Size(p.r * 2, p.r * 1.4f)) }
                 S.RING -> drawCircle(c, p.r, at, style = Stroke(p.lw))
                 S.IRIS -> drawCircle((only ?: Color.hsl((280f + p.t * 6) % 360f, .8f, .75f)).copy(alpha = a), p.r, at, style = Stroke(p.lw))
-                S.BLOB -> drawCircle(Brush.radialGradient(listOf(p.col.copy(alpha = .55f * a), p.col.copy(alpha = 0f)), at, p.r), p.r, at)
-                S.SHARD -> rotate(p.rot * DEG, at) {
+                S.BLOB -> if (busy) drawCircle(p.col.copy(alpha = .3f * a), p.r * .7f, at) else drawCircle(Brush.radialGradient(listOf(p.col.copy(alpha = .55f * a), p.col.copy(alpha = 0f)), at, p.r), p.r, at)
+                S.SHARD -> if (busy) drawCircle(c, p.r * .4f, at) else rotate(p.rot * DEG, at) {
                     drawPath(path.apply { rewind(); moveTo(p.x + p.r, p.y); lineTo(p.x - p.r * .5f, p.y + p.r * .32f); lineTo(p.x - p.r * .5f, p.y - p.r * .32f); close() }, c)
                 }
                 S.SPARK -> drawLine(c, at, Offset(p.x - p.vx * 2.2f, p.y - p.vy * 2.2f), p.lw, StrokeCap.Round)
                 S.STAR -> {
                     val r = p.r * (1 - f * .4f)
-                    drawPath(path.apply {
+                    if (busy) drawCircle(c, r * .55f, at) else drawPath(path.apply {
                         rewind()
                         for (j in 0 until 8) {
                             val an = j / 8f * TAU + p.t * .05f
@@ -247,15 +260,15 @@ internal class Sparks {
                     // In two colours of mine: the arc in the first, its halo in the second.
                     val halo = second?.takeIf { only != null }
                     val arc = if (halo != null) only!!.copy(alpha = a) else c
-                    drawPath(path, (halo ?: c).copy(alpha = .3f * a), style = Stroke(7 * u, cap = StrokeCap.Round))
+                    if (!busy) drawPath(path, (halo ?: c).copy(alpha = .3f * a), style = Stroke(7 * u, cap = StrokeCap.Round))
                     drawPath(path, arc, style = Stroke(2 * u, cap = StrokeCap.Round))
-                    drawPath(path, Color.White.copy(alpha = .6f * a), style = Stroke(.8f * u, cap = StrokeCap.Round))
+                    if (!busy) drawPath(path, Color.White.copy(alpha = .6f * a), style = Stroke(.8f * u, cap = StrokeCap.Round))
                 }
                 S.BOX -> {
                     val g = p.t * p.gr
                     drawRect(c, Offset(p.x - p.w / 2 - g, p.y - p.h / 2 - g), Size(p.w + 2 * g, p.h + 2 * g), style = Stroke(p.lw))
                 }
-                S.PETAL -> withTransform({ rotate(p.rot * DEG, at); scale(1f, .55f + .45f * abs(sin(p.t * .08f + p.ph)), at) }) {
+                S.PETAL -> if (busy) drawCircle(c, p.r * .6f, at) else withTransform({ rotate(p.rot * DEG, at); scale(1f, .55f + .45f * abs(sin(p.t * .08f + p.ph)), at) }) {
                     drawPath(path.apply {
                         rewind()
                         moveTo(p.x - p.r, p.y)
@@ -265,7 +278,7 @@ internal class Sparks {
                         close()
                     }, c)
                 }
-                S.BUBBLE -> {
+                S.BUBBLE -> if (busy) drawCircle(Color.White.copy(alpha = .5f * a), p.r, at, style = Stroke(1.4f * u)) else {
                     drawCircle(Color.White.copy(alpha = .35f * a), p.r, at)
                     drawCircle((only ?: Color.hsl((p.t * 4 + p.ph * 60) % 360f, .7f, .72f)).copy(alpha = a), p.r, at, style = Stroke(1.4f * u))
                     drawCircle(Color.White.copy(alpha = .9f * a), p.r * .25f, Offset(p.x - p.r * .35f, p.y - p.r * .35f))
@@ -273,7 +286,8 @@ internal class Sparks {
                 S.COMET -> {
                     if (p.trail.size > 1) {
                         path.apply { rewind(); moveTo(p.trail[0].x, p.trail[0].y); for (o in p.trail) lineTo(o.x, o.y); lineTo(p.x, p.y) }
-                        drawPath(path, Brush.linearGradient(listOf(tone(Color(0xFFC58BFF)).copy(alpha = 0f), tone(Color(0xFFFF6A88)).copy(alpha = .8f * a), tone(Color(0xFFFFD56B)).copy(alpha = a)), p.trail[0], at), style = Stroke(p.r, cap = StrokeCap.Round))
+                        if (busy) drawPath(path, tone(Color(0xFFFF6A88)).copy(alpha = .6f * a), style = Stroke(p.r, cap = StrokeCap.Round))
+                        else drawPath(path, Brush.linearGradient(listOf(tone(Color(0xFFC58BFF)).copy(alpha = 0f), tone(Color(0xFFFF6A88)).copy(alpha = .8f * a), tone(Color(0xFFFFD56B)).copy(alpha = a)), p.trail[0], at), style = Stroke(p.r, cap = StrokeCap.Round))
                     }
                     drawCircle(tone(Color(0xFFFFF3D6)).copy(alpha = a), p.r * .8f, at)
                 }
@@ -284,7 +298,14 @@ internal class Sparks {
     companion object {
         /** After the last touch, the drift keeps coming this long (then stops: nothing runs on a still keyboard). */
         const val DRIFT_MS = 3500L
-        private const val MAX = 320
+        /**
+         * The most particles alive at once. Each is drawn every frame on the main thread (paths,
+         * gradients, text); a mid-range phone typing fast with « Fort » used to reach 300 and drop
+         * frames, delaying the letters too. About five bursts' worth is plenty to see.
+         */
+        const val MAX = 120
+        /** Above this many alive, each is drawn the simple way (see [draw]). */
+        const val BUSY = 60
         private const val TAU = (PI * 2).toFloat()
         private const val DEG = (180 / PI).toFloat()
         private val CYAN = Color(0xFF00F0FF)

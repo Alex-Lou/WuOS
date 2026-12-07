@@ -198,6 +198,58 @@ object Keys {
      */
     fun slidOff(dx: Float, dy: Float, keyWidth: Float): Boolean = Math.hypot(dx.toDouble(), dy.toDouble()) > keyWidth * 0.6
 
+    /**
+     * A new finger down [ms] after the last one, [distance] px from it: the same finger seen twice
+     * by the screen (one letter, not two)? Only while that first finger is still on its letter
+     * ([firstStillDown]): a ghost touch overlaps the real one. Once it has lifted, a second touch on
+     * the same spot is a real double letter (« ll », « ss »), however quick. And only almost at once
+     * (under [TWIN_MS]) and almost on the same spot (under half a key).
+     */
+    fun twin(ms: Long, distance: Double, keyWidth: Float, firstStillDown: Boolean): Boolean =
+        firstStillDown && ms in 0 until TWIN_MS && distance < keyWidth * 0.5
+
+    const val TWIN_MS = 40L
+
+    /**
+     * A letter written as its finger came down ([written]) and the one finally meant ([meant]: the
+     * accent chosen, or the key slid to): the text to put in its place, or null when nothing changes,
+     * or when the text no longer ends with that letter ([before], the text before the cursor: the
+     * cursor was moved, a correction came meanwhile), never then touching anything else.
+     */
+    fun retype(before: CharSequence?, written: String, meant: String): String? {
+        if (written.isEmpty() || meant == written || before == null) return null
+        return meant.takeIf { before.endsWith(written) }
+    }
+
+    /**
+     * Written as the finger comes down (the feel of an instant keyboard), not as it lifts: the letters
+     * and signs only. Their later changes (an accent held for, a slide to the next key) are a plain
+     * swap of that one letter ([retype]). The space stays on lifting: sliding on it moves the cursor
+     * and holding it opens the settings, and a space already written there would have to be taken
+     * back. Entrée too (held: a new line instead of sending), and the keys that only change the page.
+     * ⌫ and ⇧ already act as they come down. Typing fast, a key still held is finished the moment
+     * the next one comes down, so the order of what is written is always the order of the fingers.
+     */
+    fun writesAtDown(kind: Kind, text: String = "") = kind == Kind.CHAR && text.none { it in Corrector.ENDS }
+    // Not the signs that end a word (, . and their popups : ; …): written at down, they would start the
+    // word's correction while the finger still chooses its accent, and the accent chosen would be lost.
+
+    /**
+     * ⌫ after [before] (the text before the cursor) takes exactly one character: the last one is a
+     * plain letter, digit, sign or space, not half of an emoji, an emoji's joiner or variation, or an
+     * accent added on its own (those can go several at once, as the app decides).
+     */
+    fun erasesOne(before: CharSequence): Boolean {
+        val c = before.lastOrNull() ?: return false
+        if (Character.isSurrogate(c) || c == '\u200D' || c in '\uFE00'..'\uFE0F') return false
+        if (Character.getType(c) == Character.NON_SPACING_MARK.toInt() || Character.getType(c) == Character.ENCLOSING_MARK.toInt()) return false
+        // A sign right after a joiner (the end of a family emoji) goes with it.
+        return before.length < 2 || before[before.length - 2] != '\u200D'
+    }
+
+    /** [text] in capitals when the letter was typed with the shift on ([upper]). */
+    fun cased(text: String, upper: Boolean) = if (upper) text.uppercase() else text
+
     /** A new sentence starts after [before] (the text before the cursor): at the start, after . ! ? … then a space, or a new line. */
     fun sentenceStarts(before: CharSequence): Boolean {
         val t = before.toString()

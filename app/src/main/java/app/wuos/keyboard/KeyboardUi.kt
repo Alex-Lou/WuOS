@@ -91,6 +91,12 @@ import kotlinx.coroutines.launch
 /** What the keyboard does to the text of the app in front (the service does it, through Android). */
 interface Typist {
     fun type(text: String)
+    /**
+     * The letter [old], written as its finger came down, becomes [new] (an accent chosen by
+     * holding the key, the key the finger slid onto). Nothing happens if the text before the
+     * cursor no longer ends with [old]. True when it was changed.
+     */
+    fun retype(old: String, new: String): Boolean = false
     fun delete()
     fun enter()
     /** Moves the cursor [steps] characters (negative: to the left). */
@@ -153,7 +159,7 @@ class KeyboardState {
     /** The style chosen in Personnaliser, or with ☺ held down (in the theme's colours). */
     var style by mutableStateOf(KeyboardStyle.MATCHED)
     /** How much a touch's effect shows (Personnaliser). */
-    var particles by mutableStateOf(Particles.SOFT)
+    var particles by mutableStateOf(Particles.LOW)
     var vibration by mutableStateOf(Vibration.SYSTEM)
     /** The colours: the theme's hue, the style's own, or « Les miennes » ([own]). */
     var colours by mutableStateOf(ColourMode.THEME)
@@ -191,8 +197,27 @@ private val RADIUS = 19.dp
 /** How long a finger slid onto another letter stays there before that letter is the one meant. */
 private const val SLIDE_MS = 60L
 
+/**
+ * How far the keys reach up into the band above them (the words proposed, the copies, the kaomoji):
+ * a finger aiming at the top row and landing a little high types its letter, it never takes a word
+ * or pastes a copy. That strip is the keys' own (nothing is drawn in it), the band a little shorter:
+ * the keyboard keeps its height.
+ */
+private val REACH = 8.dp
+/** The band above the keys (with [REACH], the 48 dp it always had). */
+private val BAND = 40.dp
+
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
+    /** The key it came down on (where it slid to is [placed]): only a touch that stayed there is learned (TouchModel). */
+    val first = placed
+    /**
+     * What this finger wrote as it came down (a letter, in capitals with the shift): an accent chosen
+     * by holding it, or the letter it slides onto, takes its place. "" while nothing was written.
+     */
+    var written = ""
+    /** The shift was on as it came down: the accent, or the letter slid to, keeps those capitals. */
+    var upper = false
     var long = false
     var cursor = false
     var steps = 0
@@ -228,15 +253,15 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
         val clips = state.clips
         when {
             // The settings take the band's and the keys' place, at their height: the app never jumps.
-            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(48.dp + ROW * Keys.rows(state.page, state.layout, state.globe).size))
+            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(BAND + REACH + ROW * Keys.rows(state.page, state.layout, state.globe).size))
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
             state.kaomoji != null -> KaomojiBar(state.kaomoji!!, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
             // Nothing to show: the band stays (empty), so the keyboard never changes height and the app never jumps.
-            else -> Box(Modifier.fillMaxWidth().height(48.dp))
+            else -> Box(Modifier.fillMaxWidth().height(BAND))
         }
-        if (state.tuning) Unit else if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state)
+        if (state.tuning) Unit else if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state, reach = REACH)
     }
 }
 
@@ -245,7 +270,7 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
 internal fun TryKeys(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null) = KeysArea(typist, state, only)
 
 @Composable
-private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null) {
+private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null, reach: androidx.compose.ui.unit.Dp = 0.dp) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val measurer = rememberTextMeasurer(cacheSize = 96)
@@ -254,12 +279,17 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
+    // A letter's usual width, worked out once per layout (not at each touch).
+    val unit = remember(placed) { Keys.unitOf(placed.filter { it.key.kind == Kind.CHAR }) }
     // The touch is read a little higher than the finger (lift, below): the same for what TouchModel learns.
     val liftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 5.dp.toPx() }
+    // The strip above the keys that is theirs too ([REACH]): a touch there is read as on the top row.
+    val reachPx = with(density) { reach.toPx() }
 
     val touches = remember { mutableMapOf<PointerId, Touch>() }
-    // The last finger down on a letter: when, where (a screen may see one finger as two).
-    var lastDown by remember { mutableStateOf(Triple(0L, 0f, 0f)) }
+    // The last finger down on a letter: when, where, which (a screen may see one finger as two).
+    // Plain values, not Compose state: only the touch handling reads them, nothing is redrawn for them.
+    val lastDown = remember { LastDown() }
     val pressed = remember { mutableStateListOf<Keys.Placed>() }
     val drops = remember { mutableStateListOf<Drop>() }
     // The style's particles (petals, arcs, sparks…), over the keys; [lookState] read by the touches and each frame.
@@ -290,9 +320,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     }
 
     fun tap() { Haptics.feel(view, state.vibration) }
-    // Read when used (the touch handling outlives a recomposition).
+    // Read when used (the touch handling outlives a recomposition; the keys read it as they are drawn).
     fun isUpper() = state.shift != KeyboardState.Shift.OFF && state.page == Page.LETTERS
-    val upper = isUpper()
 
     fun write(text: String) {
         typist.type(if (isUpper()) text.uppercase() else text)
@@ -300,11 +329,18 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         state.refreshCaps(typist)
     }
 
-    /** A finger slid onto another letter ([Touch.slidAt]) and stayed there long enough: that letter is meant. */
+    /**
+     * A finger slid onto another letter ([Touch.slidAt]) and stayed there long enough: that letter is
+     * meant. The letter written as it came down becomes that one, only while the text still ends with
+     * it; else (the text moved on) the letter stays as it was, and so does the key.
+     */
     fun slideOn(t: Touch) {
         if (t.slidAt == 0L || System.currentTimeMillis() - t.slidAt < SLIDE_MS) return
         val hit = Keys.under(placed, t.lastX, t.lastY, liftPx)
         if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
+            val meant = Keys.cased(hit.key.text, t.upper)
+            if (t.written.isNotEmpty() && !typist.retype(t.written, meant)) return
+            t.written = meant
             pressed.remove(t.placed)
             t.placed = hit
             pressed += hit
@@ -312,7 +348,12 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         }
     }
 
-    fun release(t: Touch) {
+    /**
+     * The finger lifted, or another came down while it was still there ([rolled]: typing fast). The
+     * letters were written as they came down: here only what is left (the accent chosen, the letter
+     * slid to), and the keys written on lifting (space, Entrée, the pages, 🌐).
+     */
+    fun release(t: Touch, rolled: Boolean = false) {
         // Still on the letter slid to (no move since): it is the one meant.
         if (!t.done && !t.long && t.placed?.key?.kind == Kind.CHAR) slideOn(t)
         t.job?.cancel()
@@ -321,12 +362,12 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         if (t.done) return
         t.done = true
         val key = t.placed?.key ?: return
-        // Where the finger landed on a letter (kept for TouchModel until the next key confirms it); any other key confirms the last one.
+        // Where the finger landed on a letter (kept for TouchModel until the next key confirms it); any other key
+        // confirms the last one. Not a letter slid to, nor one held for its accents: the finger was not aiming there.
         val habit = typist.touchModel
         val k = t.placed
         if (habit != null && k != null) {
-            if (key.kind == Kind.CHAR && state.page == Page.LETTERS && !t.long && key.text.length == 1) {
-                val unit = Keys.unitOf(placed.filter { it.key.kind == Kind.CHAR })
+            if (key.kind == Kind.CHAR && state.page == Page.LETTERS && !t.long && k == t.first && key.text.length == 1) {
                 habit.touched(key.text[0], (t.x - k.centerX) / unit, (t.y - liftPx - k.centerY) / k.height, left = t.x < size.width / 2f)
             } else habit.settle()
         }
@@ -334,16 +375,18 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             Kind.CHAR -> {
                 val p = popup
                 if (t.long && p != null) {
-                    typist.type(p.choices[p.selected])
-                    if (state.shift == KeyboardState.Shift.ONCE) state.shift = KeyboardState.Shift.OFF
-                    state.refreshCaps(typist)
-                } else {
-                    write(key.text)
+                    // The accent chosen takes the place of the letter written as the finger came down
+                    // (the key's own, first, changes nothing).
+                    val chosen = p.choices.getOrNull(p.selected)
+                    if (chosen != null && t.written.isNotEmpty() && typist.retype(t.written, chosen)) t.written = chosen
+                    popup = null
                 }
-                popup = null
+                // Never a touch that wrote nothing (it cannot happen now: a safety net, never a lost letter).
+                if (t.written.isEmpty()) write(key.text)
             }
-            // Held past half a second (the bar filling): no space, the finger changed its mind.
-            Kind.SPACE -> if (!t.cursor && !t.long) {
+            // Held past half a second (the bar filling): no space, the finger changed its mind. Unless another
+            // key came down meanwhile: typing on, the thumb was only slow to lift (a space, never lost).
+            Kind.SPACE -> if (!t.cursor && (!t.long || rolled)) {
                 // Always a space: two spaces never become a full stop (it came by itself when typing fast).
                 typist.type(" ")
                 // As on an iPhone: a space after numbers or symbols goes back to the letters (the pad stays: no letters there).
@@ -362,14 +405,126 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
 
     val look = lookState.value
 
-    // Two layers: the keys (redrawn only when a key changes), and above them what moves
-    // (the drops, the big letter, the accents), redrawn each frame on its own, so typing stays light.
+    /** One key, as it is drawn: [isPressed] while a finger is on it. */
+    fun DrawScope.drawKey(k: Keys.Placed, isPressed: Boolean) {
+        val gx = (GAP_X - look.grow.dp).toPx()
+        val gy = (GAP_Y - look.grow.dp).toPx()
+        val r = CornerRadius((look.corner?.dp ?: RADIUS).toPx())
+        val key = k.key
+        val action = key.kind == Kind.ENTER && state.enterIsAction
+        // Lit: in the action colour (Entrée when it sends, or always in the styles that light it).
+        val lit = action || (key.kind == Kind.ENTER && look.enterLit)
+        val shiftOn = key.kind == Kind.SHIFT && state.shift != KeyboardState.Shift.OFF
+        var fill = when {
+            lit -> look.action
+            // Locked: in the first colour of « Les miennes », else the theme's.
+            shiftOn && state.shift == KeyboardState.Shift.LOCK -> look.accents?.get(0) ?: Wu.teal
+            shiftOn -> look.text
+            key.kind == Kind.CHAR || key.kind == Kind.SPACE -> look.key
+            else -> look.special
+        }
+        if (isPressed) fill = lerp(fill, Wu.text, 0.16f)
+        // Pressed: the glass sinks a little.
+        val sink = if (isPressed) 1.dp.toPx() else 0f
+        val tl = Offset(k.left + gx + sink, k.top + gy + sink)
+        val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
+        // Patounes: the letter keys are round bubbles with a paw in them.
+        val paw = look.pad != null && key.kind == Kind.CHAR
+        val kr = if (paw) CornerRadius(minOf(sz.width, sz.height) * 0.42f) else r
+        glassKey(tl, sz, kr, fill, glossy = lit || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
+        if (paw) pawPrint(tl, sz, if (isPressed) look.accents?.get(0) ?: Wu.teal else look.pad!!)
+        if (action && look.actionGradient && !isPressed) {
+            drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
+        }
+        // Néon, Cyber: a lit outline (the letters' colour, the other keys', Entrée's), with or without its halo.
+        val edge = when {
+            lit -> look.glowLit
+            key.kind == Kind.CHAR || key.kind == Kind.SPACE -> look.glow
+            else -> look.glow2 ?: look.glow
+        }
+        edge?.let { g ->
+            val px = 1.dp.toPx()
+            // The halo inside the key, never in the gap: each key keeps its air around it.
+            if (look.halo) drawPath(keyPath(tl + Offset(2 * px, 2 * px), Size(sz.width - 4 * px, sz.height - 4 * px), kr, look.cut), g.copy(alpha = 0.18f), style = Stroke(3 * px))
+            drawPath(keyPath(tl, sz, kr, look.cut), g.copy(alpha = if (lit) 1f else g.alpha * 0.75f), style = Stroke(if (look.halo) 1.3f * px else px))
+        }
+        // The space bar held: it fills from the left, in the action colour, until the settings open.
+        if (key.kind == Kind.SPACE && state.holding > 0f) clipPath(keyPath(tl, sz, kr, look.cut)) {
+            drawRect(Brush.horizontalGradient(listOf(look.action.copy(alpha = 0f), look.action.copy(alpha = 0.6f)), tl.x, tl.x + sz.width * state.holding),
+                tl, Size(sz.width * state.holding, sz.height))
+        }
+        // Touched: a ring round the key (the style's colour, else the theme's), so the finger sees which one it is on.
+        if (isPressed) drawPath(keyPath(tl, sz, kr, look.cut), look.ring ?: Wu.teal, style = Stroke(2.dp.toPx()))
+
+        val color = when {
+            lit -> look.actionText
+            shiftOn && state.shift == KeyboardState.Shift.LOCK -> look.accents?.get(0)?.let { inkOn(it) } ?: Wu.onTeal
+            shiftOn -> look.key
+            key.kind == Kind.SPACE -> look.text.copy(alpha = 0.7f)
+            key.kind == Kind.CHAR -> look.text
+            else -> look.specialText
+        }
+        val label = when {
+            key.kind == Kind.ENTER -> state.enterLabel
+            key.kind == Kind.SPACE && state.notice != null -> state.notice!!
+            key.kind == Kind.CHAR && isUpper() -> key.label.uppercase()
+            else -> key.label
+        }
+        val big = key.kind == Kind.CHAR && key.text.firstOrNull()?.isLetter() == true
+        val fontSize = when {
+            big -> 23.sp
+            key.kind == Kind.CHAR -> 21.sp
+            key.kind == Kind.SHIFT || key.kind == Kind.DELETE || key.kind == Kind.EMOJI -> 21.sp
+            key.kind == Kind.GLOBE -> 19.sp
+            else -> 15.sp
+        }
+        val weight = if (look.bold) FontWeight.Bold else FontWeight.Medium
+        // Néon: the letters glow like their tube.
+        val shine = if (look.inkGlow && !lit) edge?.let { Shadow(it, Offset.Zero, 7.dp.toPx()) } else null
+        var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize, shadow = shine))
+        // Too wide for its key (a W, "Envoyer"): a little smaller, just enough.
+        val room = sz.width - 6.dp.toPx() - if (key.kind == Kind.SPACE && look.howl) 22.dp.toPx() else 0f
+        if (text.size.width > room) {
+            text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize * (room / text.size.width), shadow = shine))
+        }
+        // The ↵ is drawn, not written: the font's own arrow is tiny.
+        if (label == "↵") {
+            enterArrow(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 22.dp.toPx(), color, 2.4.dp.toPx())
+        } else if (key.kind == Kind.EMOJI) {
+            val c = Offset(tl.x + sz.width / 2, tl.y + sz.height / 2)
+            when (look.face) {
+                Face.CAT -> catFace(c, 24.dp.toPx(), color, 1.9.dp.toPx())
+                // Néon: a tube in the style's colour (turned to the theme's), or the particles' own colour.
+                Face.STITCHED -> stitchedWolf(c, 24.dp.toPx(), look.particle ?: look.ring ?: Wu.teal, look.light, 1.7.dp.toPx())
+                else -> themeFace(look.face, c, 24.dp.toPx(), color, look.ring ?: Wu.teal, 1.7.dp.toPx())
+            }
+        } else if (key.kind == Kind.SPACE && look.howl) {
+            // Loup: a small wolf howling beside « espace ».
+            val wh = 16.dp.toPx()
+            val ww = wh * 34f / 40f
+            val gap = 6.dp.toPx()
+            val left = tl.x + (sz.width - (ww + gap + text.size.width)) / 2
+            howl(Offset(left, tl.y + (sz.height - wh) / 2), wh, color.copy(alpha = 0.8f))
+            drawText(text, topLeft = Offset(left + ww + gap, tl.y + (sz.height - text.size.height) / 2))
+        } else {
+            // On a paw, the letter sits on the big pad, a little below the middle.
+            val down = if (paw) sz.height * 0.13f else 0f
+            drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2 + down))
+        }
+        // A small ↵ in the corner: held down, it goes to the line.
+        if (action) {
+            val w = 11.dp.toPx()
+            enterArrow(Offset(tl.x + sz.width - w / 2 - 5.dp.toPx(), tl.y + w / 2 + 4.dp.toPx()), w, color.copy(alpha = 0.85f), 1.6.dp.toPx())
+        }
+    }
+
+    // The touches, over the keys and the strip above them ([reach]). Each finger is followed on its own:
+    // any number at once, several in one batch of events, each written in the order it came down.
     Box(
         Modifier
             .fillMaxWidth()
-            .height(ROW * rows.size)
-            .onSizeChanged { size = it }
-            .pointerInput(placed) {
+            .height(ROW * rows.size + reach)
+            .pointerInput(placed, reachPx) {
                 val lift = 5.dp.toPx()
                 // A thumb drifting on the space bar while typing fast is still a space: the cursor only past most of a key.
                 val slide = maxOf(14.dp.toPx(), (placed.firstOrNull { it.key.kind == Kind.CHAR }?.width ?: 0f) * 0.8f)
@@ -378,25 +533,34 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                     while (true) {
                         val event = awaitPointerEvent()
                         for (c in event.changes) {
-                            val pos = c.position
+                            // Where the keys are: the strip above them reads as the top row (Keys.under keeps it there).
+                            val pos = Offset(c.position.x, c.position.y - reachPx)
                             when {
                                 c.changedToDownIgnoreConsumed() -> {
-                                    // The same finger seen twice (two touches at once, side by side): one letter, not two.
                                     val at = System.currentTimeMillis()
-                                    val (t0, x0, y0) = lastDown
                                     val keyW = placed.firstOrNull { it.key.kind == Kind.CHAR }?.width ?: 0f
-                                    // Only almost on the same spot, almost at once: two thumbs on keys side by side are two letters.
-                                    val twin = at - t0 < 40 && Math.hypot((pos.x - x0).toDouble(), (pos.y - y0).toDouble()) < keyW * 0.5 &&
-                                        touches.values.any { !it.done && it.placed?.key?.kind == Kind.CHAR }
+                                    // The same finger seen twice by the screen: only while the first is still down on its letter,
+                                    // almost at once, almost on the same spot. A real double letter (« ll », « ss ») comes after the
+                                    // first finger lifted, or from another thumb farther away: always written.
+                                    val first = lastDown.id?.let { touches[it] }
+                                    val twin = Keys.twin(at - lastDown.at, Math.hypot((pos.x - lastDown.x).toDouble(), (pos.y - lastDown.y).toDouble()), keyW,
+                                        firstStillDown = first != null && first.first?.key?.kind == Kind.CHAR)
                                     if (twin) { touches[c.id] = Touch(null, pos.x, pos.y).also { it.done = true }; c.consume(); continue }
-                                    lastDown = Triple(at, pos.x, pos.y)
                                     tap()
-                                    // Typing fast: the keys still held (letters, space, Enter) are written now, before this one,
-                                    // in the order they went down (« bonjour moi », never « bonjourm oi »). Not a space sliding the cursor.
+                                    // ⌫ still held while typing on: it stops repeating (it would eat the letters just typed).
+                                    touches.values.forEach { if (it.placed?.key?.kind == Kind.DELETE) it.job?.cancel() }
+                                    // Typing fast: the keys still held are finished now, before this one, in the order they went down
+                                    // (« bonjour moi », never « bonjourm oi »): the space and Entrée are written, a letter keeps what it
+                                    // wrote (or the accent already chosen). Not a space sliding the cursor.
                                     touches.values.filter { t ->
                                         val kind = t.placed?.key?.kind
-                                        !t.done && !t.long && !t.cursor && (kind == Kind.CHAR || kind == Kind.SPACE || kind == Kind.ENTER)
-                                    }.forEach { release(it) }
+                                        !t.done && when (kind) {
+                                            Kind.CHAR -> true
+                                            Kind.SPACE -> !t.cursor
+                                            Kind.ENTER -> !t.long
+                                            else -> false
+                                        }
+                                    }.forEach { release(it, rolled = true) }
                                     // The letter meant, on the letters: where this person really touches each one (TouchModel),
                                     // and near a border the one that goes on with a word (or starts one).
                                     val hit = if (state.page != Page.LETTERS) Keys.under(placed, pos.x, pos.y, lift) else {
@@ -404,11 +568,22 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         val habit = typist.touchModel
                                         // Each thumb has its own habit: the left half of the keyboard, the right.
                                         val left = pos.x < size.width / 2f
-                                        Keys.aim(placed, pos.x, pos.y, lift, likely = { c -> typist.likely(so + c.lowercaseChar()) },
-                                            offset = { c -> habit?.offset(c, left) ?: Keys.NO_OFFSET }, spread = { c -> habit?.spread(c, left) })
+                                        Keys.aim(placed, pos.x, pos.y, lift, likely = { ch -> typist.likely(so + ch.lowercaseChar()) },
+                                            offset = { ch -> habit?.offset(ch, left) ?: Keys.NO_OFFSET }, spread = { ch -> habit?.spread(ch, left) })
                                     }
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t
+                                    if (hit?.key?.kind == Kind.CHAR) { lastDown.at = at; lastDown.x = pos.x; lastDown.y = pos.y; lastDown.id = c.id }
+                                    // A letter is written as its finger comes down (the feel of an instant keyboard): the accent held
+                                    // for, or the letter slid to, takes its place afterwards. The shift is read before it goes off.
+                                    var choices = emptyList<String>()
+                                    if (hit != null && Keys.writesAtDown(hit.key.kind, hit.key.text)) {
+                                        t.upper = isUpper()
+                                        choices = Keys.accentsOf(hit.key.text, t.upper, state.layout)
+                                        t.written = Keys.cased(hit.key.text, t.upper)
+                                        write(hit.key.text)
+                                    }
+                                    if (hit != null) pressed += hit
                                     drops += Drop(pos.x, pos.y, System.nanoTime() / 1_000_000, hit)
                                     if (hit != null) {
                                         val lk = lookState.value
@@ -418,7 +593,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         sparks.burst(lk.fx, lk.spark ?: lk.ring ?: Wu.teal, hit.centerX, hit.centerY, hit.width - 2 * inset, hit.height - 2 * inset,
                                             size.width.toFloat(), near, state.particles.strength * motion, u, System.nanoTime() / 1_000_000)
                                     }
-                                    if (hit != null) pressed += hit
                                     when (hit?.key?.kind) {
                                         Kind.DELETE -> {
                                             typist.touchModel?.erased() // the letter just written was a slip: its touch is not learned
@@ -436,7 +610,6 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                             state.refreshCaps(typist)
                                         }
                                         Kind.SHIFT -> {
-                                            val at = System.currentTimeMillis()
                                             state.shift = when {
                                                 at - lastShift < 320 -> KeyboardState.Shift.LOCK
                                                 state.shift == KeyboardState.Shift.OFF -> KeyboardState.Shift.ONCE
@@ -484,10 +657,10 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                             typist.chooseKeyboard()
                                         }
                                         Kind.CHAR -> {
-                                            val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
                                             if (choices.size > 1) t.job = scope.launch {
                                                 delay(450)
                                                 val k = t.placed ?: return@launch
+                                                if (t.done) return@launch
                                                 t.long = true
                                                 tap()
                                                 val cell = maxOf(k.width, 38.dp.toPx())
@@ -506,11 +679,11 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     val kind = t.placed?.key?.kind
                                     val p = popup
                                     when {
-                                        t.long && p != null -> {
+                                        t.long && p != null && !t.done -> {
                                             if (!p.moved && (Math.abs(pos.x - p.origin) > p.cell * 0.5f || p.originY - pos.y > p.height * 0.3f)) p.moved = true
                                             if (p.moved) p.selected = (1 + Math.round((pos.x - p.origin) / p.cell)).coerceIn(0, p.choices.lastIndex)
                                         }
-                                        t.done -> {} // already written (the next key came down): its moves no longer count
+                                        t.done -> {} // already finished (the next key came down): its moves no longer count
                                         kind == Kind.SPACE -> {
                                             val dx = pos.x - t.x
                                             if (!t.cursor && Math.abs(dx) > slide) { t.cursor = true; t.from = pos.x; t.job?.cancel(); state.holding = 0f }
@@ -539,168 +712,66 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                 }
             },
     ) {
-        // The keys in a layer of their own: redrawn only when they change (a key pressed, the look),
-        // not at each frame of the drops and particles drawn over them.
-        Canvas(Modifier.matchParentSize().graphicsLayer()) {
-        val gx = (GAP_X - look.grow.dp).toPx()
-        val gy = (GAP_Y - look.grow.dp).toPx()
-        val r = CornerRadius((look.corner?.dp ?: RADIUS).toPx())
-        val keyFill = look.key
-        val specialFill = look.special
-        for (k in placed) {
-            val key = k.key
-            val isPressed = k in pressed
-            val action = key.kind == Kind.ENTER && state.enterIsAction
-            // Lit: in the action colour (Entrée when it sends, or always in the styles that light it).
-            val lit = action || (key.kind == Kind.ENTER && look.enterLit)
-            val shiftOn = key.kind == Kind.SHIFT && state.shift != KeyboardState.Shift.OFF
-            var fill = when {
-                lit -> look.action
-                // Locked: in the first colour of « Les miennes », else the theme's.
-                shiftOn && state.shift == KeyboardState.Shift.LOCK -> look.accents?.get(0) ?: Wu.teal
-                shiftOn -> look.text
-                key.kind == Kind.CHAR || key.kind == Kind.SPACE -> keyFill
-                else -> specialFill
+        Box(Modifier.padding(top = reach).fillMaxWidth().height(ROW * rows.size).onSizeChanged { size = it }) {
+            // Each key in a layer of its own, redrawn only when it changes itself (pressed, lifted, its label):
+            // a touch redraws one key, not the whole keyboard. Nothing here is redrawn by the drops and particles.
+            for (k in placed) androidx.compose.runtime.key(k) {
+                val down by remember(k) { derivedStateOf { k in pressed } }
+                Canvas(Modifier.matchParentSize().graphicsLayer()) { drawKey(k, down) }
             }
-            if (isPressed) fill = lerp(fill, Wu.text, 0.16f)
-            // Pressed: the glass sinks a little.
-            val sink = if (isPressed) 1.dp.toPx() else 0f
-            val tl = Offset(k.left + gx + sink, k.top + gy + sink)
-            val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
-            // Patounes: the letter keys are round bubbles with a paw in them.
-            val paw = look.pad != null && key.kind == Kind.CHAR
-            val kr = if (paw) CornerRadius(minOf(sz.width, sz.height) * 0.42f) else r
-            glassKey(tl, sz, kr, fill, glossy = lit || (shiftOn && state.shift == KeyboardState.Shift.LOCK), pressed = isPressed, look = look)
-            if (paw) pawPrint(tl, sz, if (isPressed) look.accents?.get(0) ?: Wu.teal else look.pad!!)
-            if (action && look.actionGradient && !isPressed) {
-                drawRoundRect(Brush.horizontalGradient(listOf(Wu.teal, Wu.cyan), tl.x, tl.x + sz.width), tl, sz, r)
+            // The drops and particles, in their own layer too: their frames redraw only them.
+            Canvas(Modifier.matchParentSize().graphicsLayer()) {
+            val gx = (GAP_X - look.grow.dp).toPx()
+            val gy = (GAP_Y - look.grow.dp).toPx()
+            val r = CornerRadius(RADIUS.toPx())
+            val upper = isUpper()
+            // « Aucune »: no effect at all; the others paler as they go down (« Forte »: as drawn).
+            val q = state.particles.strength
+            val strength = 0.55f + 0.45f * q
+            if (now < 0L) return@Canvas // read each frame: the particles move even when no drop is left
+            if (q > 0f) for (d in drops) {
+                val k = d.key
+                if (look.tap == Tap.DROP || k == null) drawDrop(d, now, strength)
+                else tapEffect(look, d, now, Offset(k.left + gx, k.top + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
+                    CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer, strength)
             }
-            // Néon, Cyber: a lit outline (the letters' colour, the other keys', Entrée's), with or without its halo.
-            val edge = when {
-                lit -> look.glowLit
-                key.kind == Kind.CHAR || key.kind == Kind.SPACE -> look.glow
-                else -> look.glow2 ?: look.glow
-            }
-            edge?.let { g ->
-                val px = 1.dp.toPx()
-                // The halo inside the key, never in the gap: each key keeps its air around it.
-                if (look.halo) drawPath(keyPath(tl + Offset(2 * px, 2 * px), Size(sz.width - 4 * px, sz.height - 4 * px), kr, look.cut), g.copy(alpha = 0.18f), style = Stroke(3 * px))
-                drawPath(keyPath(tl, sz, kr, look.cut), g.copy(alpha = if (lit) 1f else g.alpha * 0.75f), style = Stroke(if (look.halo) 1.3f * px else px))
-            }
-            // The space bar held: it fills from the left, in the action colour, until the settings open.
-            if (key.kind == Kind.SPACE && state.holding > 0f) clipPath(keyPath(tl, sz, kr, look.cut)) {
-                drawRect(Brush.horizontalGradient(listOf(look.action.copy(alpha = 0f), look.action.copy(alpha = 0.6f)), tl.x, tl.x + sz.width * state.holding),
-                    tl, Size(sz.width * state.holding, sz.height))
-            }
-            // Touched: a ring round the key (the style's colour, else the theme's), so the finger sees which one it is on.
-            if (isPressed) drawPath(keyPath(tl, sz, kr, look.cut), look.ring ?: Wu.teal, style = Stroke(2.dp.toPx()))
 
-            val color = when {
-                lit -> look.actionText
-                shiftOn && state.shift == KeyboardState.Shift.LOCK -> look.accents?.get(0)?.let { inkOn(it) } ?: Wu.onTeal
-                shiftOn -> look.key
-                key.kind == Kind.SPACE -> look.text.copy(alpha = 0.7f)
-                key.kind == Kind.CHAR -> look.text
-                else -> look.specialText
+            sparks.draw(this, measurer, u)
+
+            // The key under each finger, big, above it (letters and signs only).
+            if (popup == null) for (k in pressed) if (k.key.kind == Kind.CHAR) {
+                val label = if (upper) k.key.text.uppercase() else k.key.text
+                val w = maxOf(k.width * 1.35f, 46.dp.toPx())
+                val h = k.height * 1.05f
+                val left = (k.centerX - w / 2).coerceIn(0f, size.width - w)
+                val top = maxOf(0f, k.top - h + gy)
+                bubble(left, top, w, h)
+                val text = measurer.measure(label, TextStyle(color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 30.sp))
+                drawText(text, topLeft = Offset(left + (w - text.size.width) / 2, top + (h - text.size.height) / 2))
             }
-            val label = when {
-                key.kind == Kind.ENTER -> state.enterLabel
-                key.kind == Kind.SPACE && state.notice != null -> state.notice!!
-                key.kind == Kind.CHAR && upper -> key.label.uppercase()
-                else -> key.label
-            }
-            val big = key.kind == Kind.CHAR && key.text.firstOrNull()?.isLetter() == true
-            val fontSize = when {
-                big -> 23.sp
-                key.kind == Kind.CHAR -> 21.sp
-                key.kind == Kind.SHIFT || key.kind == Kind.DELETE || key.kind == Kind.EMOJI -> 21.sp
-                key.kind == Kind.GLOBE -> 19.sp
-                else -> 15.sp
-            }
-            val weight = if (look.bold) FontWeight.Bold else FontWeight.Medium
-            // Néon: the letters glow like their tube.
-            val shine = if (look.inkGlow && !lit) edge?.let { Shadow(it, Offset.Zero, 7.dp.toPx()) } else null
-            var text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize, shadow = shine))
-            // Too wide for its key (a W, "Envoyer"): a little smaller, just enough.
-            val room = sz.width - 6.dp.toPx() - if (key.kind == Kind.SPACE && look.howl) 22.dp.toPx() else 0f
-            if (text.size.width > room) {
-                text = measurer.measure(label, TextStyle(color = color, fontFamily = Fonts.body, fontWeight = weight, fontSize = fontSize * (room / text.size.width), shadow = shine))
-            }
-            // The ↵ is drawn, not written: the font's own arrow is tiny.
-            if (label == "↵") {
-                enterArrow(Offset(tl.x + sz.width / 2, tl.y + sz.height / 2), 22.dp.toPx(), color, 2.4.dp.toPx())
-            } else if (key.kind == Kind.EMOJI) {
-                val c = Offset(tl.x + sz.width / 2, tl.y + sz.height / 2)
-                when (look.face) {
-                    Face.CAT -> catFace(c, 24.dp.toPx(), color, 1.9.dp.toPx())
-                    // Néon: a tube in the style's colour (turned to the theme's), or the particles' own colour.
-                    Face.STITCHED -> stitchedWolf(c, 24.dp.toPx(), look.particle ?: look.ring ?: Wu.teal, look.light, 1.7.dp.toPx())
-                    else -> themeFace(look.face, c, 24.dp.toPx(), color, look.ring ?: Wu.teal, 1.7.dp.toPx())
+
+            popup?.let { p ->
+                bubble(p.left, p.top, p.cell * p.choices.size, p.height)
+                p.choices.forEachIndexed { i, ch ->
+                    val x = p.left + i * p.cell
+                    // The accent chosen: in the first colour of « Les miennes », else the theme's.
+                    val mine = look.accents?.get(0)
+                    if (i == p.selected) drawRoundRect(mine ?: Wu.teal, Offset(x + gx, p.top + gy), Size(p.cell - 2 * gx, p.height - 2 * gy), r)
+                    val text = measurer.measure(ch, TextStyle(color = if (i == p.selected) mine?.let { inkOn(it) } ?: Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 22.sp))
+                    drawText(text, topLeft = Offset(x + (p.cell - text.size.width) / 2, p.top + (p.height - text.size.height) / 2))
                 }
-            } else if (key.kind == Kind.SPACE && look.howl) {
-                // Loup: a small wolf howling beside « espace ».
-                val wh = 16.dp.toPx()
-                val ww = wh * 34f / 40f
-                val gap = 6.dp.toPx()
-                val left = tl.x + (sz.width - (ww + gap + text.size.width)) / 2
-                howl(Offset(left, tl.y + (sz.height - wh) / 2), wh, color.copy(alpha = 0.8f))
-                drawText(text, topLeft = Offset(left + ww + gap, tl.y + (sz.height - text.size.height) / 2))
-            } else {
-                // On a paw, the letter sits on the big pad, a little below the middle.
-                val down = if (paw) sz.height * 0.13f else 0f
-                drawText(text, topLeft = Offset(tl.x + (sz.width - text.size.width) / 2, tl.y + (sz.height - text.size.height) / 2 + down))
             }
-            // A small ↵ in the corner: held down, it goes to the line.
-            if (action) {
-                val w = 11.dp.toPx()
-                enterArrow(Offset(tl.x + sz.width - w / 2 - 5.dp.toPx(), tl.y + w / 2 + 4.dp.toPx()), w, color.copy(alpha = 0.85f), 1.6.dp.toPx())
             }
-        }
-
-        }
-        // The drops and particles, in their own layer too: their frames redraw only them.
-        Canvas(Modifier.matchParentSize().graphicsLayer()) {
-        val gx = (GAP_X - look.grow.dp).toPx()
-        val gy = (GAP_Y - look.grow.dp).toPx()
-        val r = CornerRadius(RADIUS.toPx())
-        // « Aucune »: no effect at all; the others paler as they go down (« Forte »: as drawn).
-        val q = state.particles.strength
-        val strength = 0.55f + 0.45f * q
-        if (now < 0L) return@Canvas // read each frame: the particles move even when no drop is left
-        if (q > 0f) for (d in drops) {
-            val k = d.key
-            if (look.tap == Tap.DROP || k == null) drawDrop(d, now, strength)
-            else tapEffect(look, d, now, Offset(k.left + gx, k.top + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
-                CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer, strength)
-        }
-
-        sparks.draw(this, measurer, u)
-
-        // The key under each finger, big, above it (letters and signs only).
-        if (popup == null) for (k in pressed) if (k.key.kind == Kind.CHAR) {
-            val label = if (upper) k.key.text.uppercase() else k.key.text
-            val w = maxOf(k.width * 1.35f, 46.dp.toPx())
-            val h = k.height * 1.05f
-            val left = (k.centerX - w / 2).coerceIn(0f, size.width - w)
-            val top = maxOf(0f, k.top - h + gy)
-            bubble(left, top, w, h)
-            val text = measurer.measure(label, TextStyle(color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 30.sp))
-            drawText(text, topLeft = Offset(left + (w - text.size.width) / 2, top + (h - text.size.height) / 2))
-        }
-
-        popup?.let { p ->
-            bubble(p.left, p.top, p.cell * p.choices.size, p.height)
-            p.choices.forEachIndexed { i, ch ->
-                val x = p.left + i * p.cell
-                // The accent chosen: in the first colour of « Les miennes », else the theme's.
-                val mine = look.accents?.get(0)
-                if (i == p.selected) drawRoundRect(mine ?: Wu.teal, Offset(x + gx, p.top + gy), Size(p.cell - 2 * gx, p.height - 2 * gy), r)
-                val text = measurer.measure(ch, TextStyle(color = if (i == p.selected) mine?.let { inkOn(it) } ?: Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 22.sp))
-                drawText(text, topLeft = Offset(x + (p.cell - text.size.width) / 2, p.top + (p.height - text.size.height) / 2))
-            }
-        }
         }
     }
+}
+
+/** The last finger down on a letter (to tell one finger seen twice from two letters). */
+private class LastDown {
+    var at = 0L
+    var x = 0f
+    var y = 0f
+    var id: PointerId? = null
 }
 
 private const val DROP_MS = 460L
@@ -1486,7 +1557,7 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
     val view = LocalView.current
     val typed = p.typed + p.after
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(BAND - 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1519,7 +1590,7 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
 private fun KaomojiBar(offer: Kaomoji.Offer, typist: Typist) {
     val view = LocalView.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(BAND - 4.dp)
             .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1550,7 +1621,7 @@ data class ClipItem(val id: Long, val preview: String)
 private fun ClipBar(clips: List<ClipItem>, typist: Typist) {
     val view = LocalView.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp).height(40.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(BAND - 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         clips.forEachIndexed { i, c ->

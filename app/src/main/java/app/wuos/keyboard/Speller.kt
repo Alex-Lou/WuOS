@@ -85,10 +85,44 @@ class Speller private constructor(private val words: Array<String>, private val 
         sureOf(scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }, typed)
 
     /** At a word's end: the word surely meant (written at once), else up to [most] proposals; the search done once for both. */
-    fun guess(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Pair<String?, List<String>> {
+    fun guess(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Pair<String?, List<String>> =
+        guessed(typed, prev, learned, most, alive).let { Pair(it.sure, it.proposals) }
+
+    /**
+     * What [guess] finds, with [margin]: how far the sure word is ahead of the next one
+     * (its score less the runner-up's). Needed to decide whether a word already left
+     * behind may still be rewritten while the next one is typed ([mayFixBehind]).
+     */
+    class Guess(val sure: String?, val proposals: List<String>, val margin: Double)
+
+    fun guessed(typed: String, prev: String? = null, learned: Learned? = null, most: Int = 3, alive: () -> Boolean = { true }): Guess {
         val ranked = scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }
         val sure = sureOf(ranked, typed)
-        return if (sure != null) Pair(sure, emptyList()) else Pair(null, ranked.filter { it.value >= MIN_SCORE }.take(most).map { shaped(it.key, typed) })
+        val margin = (ranked.firstOrNull()?.value ?: 0.0) - (ranked.getOrNull(1)?.value ?: 0.0)
+        return if (sure != null) Guess(sure, emptyList(), margin)
+        else Guess(null, ranked.filter { it.value >= MIN_SCORE }.take(most).map { shaped(it.key, typed) }, margin)
+    }
+
+    /**
+     * The word just ended, [typed], has a sure correction [fixed], but [ahead] letters of the
+     * next word were typed while it was looked for. Rewriting a word behind the finger is what
+     * makes « words appear » for a fast typist, so from two letters ahead only a near-certain
+     * fix goes through: the same letters with their accents put back, or, on a word of four
+     * letters or more, a single letter that was the key right beside, the fix far ahead of any
+     * other ([margin]). A real word, or one this person uses, is never rewritten at all.
+     */
+    fun mayFixBehind(typed: String, fixed: String, ahead: Int, margin: Double, learned: Learned? = null): Boolean {
+        if (isWord(typed) || learned?.knows(typed) == true) return false
+        if (ahead <= 1) return true
+        val w = norm(typed)
+        val c = norm(fixed)
+        if (fold(w) == fold(c)) return true
+        if (w.length < 4 || w.length != c.length || margin < BEHIND_GAP) return false
+        val diff = w.indices.filter { w[it] != c[it] }
+        if (diff.size != 1) return false
+        val i = diff[0]
+        val base = fold(c[i].toString()).firstOrNull() ?: return false
+        return base in neighbours(w[i])
     }
 
     private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String): String? {
@@ -101,7 +135,14 @@ class Speller private constructor(private val words: Array<String>, private val 
         val c = first.key
         if (fold(c).firstOrNull() != fold(w).firstOrNull()) return null
         if (w.length < 4 && c.length == w.length) return null // « oki », « pk »: too short to be sure of a key beside
-        if (edits(w, all = false).none { it.first == c && it.second <= 2.5 }) return null
+        val slip = edits(w, all = false).filter { it.first == c }.minOfOrNull { it.second } ?: return null
+        if (slip > 2.5) return null
+        // Written without asking: a word of the dictionary only. One of the person's own (learned) is offered,
+        // never written by itself (a slip learned by mistake would then come back on its own).
+        val f = frequency(c)
+        if (f < 0) return null
+        // The word before ([Learned.follows]) may tip a close call, never make a rarer word sure on its own.
+        if (f - slip < SURE - PAIR_HELP) return null
         return shaped(c, typed)
     }
 
@@ -274,6 +315,12 @@ class Speller private constructor(private val words: Array<String>, private val 
         /** Written at once, without asking: this likely at least, and this far ahead of the next one. */
         private const val SURE = 13.0
         private const val SURE_GAP = 4.0
+
+        /** How much the word before can lift a word towards [SURE] (no more: a rarer word is only offered). */
+        private const val PAIR_HELP = 2.0
+
+        /** Rewritten behind the finger (letters of the next word already typed): this far ahead of the next word at least. */
+        private const val BEHIND_GAP = 8.0
 
         /** A word the person uses counts as a common one. */
         private const val LEARNED_FREQ = 14.0

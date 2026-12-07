@@ -9,6 +9,7 @@ import app.wuos.home.Prefs
 import app.wuos.keyboard.ColourMode
 import app.wuos.keyboard.KeyboardChoice
 import app.wuos.keyboard.KeyboardStyle
+import app.wuos.keyboard.Particles
 
 /**
  * Where WuPad stands in Android: switched on in the list of keyboards
@@ -59,10 +60,11 @@ object Setup {
 
     /**
      * The first time (no keyboard.json yet): the « Patounes » style in its own colours,
-     * written before the keyboard ever opens, so it shows from the very first try.
+     * written before the keyboard ever opens, so it shows from the very first try. Its effects
+     * « Léger »: kindest to a mid-range phone typing fast (a choice already saved is never touched).
      */
     fun firstLook(context: Context) {
         if (java.io.File(context.filesDir, "keyboard.json").exists()) return
-        KeyboardChoice.save(context, KeyboardChoice(style = KeyboardStyle.PAWS, colours = ColourMode.ORIGINAL))
+        KeyboardChoice.save(context, KeyboardChoice(style = KeyboardStyle.PAWS, colours = ColourMode.ORIGINAL, particles = Particles.LOW))
     }
 }

@@ -31,8 +31,15 @@ class Learned {
     /** One of the person's own words starts with [start] (their names, their words: never « corrected » away). */
     @Synchronized fun starts(start: String): Boolean {
         val k = key(start)
-        return k.isNotEmpty() && seen.any { (w, s) -> s.count >= LEARNED && w.startsWith(k) }
+        if (k.isEmpty()) return false
+        // Asked for each key near the finger at every touch: a sorted list of the learned words,
+        // made again only after a change, instead of a walk through up to 3000 entries each time.
+        val sorted = learnedSorted ?: java.util.TreeSet(seen.filterValues { it.count >= LEARNED }.keys).also { learnedSorted = it }
+        return sorted.ceiling(k)?.startsWith(k) == true
     }
+
+    /** The learned words' keys, sorted, for [starts]; null once anything changes (made again when next asked). */
+    private var learnedSorted: java.util.TreeSet<String>? = null
 
     /** The learned word as the person writes it (« Android »), or null. */
     @Synchronized fun form(word: String): String? = seen[key(word)]?.takeIf { it.count >= LEARNED }?.form
@@ -46,6 +53,7 @@ class Learned {
         s.form = word
         s.count++
         trim()
+        learnedSorted = null
         dirty = true
     }
 
@@ -58,13 +66,14 @@ class Learned {
         s.form = word
         s.count = maxOf(s.count + 1, LEARNED - 1)
         trim()
+        learnedSorted = null
         dirty = true
     }
 
     /** [word] was a slip (its proposal was taken): not counted towards learning it. */
     @Synchronized fun slip(word: String) {
         val s = seen[key(word)] ?: return
-        if (s.count < LEARNED) { seen.remove(key(word)); dirty = true }
+        if (s.count < LEARNED) { seen.remove(key(word)); learnedSorted = null; dirty = true }
     }
 
     /** [word] typed just after [prev]. */
@@ -84,11 +93,12 @@ class Learned {
     @Synchronized fun forget(word: String) {
         val k = key(word)
         seen.remove(k)
+        learnedSorted = null
         pairs.keys.removeAll { it.substringBefore(' ') == k || it.substringAfter(' ') == k }
         dirty = true
     }
 
-    @Synchronized fun clear() { seen.clear(); pairs.clear(); dirty = true }
+    @Synchronized fun clear() { seen.clear(); pairs.clear(); learnedSorted = null; dirty = true }
 
     /** The words not yet learned go first when there are too many. */
     private fun trim() {
@@ -105,6 +115,7 @@ class Learned {
 
     @Synchronized fun replaceWith(other: Learned) {
         seen.clear(); seen.putAll(other.seen)
+        learnedSorted = null
         pairs.clear(); pairs.putAll(other.pairs)
         dirty = false
     }
@@ -112,6 +123,7 @@ class Learned {
     /** [other]'s words and pairs added to these (the higher count kept when both know one): nothing lost on either side. */
     @Synchronized fun absorb(other: Learned) {
         other.seen.forEach { (k, v) -> val mine = seen[k]; if (mine == null || mine.count < v.count) seen[k] = v }
+        learnedSorted = null
         other.pairs.forEach { (k, n) -> if ((pairs[k] ?: 0) < n) pairs[k] = n }
         dirty = true
     }

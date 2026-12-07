@@ -108,7 +108,10 @@ data class KeyboardChoice(
     companion object {
         private fun store(context: Context) = JsonStore(context, "keyboard.json", serializer())
         fun load(context: Context): KeyboardChoice {
-            val saved = store(context).load() ?: return KeyboardChoice()
+            // Nothing chosen yet (a new install, WuPad on its own): the light effects, kindest to a mid-range
+            // phone typing fast. Only here: a saved choice keeps whatever it holds, including the older
+            // « Moyen » default it was written with (not written in the file, so the field's default stays).
+            val saved = store(context).load() ?: return KeyboardChoice(particles = Particles.LOW)
             return saved.migrated().also { if (it != saved) save(context, it) }
         }
         fun save(context: Context, choice: KeyboardChoice) = store(context).save(choice)

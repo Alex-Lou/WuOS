@@ -4,6 +4,8 @@
     <!-- Only to look for a newer WuPad (apps.memocat.fr) and MemoChat's kaomoji list (memocat.fr).
          What is typed never leaves the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The update check waits for a network (a job): Android requires this for it, else it is never scheduled -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Its own updates: downloaded, checked, then installed through Android (asked once). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
