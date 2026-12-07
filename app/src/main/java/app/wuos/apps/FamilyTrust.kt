@@ -34,6 +34,8 @@ object FamilyTrust {
         "app.kitnnote.notes" to "14:11:4B:5B:57:C5:33:EA:FF:48:5F:24:CB:14:35:51:75:62:56:20:54:FE:16:04:11:FB:2B:2A:65:03:FE:73",
         // Checked on their releases v0.1.0 to today: always this one.
         "io.patotube.app" to PATO_RPSLS,
+        // WuCiné's own key (CN=WuCine, O=CybWu), checked by apksigner on its CI build.
+        "app.wucine" to "5F:25:A2:EA:81:C3:50:1B:87:C4:F0:DC:02:E9:AE:77:53:0F:AB:D1:B0:1F:8C:FC:15:40:BC:E7:D9:98:D0:5C",
         "com.alex.rpsls" to PATO_RPSLS,
     )
 

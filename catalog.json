@@ -9,6 +9,7 @@
     { "name": "Lumo", "pkg": "app.lumo", "repo": "MemoPlay" },
     { "name": "Patotube", "pkg": "io.patotube.app", "repo": "Patotube" },
     { "name": "RPSLS", "pkg": "com.alex.rpsls", "repo": "rpsls" },
-    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "nyx-releases", "asset": "^Nyx\\.apk$" }
+    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "nyx-releases", "asset": "^Nyx\\.apk$" },
+    { "name": "WuCiné", "pkg": "app.wucine", "repo": "WuCine", "icon": "https://apps.memocat.fr/wucine/icon.png" }
   ]
 }

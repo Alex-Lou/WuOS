@@ -123,6 +123,7 @@ class CatalogTest {
         assertEquals("wuos", Catalog.folderOf("WuOS"))
         assertEquals("foldup", Catalog.folderOf("Fold-Up"))
         assertEquals("kitnnote", Catalog.folderOf("Kit-nNote"))
+        assertEquals("wucine", Catalog.folderOf("WuCiné")) // accents dropped: a plain folder name
         assertEquals("memochat", Catalog.folderOf("MemoChat"))
     }
 

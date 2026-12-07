@@ -128,8 +128,9 @@ object Catalog {
         return Release(tag, SITE + link.groupValues[1], at)
     }
 
-    /** An app's folder on our server: its name in lower case, letters and digits only (Fold-Up → foldup). */
-    fun folderOf(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
+    /** An app's folder on our server: its name in lower case, accents dropped, letters and digits only (Fold-Up → foldup, WuCiné → wucine). */
+    fun folderOf(name: String): String =
+        java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD).filter { it in 'a'..'z' || it in '0'..'9' }
 
     /**
      * An app's latest.json on our server (`{ "version": "0.1.25", "build": 25,
