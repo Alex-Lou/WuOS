@@ -69,7 +69,7 @@ import java.util.Locale
  * all, nothing runs; on, it runs only while the home is seen, and pauses in power saving.
  */
 @Composable
-fun WeatherWindow(prefs: WeatherPrefs, modifier: Modifier = Modifier) {
+fun WeatherWindow(prefs: WeatherPrefs, size: app.wuos.home.HomeFlow.Size = app.wuos.home.HomeFlow.Size.WIDE, modifier: Modifier = Modifier) {
     val town = prefs.town
     if (!prefs.on || town == null) return
     val context = LocalContext.current
@@ -88,7 +88,7 @@ fun WeatherWindow(prefs: WeatherPrefs, modifier: Modifier = Modifier) {
     val island = Weather.isIsland(town, prefs.landscape)
     val night = hour < 6.5 || hour > 19.5
     Column(modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-        Frame(Modifier.semantics { contentDescription = "La fenêtre météo de ${town.name} : touche pour la voir en grand" }.clickable(role = Role.Button) { big = true }) {
+        Frame(when (size) { app.wuos.home.HomeFlow.Size.SMALL -> 120.dp; app.wuos.home.HomeFlow.Size.BIG -> 290.dp; else -> 190.dp }, Modifier.semantics { contentDescription = "La fenêtre météo de ${town.name} : touche pour la voir en grand" }.clickable(role = Role.Button) { big = true }) {
             Scene(big = false, active = active && !big, look = Look(hour, kind, island, prefs.pixel), Modifier.fillMaxSize())
         }
         Text(f?.let { Weather.line(it.hours, now, night) } ?: "La météo arrive…", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 2.dp, top = 10.dp))
@@ -104,11 +104,11 @@ private data class Look(val hour: Double, val kind: Kind, val island: Boolean, v
 
 /** The window: a wooden frame, two glazing bars, a sill; the world behind. */
 @Composable
-private fun Frame(modifier: Modifier, content: @Composable () -> Unit) {
+private fun Frame(height: androidx.compose.ui.unit.Dp, modifier: Modifier, content: @Composable () -> Unit) {
     val wood = Brush.verticalGradient(listOf(Color(0xFF6B4A31), Color(0xFF45301F)))
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(wood).border(1.dp, Color(0x33000000), RoundedCornerShape(22.dp)).padding(10.dp)) {
-            Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B2140))) {
+            Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B2140))) {
                 content()
                 Canvas(Modifier.fillMaxSize()) {
                     val bar = 8.dp.toPx()

@@ -5,6 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import app.wuos.home.HomeFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -149,6 +155,9 @@ fun HomeScreen(
     val iconPx = with(androidx.compose.ui.platform.LocalDensity.current) { LocalTileSizes.current.icon.toPx() to 4.dp.toPx() }
     val mikoApps = { mikoApps(homeCarry, where[0], iconPx) }
     var askPasswords by remember { mutableStateOf(false) }
+    // The widget being arranged (its handle and its ×), until a tap elsewhere.
+    var editWidget by remember { mutableStateOf<String?>(null) }
+    val editNow by androidx.compose.runtime.rememberUpdatedState(editWidget)
     val mikoNow by androidx.compose.runtime.rememberUpdatedState(mikoOn)
     val sceneNow by androidx.compose.runtime.rememberUpdatedState(sceneOn)
     // The scene sees nothing of the home: where its apps and its dock are (sent when they move), and where he is, ten times a second.
@@ -236,6 +245,7 @@ fun HomeScreen(
                 }
                 detectTapGestures(
                     onTap = { at ->
+                        if (editNow != null) { editWidget = null; return@detectTapGestures }
                         // The scene's companion hears the tap (he reacts if it was on him); the rest goes on as before.
                         if (sceneNow) where[1]?.takeIf { it.isAttached }?.localToWindow(at)?.let { app.wuos.ui.companion.SceneCompanion.tap(it) }
                         if (!onMiko(at) && corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true
@@ -319,11 +329,8 @@ fun HomeScreen(
         Column(Modifier.weight(1f).onGloballyPositioned { edges.rect = it.boundsInRoot() }.verticalScroll(scroll).padding(horizontal = 16.dp).padding(top = 12.dp)) {
             if (onBecomeHome != null) BecomeHome(onBecomeHome, onLater)
             FreshApp(model, onAppMenu)
-            Widgets(model, resumed, onSecurity)
-            Favorites(model, onAppMenu)
-            if (model.prefs.showFrequent) Frequent(model, onAppMenu)
-            FreeZone(model, onAppMenu)
-            Categories(model, onAppMenu)
+            // Widgets and sections in her order; a widget is lifted with a long press, moved, resized, hidden.
+            Flow(model, resumed, onSecurity, onAppMenu, editWidget) { editWidget = it }
             Spacer(Modifier.height(12.dp))
         }
         val carry = LocalCarry.current
@@ -648,7 +655,7 @@ private fun AgendaCard(resumed: Int, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
+private fun Flow(model: WuModel, resumed: Int, onSecurity: () -> Unit, onAppMenu: (String) -> Unit, editing: String?, onEdit: (String?) -> Unit) {
     val context = LocalContext.current
     val prefs = model.prefs
     val alarm = remember(resumed) { Device.nextAlarm(context) }
@@ -660,52 +667,188 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
     val snoozing = snooze?.takeIf { it.untilMillis > now }
     val used = remember(resumed) { Device.storageUsed() }
     val h24 = is24h()
+    // No alarm set: no alarm card (nothing to show).
+    val showAlarm = prefs.showAlarm && (alarm != null || snoozing != null)
+    val shown = { id: String ->
+        when (id) {
+            HomeFlow.WEATHER -> prefs.weather.on && prefs.weather.town != null
+            HomeFlow.WORD -> prefs.showWord
+            HomeFlow.AGENDA -> prefs.showAgenda
+            HomeFlow.SECURITY -> prefs.showSecurity && model.security.admin
+            HomeFlow.ALARM -> showAlarm
+            HomeFlow.STORAGE -> prefs.showStorage
+            HomeFlow.FREQUENT -> prefs.showFrequent
+            else -> true
+        }
+    }
+    val sizeOf = { id: String -> HomeFlow.sizeOf(prefs.widgetSizes, id) }
+    // Moving one: the order lives here while the finger moves, saved when it lets go.
+    var order by remember(prefs.homeOrder) { mutableStateOf(HomeFlow.order(prefs.homeOrder)) }
+    var lifted by remember { mutableStateOf<String?>(null) }
+    var dy by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val bounds = remember { mutableMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun drag(id: String, by: Float) {
+        dy += by
+        val me = bounds[id] ?: return
+        val visible = order.filter(shown)
+        val i = visible.indexOf(id)
+        val next = visible.getOrNull(i + 1)?.let { n -> bounds[n]?.let { n to it } }
+        val prev = visible.getOrNull(i - 1)?.let { p -> bounds[p]?.let { p to it } }
+        val center = me.center.y + dy
+        if (next != null && center > next.second.center.y) { order = HomeFlow.move(order, id, order.indexOf(next.first)); dy -= next.second.center.y - me.center.y; bounds[id] = me.translate(0f, next.second.center.y - me.center.y) }
+        else if (prev != null && center < prev.second.center.y) { order = HomeFlow.move(order, id, order.indexOf(prev.first)); dy += me.center.y - prev.second.center.y; bounds[id] = me.translate(0f, prev.second.center.y - me.center.y) }
+    }
+    fun drop() { lifted = null; dy = 0f; if (order != HomeFlow.order(prefs.homeOrder)) model.updatePrefs(model.prefs.copy(homeOrder = order)) }
+    fun resize(id: String, step: Int) { val next = HomeFlow.resized(id, sizeOf(id), step); if (next != sizeOf(id)) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); model.updatePrefs(model.prefs.copy(widgetSizes = model.prefs.widgetSizes + (id to next.name))) } }
+    fun hide(id: String) {
+        val p = model.prefs
+        onEdit(null)
+        model.updatePrefs(when (id) {
+            HomeFlow.WEATHER -> p.copy(weather = p.weather.copy(on = false))
+            HomeFlow.WORD -> p.copy(showWord = false)
+            HomeFlow.AGENDA -> p.copy(showAgenda = false)
+            HomeFlow.SECURITY -> p.copy(showSecurity = false)
+            HomeFlow.ALARM -> p.copy(showAlarm = false)
+            HomeFlow.STORAGE -> p.copy(showStorage = false)
+            else -> p
+        })
+    }
 
-    // The weather window (off: nothing composed, nothing runs).
-    app.wuos.weather.WeatherWindow(prefs.weather)
-
-    // The word of the day: read again each time the home comes back (it changes with the moment of the day).
-    if (prefs.showWord) {
-        val word = remember(resumed) { Words.of(LocalDateTime.now()) }
-        WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-            Column {
-                MonoLabel("Mot du jour")
-                Text(word, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 4.dp))
+    @Composable
+    fun Widget(id: String, modifier: Modifier) {
+        val size = sizeOf(id)
+        WidgetFrame(
+            id, editing == id, lifted == id, if (lifted == id) dy else 0f, HomeFlow.sizes(id).size > 1,
+            onLift = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onEdit(id); lifted = id },
+            onDrag = { drag(id, it) }, onDrop = { drop() }, onResize = { resize(id, it) }, onHide = { hide(id) },
+            modifier = modifier.onGloballyPositioned { bounds[id] = it.boundsInRoot() },
+        ) {
+            when (id) {
+                HomeFlow.WEATHER -> app.wuos.weather.WeatherWindow(prefs.weather, size)
+                // The word of the day: read again each time the home comes back (it changes with the moment of the day).
+                HomeFlow.WORD -> {
+                    val word = remember(resumed) { Words.of(LocalDateTime.now()) }
+                    WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                        Column {
+                            MonoLabel("Mot du jour")
+                            Text(word, color = Wu.text, fontFamily = Fonts.body, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 4.dp), maxLines = if (size == HomeFlow.Size.SMALL) 4 else Int.MAX_VALUE)
+                        }
+                    }
+                }
+                HomeFlow.AGENDA -> AgendaCard(resumed) { model.open(context, Family.AGENDA) }
+                HomeFlow.SECURITY -> SecurityWidget(model.security, onSecurity)
+                HomeFlow.ALARM -> WuCard(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    onClick = {
+                        val show = alarm?.show
+                        if (show != null) runCatching { show.send() } else model.open(context, Family.CLOCK)
+                    },
+                ) {
+                    if (snoozing != null) SnoozeCard(snoozing, now, h24) else Column {
+                        MonoLabel("Prochain réveil")
+                        Text(
+                            alarm?.let { timeOf(it.atMillis, h24) + if (h24) "" else " " + amPm(it.atMillis) } ?: "—",
+                            color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Text(alarm?.let { dayOf(it.atMillis) } ?: "aucun réveil", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+                    }
+                }
+                HomeFlow.STORAGE -> WuCard(Modifier.fillMaxWidth().padding(bottom = 10.dp), onClick = { model.open(context, Family.FILES) }) {
+                    Column {
+                        MonoLabel("Stockage")
+                        Text("${(used * 100).toInt()} %", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp, modifier = Modifier.padding(top = 4.dp))
+                        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(Wu.elev3)) {
+                            Box(Modifier.fillMaxWidth(used.coerceIn(0f, 1f)).height(5.dp).clip(CircleShape).background(Wu.tealGlow))
+                        }
+                    }
+                }
             }
         }
     }
 
-    if (prefs.showAgenda) AgendaCard(resumed) { model.open(context, Family.AGENDA) }
-
-    if (prefs.showSecurity && model.security.admin) SecurityWidget(model.security, onSecurity)
-
-    // No alarm set: no alarm card (nothing to show).
-    val showAlarm = prefs.showAlarm && (alarm != null || snoozing != null)
-    if (showAlarm || prefs.showStorage) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (showAlarm) WuCard(
-            Modifier.weight(1f),
-            onClick = {
-                val show = alarm?.show
-                if (show != null) runCatching { show.send() } else model.open(context, Family.CLOCK)
-            },
-        ) {
-            if (snoozing != null) SnoozeCard(snoozing, now, h24) else Column {
-                MonoLabel("Prochain réveil")
-                Text(
-                    alarm?.let { timeOf(it.atMillis, h24) + if (h24) "" else " " + amPm(it.atMillis) } ?: "—",
-                    color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Text(alarm?.let { dayOf(it.atMillis) } ?: "aucun réveil", color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
+    for (row in HomeFlow.rows(order, shown, sizeOf)) {
+        val first = row.first()
+        if (!HomeFlow.isWidget(first)) Box(Modifier.fillMaxWidth().onGloballyPositioned { bounds[first] = it.boundsInRoot() }) {
+            when (first) {
+                HomeFlow.FAVORITES -> Favorites(model, onAppMenu)
+                HomeFlow.FREQUENT -> Frequent(model, onAppMenu)
+                HomeFlow.FREE -> FreeZone(model, onAppMenu)
+                HomeFlow.SHELVES -> Categories(model, onAppMenu)
             }
+        } else if (row.size == 1 && sizeOf(first) != HomeFlow.Size.SMALL) Widget(first, Modifier.fillMaxWidth())
+        else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (id in row) Widget(id, Modifier.weight(1f))
+            if (row.size == 1) Spacer(Modifier.weight(1f))
         }
-        if (prefs.showStorage) WuCard(Modifier.weight(1f), onClick = { model.open(context, Family.FILES) }) {
-            Column {
-                MonoLabel("Stockage")
-                Text("${(used * 100).toInt()} %", color = Wu.text, fontFamily = Fonts.digits, fontWeight = FontWeight.Bold, fontSize = 26.sp, modifier = Modifier.padding(top = 4.dp))
-                Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(Wu.elev3)) {
-                    Box(Modifier.fillMaxWidth(used.coerceIn(0f, 1f)).height(5.dp).clip(CircleShape).background(Wu.tealGlow))
+    }
+}
+
+/**
+ * A widget on the home, as she arranges it: a long press lifts it (it follows the finger, the others make
+ * room); once set down it shows its outline, a handle at its corner (drag it: one size bigger or smaller,
+ * snapped) and a × (hide it); a tap elsewhere ends it.
+ */
+@Composable
+private fun WidgetFrame(
+    id: String, editing: Boolean, lifted: Boolean, dy: Float, resizable: Boolean,
+    onLift: () -> Unit, onDrag: (Float) -> Unit, onDrop: () -> Unit, onResize: (Int) -> Unit, onHide: () -> Unit,
+    modifier: Modifier, content: @Composable () -> Unit,
+) {
+    val lift by androidx.compose.runtime.rememberUpdatedState(onLift)
+    val move by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val drop by androidx.compose.runtime.rememberUpdatedState(onDrop)
+    Box(
+        modifier
+            .zIndex(if (lifted) 2f else 0f)
+            .graphicsLayer { translationY = dy; val s = if (lifted) 1.03f else 1f; scaleX = s; scaleY = s; shadowElevation = if (lifted) 18f else 0f }
+            .pointerInput(id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    // A long press, still: it's hers to move (a tap, or a scroll, goes on to what's under)
+                    val notLong = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val c = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                            if (!c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                        }
+                        @Suppress("UNREACHABLE_CODE") true
+                    }
+                    if (notLong != null) return@awaitEachGesture
+                    lift()
+                    try {
+                        while (true) {
+                            val c = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            c.consume()
+                            if (!c.pressed) break
+                            move(c.position.y - c.previousPosition.y)
+                        }
+                    } finally { drop() }
                 }
+            },
+    ) {
+        content()
+        if (editing && !lifted) {
+            Box(Modifier.matchParentSize().padding(bottom = 10.dp).border(2.dp, Wu.teal, RoundedCornerShape(18.dp)))
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(4.dp).size(34.dp).clip(CircleShape).background(Wu.elev3).border(1.dp, Wu.teal, CircleShape)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onHide).semantics { contentDescription = "Masquer ce widget" },
+                contentAlignment = Alignment.Center,
+            ) { Text("×", color = Wu.text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            if (resizable) {
+                val step = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(bottom = 14.dp, end = 4.dp).size(34.dp).clip(CircleShape).background(Wu.teal)
+                        .semantics { contentDescription = "Changer la taille : tire vers le bas à droite pour l'agrandir" }
+                        .pointerInput(id) {
+                            var acc = 0f
+                            detectDragGestures(onDragStart = { acc = 0f }) { change, d ->
+                                change.consume(); acc += d.x + d.y
+                                if (acc > step) { onResize(+1); acc = 0f } else if (acc < -step) { onResize(-1); acc = 0f }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Text("⤡", color = Wu.onTeal, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }

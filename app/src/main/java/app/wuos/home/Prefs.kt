@@ -31,6 +31,10 @@ data class Prefs(
     val companion: String? = null,
     /** The weather window on the home (Personnaliser › Widgets › Météo): off until switched on and a town chosen. */
     val weather: app.wuos.weather.WeatherPrefs = app.wuos.weather.WeatherPrefs(),
+    /** The home's flow in her order (widgets moved between sections): [HomeFlow]'s ids. Empty: as by default. */
+    val homeOrder: List<String> = emptyList(),
+    /** Each widget's size, snapped ([HomeFlow.Size] names): missing, its own. */
+    val widgetSizes: Map<String, String> = emptyMap(),
     /** Hands instead of digits (the ⇄ button on the home). */
     val analogClock: Boolean = false,
     val bigIcons: Boolean = false,
