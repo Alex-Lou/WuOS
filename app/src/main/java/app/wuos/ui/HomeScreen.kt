@@ -127,6 +127,8 @@ fun HomeScreen(
     onSearch: () -> Unit = onOpenDrawers,
 ) {
     val context = LocalContext.current
+    // The category opened as a drop of water (see ShelfDrop).
+    val shelfDrop = remember { ShelfDrop() }
     // The discreet cross to leave WuOS, for a few seconds after three quick taps just under the wolf (top right).
     var showQuit by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
@@ -330,7 +332,9 @@ fun HomeScreen(
             if (onBecomeHome != null) BecomeHome(onBecomeHome, onLater)
             FreshApp(model, onAppMenu)
             // Widgets and sections in her order; a widget is lifted with a long press, moved, resized, hidden.
-            Flow(model, resumed, onSecurity, onAppMenu, editWidget) { editWidget = it }
+            androidx.compose.runtime.CompositionLocalProvider(LocalShelfDrop provides shelfDrop) {
+                Flow(model, resumed, onSecurity, onAppMenu, editWidget) { editWidget = it }
+            }
             Spacer(Modifier.height(12.dp))
         }
         val carry = LocalCarry.current
@@ -348,6 +352,8 @@ fun HomeScreen(
         Dock(model, onAppMenu)
     }
     if (mikoOn) app.wuos.ui.companion.CompanionWear(miko, mikoApps, Modifier.matchParentSize())
+    // A category opened as a drop, over all the home.
+    ShelfDropFor(model, onAppMenu, shelfDrop)
     }
     if (askPasswords) androidx.compose.material3.AlertDialog(
         onDismissRequest = { askPasswords = false },
@@ -1097,7 +1103,10 @@ private fun Categories(model: WuModel, onAppMenu: (String) -> Unit) {
     val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
     val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
     val fronts = drawerFronts(model, shelves, rest)
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val drop = LocalShelfDrop.current
+    val open = drop.opened?.id
+    // Where each card is: the drop swells from it.
+    val cards = remember { mutableMapOf<String, androidx.compose.ui.geometry.Rect>() }
     fun appsOf(id: String): List<String> = when (id) {
         OURS -> model.ours.map { it.pkg }.filter { model.isInstalled(it) }
         REST -> rest.map { it.pkg }
@@ -1123,8 +1132,9 @@ private fun Categories(model: WuModel, onAppMenu: (String) -> Unit) {
                                 .border(if (over == f.id) 2.dp else 1.dp, if (lit) f.color else Wu.line, shape)
                                 // A place to put an app away (not « Applications »: ours stay there).
                                 .then(if (f.id != OURS) Modifier.onGloballyPositioned { carry.shelves[f.id] = it } else Modifier)
-                                .clickable(onClickLabel = if (open == f.id) "Fermer ${f.name}" else "Ouvrir ${f.name}", role = Role.Button) {
-                                    open = if (open == f.id) null else f.id
+                                .onGloballyPositioned { cards[f.id] = it.boundsInRoot() }
+                                .clickable(onClickLabel = "Ouvrir ${f.name}", role = Role.Button) {
+                                    cards[f.id]?.let { drop.open(f.id, it) }
                                 }
                                 .padding(10.dp),
                         ) {
@@ -1151,22 +1161,26 @@ private fun Categories(model: WuModel, onAppMenu: (String) -> Unit) {
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            val o = fronts.firstOrNull { it.id == open }
-            if (o != null) {
-                val shape = RoundedCornerShape(18.dp)
-                Column(Modifier.fillMaxWidth().clip(shape).background(Wu.front).border(1.dp, o.color.copy(alpha = 0.45f), shape).padding(12.dp)) {
-                    Text(o.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-                    when (o.id) {
-                        OURS -> OurApps(model, onAppMenu)
-                        REST -> AppsGrid(model, rest, onAppMenu)
-                        else -> AppsGrid(
-                            model, shelves.firstOrNull { it.drawer.id == o.id }?.apps.orEmpty(), onAppMenu,
-                            empty = "Vide pour l'instant : glisse une app sur sa carte pour la ranger ici.",
-                            onReorder = { model.update(app.wuos.home.reorderDrawer(model.layout, o.id, it)) },
-                        )
-                    }
-                }
-            }
+        }
+    }
+}
+
+/** The category open as a drop (ShelfDrop): its apps in full size, as in the drawers. */
+@Composable
+private fun ShelfDropFor(model: WuModel, onAppMenu: (String) -> Unit, drop: ShelfDrop) {
+    if (drop.opened == null) return
+    val shelves = remember(model.layout, model.apps) { shelves(model.layout, model.apps) }
+    val rest = remember(model.layout, model.apps) { rest(model.layout, model.apps, model.ourPackages) }
+    val fronts = drawerFronts(model, shelves, rest)
+    ShelfDropLayer(drop, front = { id -> fronts.firstOrNull { it.id == id } }) { o ->
+        when (o.id) {
+            OURS -> OurApps(model, onAppMenu)
+            REST -> AppsGrid(model, rest, onAppMenu)
+            else -> AppsGrid(
+                model, shelves.firstOrNull { it.drawer.id == o.id }?.apps.orEmpty(), onAppMenu,
+                empty = "Vide pour l'instant : glisse une app sur sa carte pour la ranger ici.",
+                onReorder = { model.update(app.wuos.home.reorderDrawer(model.layout, o.id, it)) },
+            )
         }
     }
 }
