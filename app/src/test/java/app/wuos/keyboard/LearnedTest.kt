@@ -9,12 +9,15 @@ import org.junit.Test
 class LearnedTest {
     private val fr get() = SpellerTest.fr
 
-    @Test fun learnedTypedTwiceOrKeptOnce() {
+    @Test fun learnedTypedThriceOrKeptTwice() {
         val l = Learned()
         l.typed("Android")
-        assertFalse(l.knows("android"))
+        l.typed("Android")
+        assertFalse(l.knows("android")) // a typo slipping through twice is not learned
         l.typed("Android")
         assertTrue(l.knows("android"))
+        l.kept("Lumo")
+        assertFalse(l.knows("lumo")) // one ⌫ may just be erasing it
         l.kept("Lumo")
         assertTrue(l.knows("lumo"))
         assertEquals(listOf("Android", "Lumo"), l.words())
@@ -29,7 +32,7 @@ class LearnedTest {
     }
 
     @Test fun learnedWordsAreProposedAndNeverCorrected() {
-        val l = Learned().apply { kept("Android") }
+        val l = Learned().apply { kept("Android"); kept("Android") }
         assertEquals("Android", fr.propose("zndroid", learned = l))
         assertNull(fr.propose("android", learned = l))
     }
@@ -44,7 +47,7 @@ class LearnedTest {
     }
 
     @Test fun forgottenAndWrittenBack() {
-        val l = Learned().apply { kept("Lumo"); kept("Android"); pair("mon", "lumo") }
+        val l = Learned().apply { kept("Lumo"); kept("Lumo"); kept("Android"); kept("Android"); pair("mon", "lumo") }
         val back = Learned.read(l.write())
         assertEquals(listOf("Android", "Lumo"), back.words())
         assertEquals(1, back.follows("mon", "Lumo"))

@@ -74,7 +74,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
 
         private fun typeNow(text: String) {
-            forgetProposal() // the next letter: the proposal goes
+            forgetProposal(keepEnding = true) // the next letter: the proposal goes (the last word's correction still comes)
             val ic = currentInputConnection ?: return
             own = true
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
@@ -365,14 +365,13 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
-    /** A word ended (space or mark) and left as typed: learned if not in the dictionary, and its pair. */
+    /**
+     * A word ended (space or mark) and left as typed: its pair. Not in the dictionary: counted
+     * only once its correction is looked for and none sure is found (see [propose]), never before.
+     */
     private fun learn(word: String, prev: String?) {
         val s = speller ?: return
-        if (!s.isWord(word) && !learned.knows(word)) {
-            // Only a word-like one, and not a slip that a proposal would fix (that one is counted, not learned at once).
-            if (word.length >= 2) learned.typed(word)
-            return
-        }
+        if (!s.isWord(word) && !learned.knows(word)) return
         if (prev != null && (s.isWord(prev) || learned.knows(prev))) learned.pair(prev, word)
     }
 
@@ -400,10 +399,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
-    private fun forgetProposal() {
+    private fun forgetProposal(keepEnding: Boolean = false) {
         state.kaomoji = null
         proposing?.cancel()
         proposing = null
+        if (!keepEnding) { ending?.cancel(); ending = null }
         around?.cancel()
         around = null
         state.proposal = null
@@ -422,7 +422,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         val g = grammar.takeIf { end != null && before != null }
         // A word, and no agreement to check: nothing to look for.
         if (g == null && s.isWord(word)) return
-        proposing = scope.launch {
+        // A word ended: its search goes on while the next one is typed (typing fast, it was lost), one at a time.
+        if (end != null) ending?.cancel()
+        val job = scope.launch {
             // Typing fast inside a word: wait for a short pause (each letter would start it all again).
             if (end == null) delay(50)
             val started = System.nanoTime()
@@ -438,7 +440,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 } else (listOfNotNull(agreed) + s.proposals(word, prev, learned, 3) { isActive }).distinct().take(3)
             }
             slow("Correction cherchée (mot de ${word.length} lettres)", started, 250)
+            // Left as typed (no sure correction), not a dictionary word: counted towards learning it.
+            if (end != null && sure == null && !s.isWord(word) && !learned.knows(word)) learned.typed(word)
+            // Letters of the next word typed meanwhile (only those: no other space, no cursor moved).
+            val ahead = if (end != null) typedSince(word + end) ?: return@launch else ""
             sure?.let { fixed ->
+                if (ahead.isNotEmpty()) { fixBehind(word, end!!, fixed, ahead); return@launch }
                 state.proposal = Proposal(word, listOf(fixed), end)
                 typist.accept(fixed)
                 // ⌫ just after: the word as it was typed comes back (and stays).
@@ -446,9 +453,39 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 undo = Undo(word, written, end)
                 return@launch
             }
-            if (found.isEmpty()) return@launch
+            if (found.isEmpty() || ahead.isNotEmpty()) return@launch
             state.proposal = Proposal(word, found, end)
         }
+        if (end != null) ending = job else proposing = job
+    }
+
+    /** The search for the word just ended, not stopped by the next letters. */
+    private var ending: kotlinx.coroutines.Job? = null
+
+    /**
+     * The letters typed after [typed] (« bonjour » then « mo »: "mo"), "" if none, or null
+     * when the text is not that any more (another space, ⌫, the cursor moved).
+     */
+    private fun typedSince(typed: String): String? {
+        if (selecting) return null
+        val before = currentInputConnection?.getTextBeforeCursor(typed.length + 32, 0)?.toString() ?: return null
+        val i = before.lastIndexOf(typed)
+        if (i < 0 || (i > 0 && before[i - 1].isLetter())) return null
+        val ahead = before.substring(i + typed.length)
+        return ahead.takeIf { a -> a.all { it.isLetter() || it == '\'' || it == '’' || it == '-' } }
+    }
+
+    /** The word ended [word]+[end] is now [fixed]+[end], the letters typed since ([ahead]) kept after it as they were. */
+    private fun fixBehind(word: String, end: String, fixed: String, ahead: String) {
+        val ic = currentInputConnection ?: return
+        own = true
+        justBefore = null
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length + end.length + ahead.length, 0)
+        ic.commitText(fixed + end + ahead, 1)
+        ic.endBatchEdit()
+        // The word typed was a slip: not counted towards learning it.
+        if (speller?.isWord(word) != true) learned.slip(word)
     }
 
     /** Our own typing moved the cursor (not a tap, not ⌫): no look at the word around it. */

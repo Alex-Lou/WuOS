@@ -188,22 +188,33 @@ private val GAP_X = 4.dp
 private val GAP_Y = 5.dp
 /** Round keys (almost pebbles). */
 private val RADIUS = 19.dp
+/** How long a finger slid onto another letter stays there before that letter is the one meant. */
+private const val SLIDE_MS = 60L
 
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
     var long = false
     var cursor = false
     var steps = 0
+    /** Where the cursor slide started (on the space bar): its steps counted from there. */
+    var from = 0f
+    /** When the finger first slid off its letter (0: not yet): the other key taken only if it stays there. */
+    var slidAt = 0L
+    var lastX = x
+    var lastY = y
     var done = false
     var job: Job? = null
 }
 
 /**
- * The accents held up above a key, and the one chosen: the first accent at
- * once (held then lifted, E gives é), the others by sliding from [origin].
+ * The accents held up above a key, and the one chosen: the key's own at first
+ * (a thumb lingering while typing fast keeps its letter), an accent by sliding
+ * from [origin] / [originY] (up to the first one, above the key: E gives é).
  */
-private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float, val origin: Float) {
-    var selected by mutableStateOf(1)
+private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float, val origin: Float, val originY: Float) {
+    var selected by mutableStateOf(0)
+    /** The finger left its spot: the choice follows it from now on. */
+    var moved = false
 }
 
 /** A drop where a finger touched: it spreads and fades (the "wet bubble"); [key] the key it fell on (the styles' own effects). */
@@ -289,7 +300,21 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         state.refreshCaps(typist)
     }
 
+    /** A finger slid onto another letter ([Touch.slidAt]) and stayed there long enough: that letter is meant. */
+    fun slideOn(t: Touch) {
+        if (t.slidAt == 0L || System.currentTimeMillis() - t.slidAt < SLIDE_MS) return
+        val hit = Keys.under(placed, t.lastX, t.lastY, liftPx)
+        if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
+            pressed.remove(t.placed)
+            t.placed = hit
+            pressed += hit
+            t.job?.cancel()
+        }
+    }
+
     fun release(t: Touch) {
+        // Still on the letter slid to (no move since): it is the one meant.
+        if (!t.done && !t.long && t.placed?.key?.kind == Kind.CHAR) slideOn(t)
         t.job?.cancel()
         if (t.placed?.key?.kind == Kind.SPACE) state.holding = 0f
         pressed.remove(t.placed)
@@ -346,7 +371,8 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             .onSizeChanged { size = it }
             .pointerInput(placed) {
                 val lift = 5.dp.toPx()
-                val slide = 14.dp.toPx()
+                // A thumb drifting on the space bar while typing fast is still a space: the cursor only past most of a key.
+                val slide = maxOf(14.dp.toPx(), (placed.firstOrNull { it.key.kind == Kind.CHAR }?.width ?: 0f) * 0.8f)
                 val step = 11.dp.toPx()
                 awaitPointerEventScope {
                     while (true) {
@@ -365,8 +391,12 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     if (twin) { touches[c.id] = Touch(null, pos.x, pos.y).also { it.done = true }; c.consume(); continue }
                                     lastDown = Triple(at, pos.x, pos.y)
                                     tap()
-                                    // Typing fast: the key still held is written now, before this one.
-                                    touches.values.filter { !it.done && !it.long && it.placed?.key?.kind == Kind.CHAR }.forEach { release(it) }
+                                    // Typing fast: the keys still held (letters, space, Enter) are written now, before this one,
+                                    // in the order they went down (« bonjour moi », never « bonjourm oi »). Not a space sliding the cursor.
+                                    touches.values.filter { t ->
+                                        val kind = t.placed?.key?.kind
+                                        !t.done && !t.long && !t.cursor && (kind == Kind.CHAR || kind == Kind.SPACE || kind == Kind.ENTER)
+                                    }.forEach { release(it) }
                                     // The letter meant, on the letters: where this person really touches each one (TouchModel),
                                     // and near a border the one that goes on with a word (or starts one).
                                     val hit = if (state.page != Page.LETTERS) Keys.under(placed, pos.x, pos.y, lift) else {
@@ -454,7 +484,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         Kind.CHAR -> {
                                             val choices = Keys.accentsOf(hit.key.text, isUpper(), state.layout)
                                             if (choices.size > 1) t.job = scope.launch {
-                                                delay(320)
+                                                delay(450)
                                                 val k = t.placed ?: return@launch
                                                 t.long = true
                                                 tap()
@@ -463,7 +493,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                                 // The first accent right above the key, the key's own just left of it.
                                                 val left = (k.centerX - cell * 1.5f).coerceIn(0f, maxOf(0f, size.width - width))
                                                 val h = k.height * 0.95f
-                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h, t.x)
+                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h, t.x, t.y)
                                             }
                                         }
                                         else -> {}
@@ -474,12 +504,16 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     val kind = t.placed?.key?.kind
                                     val p = popup
                                     when {
-                                        t.long && p != null -> p.selected = (1 + Math.round((pos.x - p.origin) / p.cell)).coerceIn(0, p.choices.lastIndex)
+                                        t.long && p != null -> {
+                                            if (!p.moved && (Math.abs(pos.x - p.origin) > p.cell * 0.5f || p.originY - pos.y > p.height * 0.3f)) p.moved = true
+                                            if (p.moved) p.selected = (1 + Math.round((pos.x - p.origin) / p.cell)).coerceIn(0, p.choices.lastIndex)
+                                        }
+                                        t.done -> {} // already written (the next key came down): its moves no longer count
                                         kind == Kind.SPACE -> {
                                             val dx = pos.x - t.x
-                                            if (!t.cursor && Math.abs(dx) > slide) { t.cursor = true; t.job?.cancel(); state.holding = 0f }
+                                            if (!t.cursor && Math.abs(dx) > slide) { t.cursor = true; t.from = pos.x; t.job?.cancel(); state.holding = 0f }
                                             if (t.cursor) {
-                                                val steps = (dx / step).toInt()
+                                                val steps = ((pos.x - t.from) / step).toInt()
                                                 if (steps != t.steps) {
                                                     typist.moveCursor(steps - t.steps)
                                                     t.steps = steps
@@ -487,16 +521,13 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                                 }
                                             }
                                         }
-                                        // Sliding to the next key before lifting: that key is meant (a finger rolling as it lands is not a slide).
-                                        kind == Kind.CHAR && !t.long && Keys.slidOff(pos.x - t.x, pos.y - t.y, t.placed?.width ?: 0f) -> {
-                                            val hit = Keys.under(placed, pos.x, pos.y, lift)
-                                            if (hit != null && hit.key.kind == Kind.CHAR && hit != t.placed) {
-                                                pressed.remove(t.placed)
-                                                t.placed = hit
-                                                pressed += hit
-                                                t.job?.cancel()
-                                            }
-                                        }
+                                        // Sliding to the next key before lifting: that key is meant (a finger rolling as it lands is not a slide),
+                                        // once it has stayed there a moment (a thumb dragging as it lifts keeps its letter).
+                                        kind == Kind.CHAR && !t.long -> if (Keys.slidOff(pos.x - t.x, pos.y - t.y, t.placed?.width ?: 0f)) {
+                                            if (t.slidAt == 0L) t.slidAt = System.currentTimeMillis()
+                                            t.lastX = pos.x; t.lastY = pos.y
+                                            slideOn(t)
+                                        } else t.slidAt = 0L
                                     }
                                 }
                             }

@@ -6,7 +6,8 @@ import java.io.File
  * What the keyboard learns of the person, on the phone only (a file of WuOS,
  * never sent, never in passwords: only where the corrector is on):
  *  - their words that are not in the dictionary (« Android », « Lumo »): learned once
- *    kept with ⌫ after a correction, or typed the same way twice. Then never
+ *    typed the same way three times with no correction found, or put back twice with ⌫
+ *    after a correction (or once and typed once more). Then never
  *    corrected, and proposed (zndroid → Android);
  *  - the words they put one after the other (« comme ça »), to choose between two
  *    proposals by the word before. A few common pairs are known from the start.
@@ -39,7 +40,7 @@ class Learned {
     /** The learned words, A to Z. */
     @Synchronized fun words(): List<String> = seen.values.filter { it.count >= LEARNED }.map { it.form }.sortedBy { key(it) }
 
-    /** [word], not in the dictionary, was typed and left as it was. */
+    /** [word], not in the dictionary, was typed and left as it was (no sure correction found for it). */
     @Synchronized fun typed(word: String) {
         val s = seen.getOrPut(key(word)) { Seen(word, 0) }
         s.form = word
@@ -48,11 +49,14 @@ class Learned {
         dirty = true
     }
 
-    /** [word] was put back with ⌫ after a correction: learned at once. */
+    /**
+     * [word] was put back with ⌫ after a correction: nearly learned (typing fast, ⌫ may
+     * also just start erasing it), learned the next time it is kept or left as typed.
+     */
     @Synchronized fun kept(word: String) {
         val s = seen.getOrPut(key(word)) { Seen(word, 0) }
         s.form = word
-        s.count = maxOf(s.count, LEARNED)
+        s.count = maxOf(s.count + 1, LEARNED - 1)
         trim()
         dirty = true
     }
@@ -117,8 +121,8 @@ class Learned {
     }
 
     companion object {
-        /** Typed twice (or kept once with ⌫): learned. */
-        const val LEARNED = 2
+        /** Typed three times (or kept twice with ⌫): learned. A typo slipping through twice is not. */
+        const val LEARNED = 3
         private const val MAX = 3000
         const val FILE = "keyboard_words.txt"
 
