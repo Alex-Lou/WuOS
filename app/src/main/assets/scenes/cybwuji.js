@@ -1,6 +1,6 @@
 /* WuOS — the Cybwuji companions' bodies and lives, from MemoChat, as they are: built with esbuild from
- * Usy2 (commit 15a2a2a) frontend/src/features/messages/cybwuji/companion/ kit.ts, nuage.ts, luna.ts, mochi.ts, bulle.ts
- * (entry: window.CybwujiMakes = { nuage, luna, mochi, bulle }). Not to be edited here: rebuilt from MemoChat. */
+ * Usy2 (commit 28ed1c4) frontend/src/features/messages/cybwuji/companion/ kit.ts, nuage.ts, luna.ts, mochi.ts, bulle.ts, patcher.ts
+ * (entry: window.CybwujiMakes = { nuage, luna, mochi, bulle }, window.CybwujiPatch = patch). Not to be edited here: rebuilt from MemoChat. */
 (() => {
   var __defProp = Object.defineProperty;
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
@@ -60,8 +60,6 @@
   // ../../../../../../home/user/alex-lou/usy2/frontend/src/features/messages/cybwuji/companion/nuage.ts
   var make = (c) => {
     const { g, me, hold, follow, face, wait, until, bit, fx, faceSVG, shadow, perchOf, landY } = c;
-    const say = (_what) => {
-    };
     const PUFF = [[-15, 3, 8.5], [-7, -5, 10], [5, -8, 11], [15, -1, 9.5], [17, 6, 7], [-17, 8, 6.5], [-6, 7, 8.5], [6, 7, 8.5]];
     const puffs = PUFF.map(([ox, oy, r], i) => ({ ox, oy, r, dx: 0, dy: 0, vx: 0, vy: 0, m: 0.5 + i * 37 % 10 / 14 }));
     const S = { puff: new Spring(1, 70, 7), spread: new Spring(1, 20, 7), fade: new Spring(1, 20, 7), bow: new Spring(0, 20, 6), sad: new Spring(0, 20, 7), sq: new Spring(0, 160, 10) };
@@ -86,7 +84,6 @@
       for (let k = 0; k < 2; k++) {
         p = perchOf(bub);
         if (!p) return;
-        say("\u2026 et jette un \u0153il par-dessus");
         yield* driftTo(x + (k ? 18 : -18), p.y - 2, 30, 2.5, 4);
         me.look.x = me.x + (k ? 80 : -80);
         me.look.y = me.y;
@@ -100,7 +97,6 @@
       }
       p = perchOf(bub);
       if (!p) return;
-      say("coucou !");
       face("happy", "laugh");
       yield* driftTo(me.x, p.y - 28, 90, 4, 3);
       bit("coucou", me.x, me.y - 36);
@@ -109,7 +105,6 @@
     }
     const BH = {
       *drift() {
-        say("il d\xE9rive au gr\xE9 du vent");
         face("open", "smile");
         yield* driftTo(rnd(50, g.W - 50), rnd(50, g.GROUND - 80), rnd(30, 50));
         me.look.x = me.x + rnd(-80, 80);
@@ -119,11 +114,9 @@
       *hide() {
         const ps = g.PR.filter((p) => p.right - p.left > 90 && p.y > 40 && p.y < g.GROUND - 60);
         if (!ps.length) return yield* BH.drift();
-        say("timide : il se cache derri\xE8re une bulle");
         yield* hideBehind(pick(ps).el);
       },
       *rain() {
-        say("un coup de blues : il pleut");
         face("closed", "sad");
         S.sad.t = 1;
         S.puff.t = 0.94;
@@ -132,7 +125,6 @@
         Nu.rain = 0;
         S.sad.t = 0;
         S.puff.t = 1;
-        say("\u2026 puis le soleil revient : arc-en-ciel");
         face("happy", "laugh");
         S.bow.t = 1;
         yield* wait(3);
@@ -140,7 +132,6 @@
         face("open", "smile");
       },
       *juggle() {
-        say("il lance sa goutte et la fait rebondir sur sa t\xEAte");
         face("wide", "smile");
         yield* driftTo(clamp(me.x, 60, g.W - 60), clamp(me.y, 150, g.GROUND - 150), 60);
         Object.assign(drop, { alive: true, x: me.x, y: me.y - 14, vx: 0, vy: -320, n: 0 });
@@ -155,7 +146,6 @@
         }
         Nu.juggle = false;
         face("happy", "laugh");
-        say("\u2026 et la laisse filer : plic");
         Nu.tx = me.x + me.face * 40;
         for (let tt = 0; tt < 2.5 && drop.alive; tt += yield) {
           me.look.x = drop.x;
@@ -166,7 +156,6 @@
         Nu.max = 45;
       },
       *puff() {
-        say("il se gonfle\u2026 et pfff");
         face("wide", "o");
         S.puff.t = 1.3;
         yield* wait(1.3);
@@ -178,7 +167,6 @@
         face("open", "smile");
       },
       *sleep() {
-        say("il s'endort et devient brume");
         face("closed", "flat");
         yield* driftTo(clamp(me.x, 40, g.W - 40), g.GROUND - 22, 30);
         S.spread.t = 1.3;
@@ -190,6 +178,7 @@
         yield* driftTo(me.x, me.y - 50, 40);
       }
     };
+    const springs = Object.values(S);
     return {
       life: [["drift", 4], ["hide", 2.2], ["rain", 1.4], ["juggle", 2], ["puff", 1.2]],
       B: BH,
@@ -205,7 +194,7 @@
         me.blush.t = 0;
       },
       step(dt, t) {
-        for (const s of Object.values(S)) s.step(dt);
+        for (const s of springs) s.step(dt);
         drop.sq.step(dt);
         const vx0 = me.vx, vy0 = me.vy;
         if (me.held) follow(dt, 110, 17);
@@ -288,11 +277,9 @@
       },
       hit: (x, y) => puffs.some((p) => Math.hypot(x - (me.x + p.ox + p.dx), y - (me.y + p.oy + p.dy)) < p.r + 4),
       *message(bub) {
-        say("un message : timide, il se cache derri\xE8re");
         yield* hideBehind(bub);
       },
       *typing() {
-        say("elle \xE9crit : il bruine d'impatience");
         face("wide", "smile");
         yield* driftTo(90, g.GROUND - 60, 60);
         Nu.rain = 0.25;
@@ -304,7 +291,6 @@
         face("open", "smile");
       },
       *petted() {
-        say("caress\xE9 : il rosit, un petit arc-en-ciel");
         face("happy", "smile");
         me.blush.t = 1;
         S.bow.t = 0.8;
@@ -318,7 +304,6 @@
       grab() {
         face("wide", "o");
         Nu.shake = 0;
-        say("on le tire : il s'\xE9tire comme du coton");
       },
       drag(x, y, vx, vy) {
         hold.x = x;
@@ -339,13 +324,12 @@
         Nu.tx = me.x + me.vx * 0.4;
         Nu.ty = me.y + me.vy * 0.4;
         if (Nu.angry) {
-          say("il gronde un peu, pleut\u2026 puis se calme");
           Nu.rain = 0.6;
           yield* wait(1.5);
           Nu.rain = 0;
           S.sad.t = 0;
           Nu.angry = false;
-        } else say("l\xE2ch\xE9 : il reprend sa place, tout doux");
+        }
         face("open", "smile");
         yield* wait(1);
       },
@@ -356,8 +340,6 @@
   // ../../../../../../home/user/alex-lou/usy2/frontend/src/features/messages/cybwuji/companion/luna.ts
   var make2 = (c) => {
     const { g, me, hold, follow, face, wait, until, bit, faceSVG, shadow, perchOf } = c;
-    const say = (_what) => {
-    };
     const R = 20, RI = 15.5, K = 54400;
     const S = { psi: new Spring(-Math.PI / 2 + 0.7, 30, 8), d: new Spring(8.5, 30, 8), glow: new Spring(0, 30, 8) };
     const Lm = { mode: "float", tx: 220, ty: 240, th: 0, om: 0, x0: 0, perchEl: null, push: 0, spin: 1, flicked: false };
@@ -411,7 +393,6 @@
     const perchList = () => g.PR.filter((p) => p.right - p.left > 70 && p.y > 60);
     const BH = {
       *drift() {
-        say("elle flotte, r\xEAveuse");
         face("open", "smile");
         yield* floatTo(rnd(50, g.W - 50), rnd(60, g.GROUND - 90), 6);
         me.look.x = me.x + rnd(-80, 80);
@@ -419,7 +400,6 @@
         yield* wait(rnd(1, 2));
       },
       *dream() {
-        say("elle r\xEAvasse");
         face("closed", "smile");
         for (let i = 0; i < 5; i++) {
           bit(pick(["\u2727", "\xB7", "\u2726"]), me.x + rnd(-40, 40), me.y - rnd(20, 50));
@@ -428,7 +408,6 @@
         face("open", "smile");
       },
       *rock() {
-        say("elle se pose sur une bulle et se berce");
         const ps = perchList(), p = ps.length && Math.random() < 0.8 ? pick(ps) : null;
         yield* settle(p, p ? rnd(p.left + 26, p.right - 26) : rnd(50, g.W - 50));
         face("closed", "smile");
@@ -442,7 +421,6 @@
         yield* floatTo(me.x, me.y - 40, 6);
       },
       *planet() {
-        say("elle joue avec sa petite plan\xE8te");
         face("open", "smile");
         for (let tt = 0; tt < 6; tt += yield) {
           me.look.x = me.x + planet.rx;
@@ -459,7 +437,6 @@
         face("open", "smile");
       },
       *phases() {
-        say("elle change de phase");
         face("closed", "smile");
         S.d.t = 16;
         yield* wait(1.6);
@@ -470,7 +447,6 @@
         face("open", "smile");
       },
       *sleep() {
-        say("elle s'endort en se ber\xE7ant");
         const ps = perchList(), p = ps.length ? pick(ps) : null;
         yield* settle(p, p ? rnd(p.left + 26, p.right - 26) : rnd(50, g.W - 50));
         face("closed", "smile");
@@ -483,6 +459,7 @@
         yield* floatTo(me.x, me.y - 40, 6);
       }
     };
+    const springs = Object.values(S);
     return {
       life: [["drift", 4], ["dream", 1.6], ["rock", 2.4], ["planet", 2], ["phases", 1]],
       B: BH,
@@ -498,7 +475,7 @@
         }
       },
       step(dt) {
-        for (const s of Object.values(S)) s.step(dt);
+        for (const s of springs) s.step(dt);
         const vx0 = me.vx;
         if (me.held) follow(dt, 70, 13);
         else if (Lm.mode === "float") {
@@ -576,14 +553,13 @@
         const last = chain[chain.length - 1], prev = chain[chain.length - 2], sa = Math.atan2(last.y - prev.y, last.x - prev.x) / DEG - 90;
         const thread = `<path class="ln thin" d="M${chain.map((p) => n(p.x) + " " + n(p.y)).join(" L")}"/><path class="fl" transform="translate(${n(last.x)} ${n(last.y)}) rotate(${n(sa)}) translate(0 3)" d="M0 -3.4 l1 2.2 2.4 .3 -1.8 1.6 .5 2.4 -2.1 -1.2 -2.1 1.2 .5 -2.4 -1.8 -1.6 2.4 -.3 z"/>`;
         const ps = 1 + planet.rz / 140, px = gm.cx + planet.rx, py = gm.cy + 5 + planet.rz * 0.3;
-        const pl = `<gm transform="translate(${n(px)} ${n(py)}) scale(${n(ps)})"><gm transform="rotate(-16)"><ellipse class="tln" stroke-width="1.4" rx="8" ry="2.3"/></gm><circle class="tln bd" r="4.6"/><circle class="tgl" r="4.6"/><gm transform="rotate(-16)"><path class="tln" stroke-width="1.4" d="M-8 0 A8 2.3 0 0 0 8 0"/></gm></gm>`;
+        const pl = `<g transform="translate(${n(px)} ${n(py)}) scale(${n(ps)})"><g transform="rotate(-16)"><ellipse class="tln" stroke-width="1.4" rx="8" ry="2.3"/></g><circle class="tln bd" r="4.6"/><circle class="tgl" r="4.6"/><g transform="rotate(-16)"><path class="tln" stroke-width="1.4" d="M-8 0 A8 2.3 0 0 0 8 0"/></g></g>`;
         const body = halo + `<path class="ln bd" d="${d}"/><path class="gl" d="${d}"/>` + faceSVG(fc[0], fc[1], { s, gap: 3.4, rot }) + thread;
         const front = planet.rz >= 0;
         return { shadow: shadow(gm.cx, me.y + R, 18), back: front ? "" : pl, rig: body, front: front ? pl : "" };
       },
       hit: (x, y) => Math.hypot(x - me.x, y - me.y) < R + 6,
       *message(bub) {
-        say("un message : \xAB oh \xBB");
         face("wide", "o");
         bit("oh", me.x, me.y - 34);
         const p = perchOf(bub);
@@ -595,7 +571,6 @@
         yield* floatTo(clamp(mid + (me.x < mid ? -30 : 30), 30, g.W - 30), p.y - R - 14, 8);
       },
       *typing() {
-        say("elle \xE9crit : son \xE9toile bat la mesure");
         face("wide", "smile");
         yield* floatTo(90, g.GROUND - 60, 8);
         for (let tt = 0; tt < 3.6; tt += yield) {
@@ -606,7 +581,6 @@
         face("open", "smile");
       },
       *petted() {
-        say("caress\xE9e : elle rosit et brille");
         face("happy", "smile");
         me.blush.t = 1;
         S.glow.t = 1;
@@ -623,7 +597,6 @@
         Lm.mode = "float";
         Lm.perchEl = null;
         face("wide", "o");
-        say("attrap\xE9e : elle flotte au bout du doigt");
       },
       drag(x, y) {
         hold.x = x;
@@ -634,7 +607,6 @@
         me.vy = clamp(me.vy * 0.6, -100, 100);
         Lm.tx = me.x + me.vx * 0.6;
         Lm.ty = me.y - 24;
-        say("l\xE2ch\xE9e : elle remonte doucement, comme un ballon");
         face("open", "smile");
         yield* wait(1.5);
       },
@@ -645,8 +617,6 @@
   // ../../../../../../home/user/alex-lou/usy2/frontend/src/features/messages/cybwuji/companion/mochi.ts
   var make3 = (c) => {
     const { g, me, face, wait, until, bit, faceSVG, shadow, perchOf, landY } = c;
-    const say = (_what) => {
-    };
     const N = 18, rest = [];
     for (let i = 0; i < N; i++) {
       const a = -Math.PI / 2 + i / N * Math.PI * 2, s = Math.sin(a);
@@ -707,7 +677,6 @@
     }
     const BH = {
       *inch() {
-        say("il avance en se tortillant");
         face("open", "cat");
         const p = perchOf(M.perchEl);
         yield* inchTo(p ? rnd(p.left + 24, p.right - 24) : rnd(40, g.W - 40), rnd(22, 34));
@@ -716,7 +685,6 @@
         yield* wait(rnd(0.5, 1.2));
       },
       *flop() {
-        say("il s'\xE9tale, tout mou");
         face("closed", "flat");
         shape(1.38, 0.58, 0.12);
         yield* wait(0.6);
@@ -727,7 +695,6 @@
         yield* wait(0.6);
       },
       *jiggle() {
-        say("il gigote, tout content");
         face("happy", "cat");
         for (let i = 0; i < 8; i++) {
           shape(i % 2 ? 1.14 : 0.9, i % 2 ? 0.86 : 1.12);
@@ -738,7 +705,6 @@
         face("open", "cat");
       },
       *bean() {
-        say("il pousse son haricot");
         face("open", "cat");
         yield* down();
         if (!bean.vis) {
@@ -765,7 +731,6 @@
             me.look.y = bean.y;
           }
         }
-        say("\u2026 et le mange : miam");
         const side = bean.x > M.cx ? -1 : 1;
         yield* inchTo(bean.x + side * 23, 30);
         me.face = -side;
@@ -784,7 +749,6 @@
         shape(1, 1);
         bit("miam", M.cx, M.bottom - 46);
         yield* wait(1);
-        say("pop ! il le recrache");
         face("wide", "o");
         shape(0.9, 1.14);
         const m = mouthPt();
@@ -798,11 +762,9 @@
       },
       *hide() {
         if (!bean.vis) return yield* BH.jiggle();
-        say("il cache son haricot sous lui");
         face("open", "cat");
         yield* down();
         yield* inchTo(bean.x, 26);
-        say("\u2026 et fait l'innocent");
         face("open", "smile");
         me.look.x = M.cx - me.face * 70;
         me.look.y = M.cy - 60;
@@ -824,7 +786,6 @@
         const ps = g.PR.filter((p) => p.right - p.left > 80 && p.y > g.GROUND - 250 && p.y < g.GROUND - 40);
         if (M.perchEl || !ps.length) return yield* BH.inch();
         const p0 = pick(ps), under = clamp((p0.left + p0.right) / 2, 40, g.W - 40);
-        say("il vise une bulle");
         face("wide", "cat");
         yield* inchTo(under + (M.cx < under ? -48 : 48), 34);
         me.face = Math.sign(under - M.cx) || 1;
@@ -835,7 +796,6 @@
         shape(0.88, 1.16);
         const q = perchOf(p0.el);
         if (!q) return;
-        say("boing !");
         jumpTo(under, q.y, 34);
         yield* wait(0.2);
         shape(1, 1);
@@ -846,11 +806,9 @@
         if (!r) return;
         const dir = Math.random() < 0.5 ? -1 : 1, edge = dir < 0 ? r.left : r.right;
         yield* inchTo(edge - dir * 6, 24);
-        say("il d\xE9gouline du bord de la bulle");
         face("closed", "smile");
         shape(1.25, 0.72, 0.05);
         yield* wait(4);
-        say("\u2026 et se laisse tomber");
         shape(1, 1, 0.2);
         yield* inchTo(edge + dir * 44, 30);
         yield* until(() => M.contact && !M.perchEl, 3);
@@ -863,7 +821,6 @@
         face("open", "cat");
       },
       *sleep() {
-        say("il fond de sommeil");
         face("closed", "flat");
         shape(1.32, 0.62, 0.14);
         for (let t = 0; t < 22; t += yield) {
@@ -877,6 +834,7 @@
         shape(1, 1);
       }
     };
+    const springs = Object.values(S);
     return {
       life: [["inch", 4], ["flop", 1.6], ["jiggle", 1.2], ["bean", 2.4], ["hide", 1.2], ["climb", 1.8]],
       B: BH,
@@ -900,7 +858,7 @@
         S.sx.t = M.bsx * (moving ? 1 + 0.1 * Math.sin(M.ph) : 1);
         S.sy.t = M.bsy * (moving ? 1 - 0.1 * Math.sin(M.ph) : 1);
         S.shear.t = moving ? me.face * 0.22 * Math.sin(M.ph + 1.2) : M.shearT;
-        for (const s of Object.values(S)) s.step(dt);
+        for (const s of springs) s.step(dt);
         M.arms = lerp(M.arms, M.armsT, 0.25);
         for (let sub = 0; sub < 2; sub++) {
           let avx = 0;
@@ -1035,7 +993,6 @@
       },
       hit: (x, y) => inPoly(x, y, pts) || Math.hypot(x - M.cx, y - M.cy) < 18,
       *message(bub) {
-        say("un message : il sursaute");
         face("wide", "o");
         bit("!", M.cx, M.bottom - 48);
         jumpTo(M.cx, M.bottom, 26);
@@ -1046,7 +1003,6 @@
         me.look.x = mid;
         me.look.y = r.y + 10;
         if (!M.perchEl) yield* inchTo(clamp(mid + (M.cx < mid ? -60 : 60), 40, g.W - 40), 40);
-        say("il s'\xE9tire pour voir");
         shape(0.84, 1.3);
         face("open", "o");
         yield* wait(2.2);
@@ -1056,7 +1012,6 @@
         face("open", "cat");
       },
       *typing() {
-        say("elle \xE9crit : il s'allonge pour voir");
         yield* down();
         yield* inchTo(70, 38);
         me.face = 1;
@@ -1073,7 +1028,6 @@
         face("open", "cat");
       },
       *petted(x) {
-        say("on appuie dessus : il s'enfonce, ravi");
         M.dentX = x;
         S.dent.t = 1;
         face("happy", "cat");
@@ -1102,7 +1056,6 @@
         M.want = null;
         shape(0.9, 1.14);
         face("wide", "o");
-        say("port\xE9 : il pend un peu, tout mou");
       },
       drag(x, y) {
         M.gx = x;
@@ -1115,7 +1068,6 @@
           p.px = p.x - clamp(p.x - p.px, -6, 6);
           p.py = p.y - clamp(p.y - p.py, -6, 6);
         }
-        say("l\xE2ch\xE9 : splatch");
         yield* until(() => M.contact, 4);
         face("closed", "flat");
         shape(1.3, 0.65);
@@ -1131,9 +1083,7 @@
 
   // ../../../../../../home/user/alex-lou/usy2/frontend/src/features/messages/cybwuji/companion/bulle.ts
   var make4 = (c) => {
-    const { g, me, hold, follow, face, wait, until, bit, faceSVG, shadow, perchOf } = c;
-    const say = (_what) => {
-    };
+    const { g, me, hold, follow, face, wait, until, bit, faceSVG, shadow, perchOf, poke } = c;
     const S = { swing: new Spring(0, 70, 7), sq: new Spring(0, 220, 13), crouch: new Spring(0, 140, 15), aL: new Spring(0.35, 80, 8), aR: new Spring(0.35, 80, 8), wag: new Spring(0, 90, 5), tilt: new Spring(0, 70, 9) };
     const B = { ground: true, perchEl: null, want: null, talk: null, wag: 0, hands: null, hL: [0, 0], hR: [0, 0], feet: [[0, 0], [0, 0]] };
     const L = { x: 290, y: g.GROUND - 4, vx: 0, vy: 0, rot: 0, flap: new Spring(0, 120, 12), held: false, ground: true, seed: rnd(0, 6) };
@@ -1165,6 +1115,7 @@
       S.sq.kick(-45);
     }
     function land(p) {
+      if (me.vy > 260) poke(me.x, me.y);
       B.ground = true;
       B.perchEl = p ? p.el : null;
       me.y = p ? p.y : g.GROUND;
@@ -1207,7 +1158,6 @@
     }
     const BH = {
       *hop() {
-        say("elle sautille");
         face("open", "smile");
         const p = perchOf(B.perchEl);
         yield* hopTo(p ? rnd(p.x0, p.x1) : rnd(40, g.W - 40));
@@ -1216,7 +1166,6 @@
         yield* wait(rnd(0.4, 1));
       },
       *chatter() {
-        say("elle bavarde toute seule");
         face("happy", "laugh");
         for (const w of [pick(["bla", "bla bla"]), pick(["!", "?!"]), pick(["hihi", "oh !"]), pick(["\u266A", "bla"])]) {
           talk(w, 0.9);
@@ -1234,7 +1183,6 @@
       *letter() {
         if (B.perchEl) yield* hopDown();
         if (!L.ground) yield* until(() => L.ground, 4);
-        say("elle va chercher sa lettre");
         face("wide", "o");
         me.look.x = L.x;
         me.look.y = L.y;
@@ -1249,14 +1197,11 @@
         face("happy", "smile");
         talk("!");
         yield* wait(0.4);
-        say("elle la porte fi\xE8rement au-dessus de sa t\xEAte");
         yield* hopTo(rnd(50, g.W - 50));
-        say("elle l'ouvre");
         B.hands = "front";
         L.flap.t = 1;
         face("open", "o");
         yield* wait(0.6);
-        say("elle la lit");
         me.eyes = "open";
         me.mouth = "smile";
         for (let i = 0; i < 4; i++) {
@@ -1269,7 +1214,6 @@
         B.wag = 1;
         me.blush.t = 1;
         yield* wait(0.9);
-        say("elle la relance en l'air");
         L.flap.t = 0;
         B.hands = "up";
         yield* wait(0.25);
@@ -1294,7 +1238,6 @@
         const ps = g.PR.filter((p2) => p2.x1 - p2.x0 > 50 && p2.y > 40 && p2.y > g.GROUND - 330 && p2.y < g.GROUND - 40);
         if (B.perchEl || !ps.length) return yield* BH.hop();
         const p0 = pick(ps), under = clamp(lerp(p0.x0, p0.x1, Math.random() < 0.5 ? 0.2 : 0.8), 30, g.W - 30);
-        say("elle vise une bulle");
         face("wide", "smile");
         yield* hopTo(under + (me.x < under ? -32 : 32));
         me.face = Math.sign(under - me.x) || 1;
@@ -1311,7 +1254,6 @@
         S.sq.t = 0;
         const p = perchOf(p0.el);
         if (!p) return;
-        say("hop !");
         jump(under, p.y, p.el, 22);
         yield* until(() => B.ground, 3);
         if (!B.perchEl) return;
@@ -1323,7 +1265,6 @@
         const dir = Math.random() < 0.5 ? -1 : 1;
         yield* hopTo(dir < 0 ? q.x0 : q.x1);
         me.face = dir;
-        say("elle se penche pour lire par-dessus");
         S.tilt.t = dir * 28;
         me.look.x = me.x + dir * 30;
         me.look.y = me.y + 60;
@@ -1338,7 +1279,6 @@
         yield* hopDown();
       },
       *sit(long = rnd(2.5, 4.5)) {
-        say("elle s'assoit et regarde autour");
         S.crouch.t = 1;
         face("open", "smile");
         for (let t = 0; t < long; t += yield) {
@@ -1351,7 +1291,6 @@
         S.crouch.t = 0;
       },
       *sleep() {
-        say("elle se d\xE9gonfle doucement : elle dort");
         face("closed", "flat");
         S.crouch.t = 1;
         B.talk = null;
@@ -1366,6 +1305,7 @@
         yield* wait(0.5);
       }
     };
+    const springs = Object.values(S);
     return {
       life: [["hop", 4], ["chatter", 2], ["letter", 2.4], ["climb", 2], ["sit", 2]],
       B: BH,
@@ -1422,7 +1362,7 @@
           else if (S.aL.t > 2) S.aL.t = S.aR.t = 0.35;
         }
         S.wag.t = B.wag ? Math.sin(t * 17) : 0;
-        for (const s of Object.values(S)) s.step(dt);
+        for (const s of springs) s.step(dt);
         L.flap.step(dt);
         if (B.talk && (B.talk.t += dt) > B.talk.life) B.talk = null;
         const b = body();
@@ -1517,7 +1457,6 @@
         return Math.abs(x - b.bx) < b.w / 2 + 8 && Math.abs(y - b.by) < b.h / 2 + 10;
       },
       *message(bub) {
-        say("un message ! elle saute dessus");
         face("wide", "o");
         talk("!");
         const p0 = perchOf(bub);
@@ -1554,7 +1493,6 @@
         face("open", "smile");
       },
       *typing() {
-        say("elle \xE9crit : Bulle fait les petits points avec elle");
         if (B.perchEl) yield* hopDown();
         yield* hopTo(70, true);
         me.face = 1;
@@ -1570,7 +1508,6 @@
         face("open", "smile");
       },
       *petted() {
-        say("chatouill\xE9e : elle glousse");
         talk("hihi", 1.2);
         face("happy", "laugh");
         me.blush.t = 1;
@@ -1591,7 +1528,6 @@
         B.perchEl = null;
         face("wide", "o");
         talk("h\xE9 !", 1.5);
-        say("attrap\xE9e par le haut : elle gigote des pattes");
       },
       drag(x, y) {
         hold.x = x;
@@ -1601,7 +1537,6 @@
         me.vx = clamp(me.vx, -260, 260);
         me.vy = clamp(me.vy, -400, 250);
         B.want = "any";
-        say("l\xE2ch\xE9e : elle retombe sur ses pattes");
         yield* until(() => B.ground, 4);
         talk("ouf");
         face("happy", "smile");
@@ -1612,6 +1547,68 @@
     };
   };
 
+  // ../../../../../../home/user/alex-lou/usy2/frontend/src/features/messages/cybwuji/companion/patcher.ts
+  var TAG = /<(\/?)(\w+)((?:\s+[\w-]+="[^"]*")*)\s*(\/?)>|([^<]+)/g;
+  var ATTR = /([\w-]+)="([^"]*)"/g;
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var had = /* @__PURE__ */ new WeakMap();
+  function parse(markup) {
+    const root = { tag: "", attrs: [], kids: [], text: "" }, stack = [root];
+    TAG.lastIndex = 0;
+    for (let m = TAG.exec(markup); m; m = TAG.exec(markup)) {
+      const [, close, tag, attrText, selfClose, text] = m, top = stack[stack.length - 1];
+      if (text !== void 0) {
+        top.text += text;
+        continue;
+      }
+      if (close) {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const attrs = [];
+      ATTR.lastIndex = 0;
+      for (let a = ATTR.exec(attrText); a; a = ATTR.exec(attrText)) attrs.push([a[1], a[2]]);
+      const node = { tag, attrs, kids: [], text: "" };
+      top.kids.push(node);
+      if (!selfClose) stack.push(node);
+    }
+    return root.kids;
+  }
+  function sync(parent, nodes) {
+    for (let i = 0; i < nodes.length; i++) {
+      const n2 = nodes[i];
+      let el = parent.children[i];
+      if (!el || el.localName !== n2.tag) {
+        const fresh = document.createElementNS(SVGNS, n2.tag);
+        if (el) parent.replaceChild(fresh, el);
+        else parent.appendChild(fresh);
+        el = fresh;
+      }
+      let before = had.get(el);
+      if (!before) had.set(el, before = /* @__PURE__ */ new Map());
+      const now = /* @__PURE__ */ new Set();
+      for (const [k, v] of n2.attrs) {
+        now.add(k);
+        if (before.get(k) !== v) {
+          el.setAttribute(k, v);
+          before.set(k, v);
+        }
+      }
+      for (const k of before.keys()) if (!now.has(k)) {
+        el.removeAttribute(k);
+        before.delete(k);
+      }
+      if (n2.tag === "text") {
+        if (el.textContent !== n2.text) el.textContent = n2.text;
+      } else if (n2.kids.length || el.childElementCount) sync(el, n2.kids);
+    }
+    while (parent.childElementCount > nodes.length) parent.lastElementChild.remove();
+  }
+  function patch(group, markup) {
+    sync(group, markup ? parse(markup) : []);
+  }
+
   // entry.ts
   window.CybwujiMakes = { nuage: make, luna: make2, mochi: make3, bulle: make4 };
+  window.CybwujiPatch = patch;
 })();

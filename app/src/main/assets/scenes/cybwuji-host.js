@@ -33,9 +33,13 @@
     // light or dark, as the theme is (and when it changes)
     const tone = () => document.documentElement.classList.toggle('msg-light', !!(window.NyxNT && NyxNT.pal && NyxNT.pal.light));
     tone(); if (window.NyxNT && NyxNT.onPalette) NyxNT.onPalette(tone);
-    const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('class', 'cyb-pet-svg');
-    const gs = {}; for (const k of ['shadow', 'back', 'rig', 'front', 'fx']) svg.appendChild(gs[k] = document.createElementNS(SVGNS, 'g'));
+    // its shadow, then under one glow its toy, itself, what's in front, what it gives off (as MemoChat's engine now)
+    const svg = document.createElementNS(SVGNS, 'svg'), glow = document.createElementNS(SVGNS, 'g'); svg.setAttribute('class', 'cyb-pet-svg'); glow.setAttribute('class', 'cyb-pet-glow');
+    const gs = {}; for (const k of ['back', 'rig', 'front', 'fx']) glow.appendChild(gs[k] = document.createElementNS(SVGNS, 'g'));
+    svg.append(gs.shadow = document.createElementNS(SVGNS, 'g'), glow);
     layer.appendChild(svg);
+    // MemoChat's patcher: the SVG on the page brought to each image's description, its elements reused (no innerHTML 30 times a second)
+    const patch = window.CybwujiPatch || ((el, m) => { el.innerHTML = m; });
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const g = { W: 0, H: 0, GROUND: 0, PR: [], T: 0 };
     const me = { x: 200, y: 300, vx: 0, vy: 0, face: 1, fv: new Spring(1, 200, 24), look: { x: 200, y: 300 }, eyes: 'open', mouth: 'smile',
@@ -98,7 +102,7 @@
       follow(dt, k, d) { me.vx += ((hold.x - me.x) * k - me.vx * d) * dt; me.vy += ((hold.y - me.y) * k - me.vy * d) * dt; me.x += me.vx * dt; me.y += me.vy * dt; },
       face(e, m = 'smile') { me.eyes = e; me.mouth = m; },
       wait, until, bit,
-      fx(kind, x, y, vx = 0, vy = 0, life = 0.8, size = 1) { if (fxs.length > 160) fxs.shift(); fxs.push({ kind, x, y, vx, vy, life, max: life, size }); },
+      fx(kind, x, y, vx = 0, vy = 0, life = 0.8, size = 1) { if (fxs.length >= 90) fxs.shift(); fxs.push({ kind, x, y, vx, vy, life, max: life, size }); },
       faceSVG,
       shadow(x, y, w) { const s = surfaceBelow(x, y), air = clamp((s - y) / 120, 0, 1); return `<ellipse class="shadow" cx="${n(x)}" cy="${n(s + 1)}" rx="${n(w * (1 - air * 0.5))}" ry="${n(2.4 * (1 - air * 0.5))}" opacity="${n(0.35 * (1 - air))}"/>`; },
       perchOf, surfaceBelow, landY,
@@ -123,19 +127,21 @@
         if (p.kind === 'spark') return `<path class="fl" opacity="${o}" d="M${n(x)} ${n(y - r)} L${n(x + r * 0.28)} ${n(y - r * 0.28)} L${n(x + r)} ${n(y)} L${n(x + r * 0.28)} ${n(y + r * 0.28)} L${n(x)} ${n(y + r)} L${n(x - r * 0.28)} ${n(y + r * 0.28)} L${n(x - r)} ${n(y)} L${n(x - r * 0.28)} ${n(y - r * 0.28)} Z"/>`;
         if (p.kind === 'rain') return `<path class="ln thin" opacity="${o}" d="M${n(x)} ${n(y - 4)} v4"/>`;
         if (p.kind === 'bolt') return `<path class="ln" opacity="${o}" d="M${n(x)} ${n(y)} l-3.5 8 h5 l-3.5 9"/>`;
-        return `<circle class="fl" opacity="${o}" cx="${n(x)}" cy="${n(y)}" r="${n(1.1 * p.size)}"/>`;
+        const d = 1.1 * p.size; // (a dot as a path too: the same element, reused from one image to the next)
+        return `<path class="fl" opacity="${o}" d="M${n(x - d)} ${n(y)} a${n(d)} ${n(d)} 0 1 0 ${n(2 * d)} 0 a${n(d)} ${n(d)} 0 1 0 ${n(-2 * d)} 0"/>`;
       }).join('');
     }
+    let asleep = false, tick = 0;
     function choose() {
-      me.sleepy += 1;
-      if (me.sleepy > 9 && Math.random() < 0.5) { me.sleepy = 0; return C.B.sleep(); }
+      me.sleepy += 1; asleep = false;
+      if (me.sleepy > 9 && Math.random() < 0.5) { me.sleepy = 0; asleep = true; return C.B.sleep(); }
       const opts = C.life.filter(([k]) => k !== last);
       let r = Math.random() * opts.reduce((a, [, w]) => a + w, 0);
       for (const [k, w] of opts) if ((r -= w) < 0) { last = k; return C.B[k](); }
       return C.B[C.life[0][0]]();
     }
-    function interrupt(gen) { C.calm(); current = gen; me.sleepy = 0; }
-    function render() { const r = C.draw(g.T); gs.shadow.innerHTML = r.shadow; gs.back.innerHTML = r.back; gs.rig.innerHTML = r.rig; gs.front.innerHTML = r.front; gs.fx.innerHTML = drawFx(); }
+    function interrupt(gen) { C.calm(); current = gen; me.sleepy = 0; asleep = false; }
+    function render() { const r = C.draw(g.T); patch(gs.shadow, r.shadow); patch(gs.back, r.back); patch(gs.rig, r.rig); patch(gs.front, r.front); patch(gs.fx, drawFx()); }
     function where() { try { const b = gs.rig.getBBox(); if (b.width > 0) return [b.x + b.width / 2, b.y + b.height / 2]; } catch (e) { /* not drawn yet */ } return [me.x, me.y]; }
     let acc = 0, lastT = performance.now();
     function frame(now) {
@@ -152,7 +158,7 @@
         if (me.blinking > 0) { me.blinking -= dt; me.blinkOpen = Math.abs(Math.max(0, me.blinking) - 0.09) / 0.09; } else me.blinkOpen = 1;
         if (me.face) me.fv.t = me.face;
         me.fv.step(dt); me.blush.step(dt);
-        C.step(dt, g.T); stepFx(dt); render();
+        C.step(dt, g.T); stepFx(dt); if (!asleep || ++tick % 2 === 0) render();   // asleep: one image in two (its physics keeps 30 steps a second)
       } catch (e) { /* the home never pays for a companion: this image is skipped */ }
     }
     requestAnimationFrame(frame);

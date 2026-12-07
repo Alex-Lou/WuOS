@@ -1,6 +1,8 @@
-/* WuOS — the Cybwuji companions' look, from MemoChat (Usy2: cybwuji/cybwuji.css, the companion's part, and styles/tokens.css). */
+/* WuOS — the Cybwuji companions' look, from MemoChat (Usy2 28ed1c4: cybwuji/cybwuji.css, the companion's part, and styles/tokens.css). */
 :root{--cyb-cheek:hsl(345 100% 72% / .55);--cyb-arc-1:hsl(0 95% 65%);--cyb-arc-2:hsl(40 95% 65%);--cyb-arc-3:hsl(190 95% 65%);--cyb-arc-4:hsl(280 95% 68%)}
 .cyb-pet-layer {
+  contain: strict; /* its changes stay in it: nothing else is laid out or painted again */
+  will-change: transform; /* its own layer: the bubbles over it are not painted again */
   --pl: hsl(var(--h) 95% 70%);
   --pf: hsl(var(--h) 80% 55% / 0.16);
   --ps: hsl(var(--h) 80% 55%);
@@ -30,11 +32,8 @@
   height: 100%;
   overflow: visible;
 }
-.cyb-pet-svg > g {
-  filter: drop-shadow(0 0 2.5px var(--pg));
-}
-.cyb-pet-svg > g:first-child {
-  filter: none;
+.cyb-pet-glow {
+  filter: drop-shadow(0 0 2.5px var(--pg)); /* one glow for all of it (not its shadow) */
 }
 .cyb-pet-svg .ln {
   fill: none;
