@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
+import android.os.Process
 import android.service.quicksettings.TileService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,8 @@ object ShieldState {
 
     /** The list in use (null: not loaded yet, or failed: then nothing is blocked, all is forwarded). */
     @Volatile var list: ShieldList? = null
+    /** The uids of the « Internet coupé » apps, read by the tunnel on each question (empty: no lookup at all). */
+    @Volatile var cutUids: Set<Int> = emptySet(); private set
     val cache = DnsCache()
 
     // Counted by the tunnel's threads, read by the panel while it shows: no Compose state on the hot path.
@@ -104,11 +107,35 @@ object ShieldState {
         }
     }
 
-    /** The exceptions changed: saved, and the tunnel rebuilt with them if it runs. */
+    /** The exceptions changed: saved (a cut app put outside gets Internet back), and the tunnel rebuilt with them if it runs. */
     fun setExcluded(context: Context, pkg: String, out: Boolean) {
         val p = prefs(context)
-        savePrefs(context, p.copy(excluded = if (out) p.excluded + pkg else p.excluded - pkg))
+        savePrefs(context, p.withExcluded(pkg, out))
+        refreshCut(context)
         if (running) start(context.applicationContext)
+    }
+
+    /**
+     * « Internet coupé » changed: saved, and used by the running tunnel at once
+     * (no rebuild). Only when the app was outside the Bouclier is the tunnel
+     * rebuilt, so its questions come in. The Bouclier off: kept for when it is on.
+     */
+    fun setCut(context: Context, pkg: String, on: Boolean) {
+        val app = context.applicationContext
+        // WuOS never cuts itself (its updates, its own downloads).
+        if (pkg == app.packageName) return
+        val p = prefs(app)
+        val next = p.withCut(pkg, on)
+        savePrefs(app, next)
+        refreshCut(app)
+        if (running && next.excluded != p.excluded) start(app)
+    }
+
+    /** The cut apps' uids, asked of Android again (on each tunnel start too: an app reinstalled has a new uid). */
+    fun refreshCut(context: Context) {
+        val app = context.applicationContext
+        val pm = app.packageManager
+        cutUids = runCatching { ShieldCut.uids(prefs(app).cut, Process.myUid()) { pm.getApplicationInfo(it, 0).uid } }.getOrDefault(emptySet())
     }
 
     /** From [ShieldService]: up, or down ([error] in French when it was not asked for). */

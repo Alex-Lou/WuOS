@@ -18,4 +18,12 @@ data class ShieldPrefs(
     val blockedTotal: Long = 0,
     val blockedDay: Long = 0,
     val blockedToday: Long = 0,
-)
+    /** Apps whose DNS questions all get « no such name » (« Internet coupé »): never also in [excluded]. */
+    val cut: Set<String> = emptySet(),
+) {
+    // An app is either outside the Bouclier or cut, never both: an app outside never asks the
+    // tunnel anything, so its cut could not work. Choosing one undoes the other.
+    fun withExcluded(pkg: String, out: Boolean) = if (out) copy(excluded = excluded + pkg, cut = cut - pkg) else copy(excluded = excluded - pkg)
+
+    fun withCut(pkg: String, on: Boolean) = if (on) copy(cut = cut + pkg, excluded = excluded - pkg) else copy(cut = cut - pkg)
+}

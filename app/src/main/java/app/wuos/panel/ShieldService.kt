@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -17,6 +18,7 @@ import java.io.FileDescriptor
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -96,6 +98,7 @@ class ShieldService : VpnService() {
             b.setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, app.wuos.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         }
         val fd = b.establish() ?: throw IllegalStateException("no consent")
+        ShieldState.refreshCut(this)
         if (pool == null) pool = ThreadPoolExecutor(WORKERS, WORKERS, 30, TimeUnit.SECONDS, ArrayBlockingQueue(QUEUE)).apply {
             // No thread stays alive between questions (battery).
             allowCoreThreadTimeOut(true)
@@ -152,6 +155,12 @@ class ShieldService : VpnService() {
     private fun handle(t: Tunnel, packet: ByteArray, length: Int) {
         val q = ShieldPackets.parse(packet, length) ?: return
         val question = ShieldDns.question(q.dns)
+        // « Internet coupé »: asked of Android only when some app is cut, so nothing is added otherwise.
+        val cut = ShieldState.cutUids
+        if (cut.isNotEmpty() && ShieldCut.blocks(ownerUid(q), cut)) {
+            if (question != null) t.write(ShieldPackets.reply(q, ShieldDns.refuse(q.dns, question, ShieldDns.NXDOMAIN)))
+            return
+        }
         if (question != null) {
             if (ShieldState.list?.blocks(question.name) == true) {
                 ShieldState.blocked(question.name)
@@ -166,6 +175,28 @@ class ShieldService : VpnService() {
         } catch (e: RejectedExecutionException) {
             // Too many at once: « try again » now rather than a reader that waits.
             if (question != null) t.write(ShieldPackets.reply(q, ShieldDns.refuse(q.dns, question, ShieldDns.SERVFAIL)))
+        }
+    }
+
+    private val connectivity by lazy { runCatching { getSystemService(ConnectivityManager::class.java) }.getOrNull() }
+
+    /**
+     * The uid of the app that sent [q] (Android's resolver gives the query's
+     * socket to the asking app), or -1 when Android can't tell: before Android 10,
+     * or on any error. Not cached: resolver ports change on every question, so a
+     * cache would almost never hit, and a reused port could hand one app's fate to another.
+     */
+    private fun ownerUid(q: ShieldPackets.Query): Int {
+        if (Build.VERSION.SDK_INT < 29) return -1
+        return try {
+            val cm = connectivity ?: return -1
+            cm.getConnectionOwnerUid(
+                OsConstants.IPPROTO_UDP,
+                InetSocketAddress(InetAddress.getByAddress(q.src), q.srcPort),
+                InetSocketAddress(InetAddress.getByAddress(q.dst), q.dstPort),
+            )
+        } catch (e: Exception) {
+            -1
         }
     }
 

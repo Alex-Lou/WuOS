@@ -2,6 +2,7 @@ package app.wuos.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -43,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Installed
 import app.wuos.home.AppInfo
 import app.wuos.panel.ShieldListJob
+import app.wuos.panel.ShieldPrefs
 import app.wuos.panel.ShieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -54,7 +57,7 @@ import java.time.format.DateTimeFormatter
 /**
  * The Bouclier's settings under its chip: on/off (Android's consent the
  * first time), what it blocked, its list, the « DNS privé » warning and the
- * apps left outside.
+ * apps left outside or cut from Internet.
  */
 @Composable
 internal fun ShieldControls() {
@@ -72,6 +75,7 @@ internal fun ShieldControls() {
     LifecycleResumeEffect(Unit) { privateDns = ShieldState.privateDnsOn(context); onPauseOrDispose { } }
     var allRecent by rememberSaveable { mutableStateOf(false) }
     var apps by rememberSaveable { mutableStateOf(false) }
+    var cut by rememberSaveable { mutableStateOf(false) }
 
     val on = ShieldState.running
     ToolChip(if (on) "Éteindre" else "Allumer", lit = on) {
@@ -109,19 +113,55 @@ internal fun ShieldControls() {
         if (recent.size > shown.size) ToolChip("Tout voir (${recent.size})") { allRecent = true }
     }
     ToolChip("Applis hors du bouclier (${p.excluded.size})", open = apps) { apps = !apps }
-    if (apps) Exceptions(p.excluded)
+    if (apps) Exceptions(p)
+    ToolChip("Internet coupé (${p.cut.size})", open = cut) { cut = !cut }
+    if (cut) {
+        Small("Coupe Internet à une app. Une app qui connaît déjà l'adresse de son serveur peut passer (rare). Le Bouclier doit être allumé.")
+        Small("Couper une appli la remet dans le bouclier ; la mettre hors du bouclier lui rend Internet.")
+        // Kept while off, never started behind the person's back: said plainly instead.
+        if (!on && p.cut.isNotEmpty()) Small("Le Bouclier est éteint : ces applis ont encore Internet. Allume-le pour les couper.")
+        if (Build.VERSION.SDK_INT < 29) Small("Il faut Android 10 ou plus récent : ici, aucune appli n'est coupée.")
+        Cut(p)
+    }
 }
 
 private val day = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /** The installed apps, each one left outside the Bouclier or not (the tunnel is rebuilt at once). */
 @Composable
-private fun Exceptions(excluded: Set<String>) {
+private fun Exceptions(p: ShieldPrefs) {
+    val context = LocalContext.current
+    Small("Une appli hors du bouclier voit ses pubs, mais ne dépend plus de lui. WuOS l'est toujours.")
+    AppPicker { a ->
+        val out = a.pkg in p.excluded
+        // A cut app put outside gets Internet back: its state says so before the tap.
+        val state = if (out) "Hors bouclier" else if (a.pkg in p.cut) "Coupée" else "Protégée"
+        PickRow(a, state, if (out) Wu.teal else Wu.text2) { ShieldState.setExcluded(context, a.pkg, !out) }
+    }
+}
+
+/** The installed apps (WuOS left out: it never cuts itself), each one cut or not (used at once). */
+@Composable
+private fun Cut(p: ShieldPrefs) {
+    val context = LocalContext.current
+    AppPicker(skip = context.packageName) { a ->
+        val cut = a.pkg in p.cut
+        val label = when {
+            cut -> "Coupée"
+            a.pkg in p.excluded -> "Hors bouclier"
+            else -> "Connectée"
+        }
+        PickRow(a, label, if (cut) Wu.danger else Wu.text2) { ShieldState.setCut(context, a.pkg, !cut) }
+    }
+}
+
+/** The installed apps with a search box, each drawn by [row]. */
+@Composable
+private fun AppPicker(skip: String? = null, row: @Composable (AppInfo) -> Unit) {
     val context = LocalContext.current
     var all by remember { mutableStateOf<List<AppInfo>?>(null) }
     LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { runCatching { Installed.load(context) }.getOrDefault(emptyList()).sortedBy { it.label.lowercase() } } }
     var query by rememberSaveable { mutableStateOf("") }
-    Small("Une appli hors du bouclier voit ses pubs, mais ne dépend plus de lui. WuOS l'est toujours.")
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Wu.elev1).border(1.dp, Wu.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 9.dp)) {
         if (query.isEmpty()) Text("Chercher une appli", color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, maxLines = 1)
         BasicTextField(
@@ -132,19 +172,21 @@ private fun Exceptions(excluded: Set<String>) {
     val list = all
     if (list == null) return Small("Chargement…")
     val q = query.trim().lowercase()
-    val shown = list.filter { q.isEmpty() || it.label.lowercase().contains(q) || it.pkg.contains(q) }
+    val shown = list.filter { it.pkg != skip && (q.isEmpty() || it.label.lowercase().contains(q) || it.pkg.contains(q)) }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-        items(shown, key = { it.pkg }) { a ->
-            val out = a.pkg in excluded
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Switch) { ShieldState.setExcluded(context, a.pkg, !out) }.padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppIcon(a.pkg, 28.dp, badge = false)
-                Text(a.label, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                Text(if (out) "Hors bouclier" else "Protégée", color = if (out) Wu.teal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-            }
-        }
+        items(shown, key = { it.pkg }) { a -> row(a) }
+    }
+}
+
+@Composable
+private fun PickRow(a: AppInfo, state: String, color: Color, toggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Switch, onClick = toggle).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(a.pkg, 28.dp, badge = false)
+        Text(a.label, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        Text(state, color = color, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
     }
 }
