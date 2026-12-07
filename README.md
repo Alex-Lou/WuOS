@@ -158,10 +158,7 @@ qui ont une icône (et laquelle est l'appareil photo). Seule exception, si tu ou
 Téléphone ou Messages et l'autorises : les contacts, le journal d'appels et les SMS/MMS,
 lus sur le téléphone et jamais envoyés ailleurs. Ses seules connexions : GitHub, pour la liste de nos apps,
 leurs nouvelles versions et leurs APK ; memocat.fr, seulement si on se
-connecte à la console de sécurité ; et Open-Meteo, seulement si la météo est
-activée (Personnaliser › Widgets › Météo) : le nom tapé pour trouver sa ville,
-puis la position de cette ville (arrondie), au plus une fois par heure et
-seulement quand l'accueil est affiché. Installer passe toujours par Android
+connecte à la console de sécurité. Installer passe toujours par Android
 (qui demande une fois d'autoriser WuOS à installer des apps). Le rangement et les réglages sont enregistrés dans son dossier privé
 (`layout.json`, `prefs.json`).
 

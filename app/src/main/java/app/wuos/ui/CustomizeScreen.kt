@@ -81,8 +81,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Personnaliser: how WuOS looks, for anyone. A live preview at the top,
- * big choices to touch below (never a list of words): the theme, the
+ * Personnaliser: how WuOS looks, for anyone (the keyboard's own preview
+ * pinned at the top while it is set), big choices to touch below (never a list of words): the theme, the
  * fonts (numbers, text), the thickness, the size of the text, the clock
  * with hands, the main colour, the apps' bubbles, the
  * icon switches, and the home's widgets. One app on its own: long press on it.
@@ -92,7 +92,7 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
     val prefs = model.prefs
     val set = model::updatePrefs
 
-    // imePadding: the keyboard takes its room (the town's list under a search field stays in sight)
+    // imePadding: the keyboard takes its room (what is typed in stays in sight)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour", onClick = onBack), contentAlignment = Alignment.Center) {
@@ -131,13 +131,13 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
                 },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-        } else Preview(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         val clockSummary = when {
             prefs.clockScene != Prefs.ClockScene.NONE -> sceneNames.first { it.first == prefs.clockScene }.second
             prefs.analogClock -> "Aiguilles · " + dialStyleNames.first { it.first == prefs.dialStyle }.second
             else -> clockStyleNames.first { it.first == prefs.clockStyle }.second
         }
-        val widgets = listOf(prefs.showClock, prefs.showWord, prefs.showAgenda, prefs.showAlarm, prefs.showFrequent, prefs.showStorage, prefs.showSecurity && model.security.admin, prefs.weather.on).count { it }
+        val widgets = listOf(prefs.showClock, prefs.showWord, prefs.showAgenda, prefs.showAlarm, prefs.showFrequent, prefs.showStorage, prefs.showSecurity && model.security.admin).count { it }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Category(WuIcons.palette, "Thème et couleurs", themeNames.first { it.first == prefs.theme }.second + (if (prefs.liveScene != Prefs.LiveScene.NONE) " · " + liveSceneNames.first { it.first == prefs.liveScene }.second else ""), open == "theme", { toggle("theme") }) {
@@ -257,10 +257,6 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
                 if (prefs.companion != null) CompanionChoice(prefs.companion, prefs.liveScene) { set(prefs.copy(companion = it)) }
                 Widget(WuIcons.box, "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
                 if (model.security.admin) Widget(WuIcons.shield, "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
-                Widget(WuIcons.sparkle, "Météo", "Une petite fenêtre sur ton accueil, ouverte sur un monde qui vit le vrai temps de ta ville", prefs.weather.on) {
-                    set(prefs.copy(weather = prefs.weather.copy(on = it)))
-                }
-                if (prefs.weather.on) app.wuos.weather.WeatherSettings(prefs.weather) { set(prefs.copy(weather = it)) }
             }
         }
     }
@@ -394,39 +390,6 @@ private fun OpeningGlyph(p: Passage?, auto: Boolean, modifier: Modifier = Modifi
             }
         }
         if (auto) drawCircle(Color(0xFFF5A524), 4f * u, Offset(w - 6f * u, 6f * u))
-    }
-}
-
-/** A small home: the time in the chosen font and size, and the dock's apps in their bubbles. */
-@Composable
-private fun Preview(model: WuModel, modifier: Modifier = Modifier) {
-    val apps = model.layout.dock.filter { pkg -> model.apps.any { it.pkg == pkg } }.take(4)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Wu.bg)
-            .border(1.dp, Wu.line, RoundedCornerShape(20.dp))
-            .drawBehind {
-                for (g in Wu.palette.glows) {
-                    drawRect(Brush.radialGradient(listOf(g.color, Color.Transparent), Offset(size.width * g.x, size.height * g.y), size.width * g.radius))
-                }
-            }
-            .padding(16.dp),
-    ) {
-        val prefs = model.prefs
-        if (prefs.clockScene != Prefs.ClockScene.NONE) {
-            ScenePreview(prefs.clockScene, Modifier.size(width = 200.dp, height = 96.dp))
-        } else if (prefs.analogClock) {
-            Dial(2.95f, 57, prefs.dialNumbers, prefs.dialStyle, prefs.dialColor, Modifier.size(84.dp))
-        } else {
-            DigitalClock(prefs.clockStyle, "14", "57", 36, animate = false, scale = 0.62f)
-        }
-        Text("Mercredi 3 décembre", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-        Text("Un petit mot doux pour toi.", color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            apps.forEach { AppIcon(it, 48.dp, badge = false) }
-        }
     }
 }
 

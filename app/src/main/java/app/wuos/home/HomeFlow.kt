@@ -4,10 +4,9 @@ package app.wuos.home
  * The home's flow: its widgets and its sections of apps, in her order (a widget is moved with a long
  * press, between sections too), and each widget's size, snapped: SMALL (half the width, two side by side),
  * WIDE (the whole width), BIG (the whole width, taller). Pure Kotlin: what is shown stays decided by the
- * widgets' own switches (Prefs.show…, the weather's).
+ * widgets' own switches (Prefs.show…).
  */
 object HomeFlow {
-    const val WEATHER = "w:weather"
     const val WORD = "w:word"
     const val AGENDA = "w:agenda"
     const val SECURITY = "w:security"
@@ -19,13 +18,12 @@ object HomeFlow {
     const val SHELVES = "shelves"
 
     /** As the home was before it could be changed. */
-    val DEFAULT = listOf(WEATHER, WORD, AGENDA, SECURITY, ALARM, STORAGE, FAVORITES, FREQUENT, FREE, SHELVES)
+    val DEFAULT = listOf(WORD, AGENDA, SECURITY, ALARM, STORAGE, FAVORITES, FREQUENT, FREE, SHELVES)
 
     enum class Size { SMALL, WIDE, BIG }
 
     /** The sizes each widget can take (the first: its own). */
     private val SIZES = mapOf(
-        WEATHER to listOf(Size.WIDE, Size.BIG, Size.SMALL),
         WORD to listOf(Size.WIDE, Size.SMALL),
         AGENDA to listOf(Size.WIDE, Size.BIG),
         SECURITY to listOf(Size.WIDE),

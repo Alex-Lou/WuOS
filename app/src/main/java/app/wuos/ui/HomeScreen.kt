@@ -671,7 +671,6 @@ private fun Flow(model: WuModel, resumed: Int, onSecurity: () -> Unit, onAppMenu
     val showAlarm = prefs.showAlarm && (alarm != null || snoozing != null)
     val shown = { id: String ->
         when (id) {
-            HomeFlow.WEATHER -> prefs.weather.on && prefs.weather.town != null
             HomeFlow.WORD -> prefs.showWord
             HomeFlow.AGENDA -> prefs.showAgenda
             HomeFlow.SECURITY -> prefs.showSecurity && model.security.admin
@@ -705,7 +704,6 @@ private fun Flow(model: WuModel, resumed: Int, onSecurity: () -> Unit, onAppMenu
         val p = model.prefs
         onEdit(null)
         model.updatePrefs(when (id) {
-            HomeFlow.WEATHER -> p.copy(weather = p.weather.copy(on = false))
             HomeFlow.WORD -> p.copy(showWord = false)
             HomeFlow.AGENDA -> p.copy(showAgenda = false)
             HomeFlow.SECURITY -> p.copy(showSecurity = false)
@@ -725,7 +723,6 @@ private fun Flow(model: WuModel, resumed: Int, onSecurity: () -> Unit, onAppMenu
             modifier = modifier.onGloballyPositioned { bounds[id] = it.boundsInRoot() },
         ) {
             when (id) {
-                HomeFlow.WEATHER -> app.wuos.weather.WeatherWindow(prefs.weather, size)
                 // The word of the day: read again each time the home comes back (it changes with the moment of the day).
                 HomeFlow.WORD -> {
                     val word = remember(resumed) { Words.of(LocalDateTime.now()) }

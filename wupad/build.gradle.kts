@@ -23,7 +23,6 @@ val shareKeyboard by tasks.registering(Sync::class) {
             "app/wuos/ui/TextMenu.kt",
             "app/wuos/system/Device.kt",
             "app/wuos/home/Prefs.kt",
-            "app/wuos/weather/WeatherPrefs.kt",
             "app/wuos/home/JsonStore.kt",
         )
         into("java")

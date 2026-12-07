@@ -29,8 +29,6 @@ data class Prefs(
     val folded: Set<String> = emptySet(),
     /** The companion living on the home, behind the apps (« miko »), or none. Off until she says yes. */
     val companion: String? = null,
-    /** The weather window on the home (Personnaliser › Widgets › Météo): off until switched on and a town chosen. */
-    val weather: app.wuos.weather.WeatherPrefs = app.wuos.weather.WeatherPrefs(),
     /** The home's flow in her order (widgets moved between sections): [HomeFlow]'s ids. Empty: as by default. */
     val homeOrder: List<String> = emptyList(),
     /** Each widget's size, snapped ([HomeFlow.Size] names): missing, its own. */
