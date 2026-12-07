@@ -1010,7 +1010,28 @@ private fun KeyboardCategory(
     show: (app.wuos.keyboard.KeyboardChoice) -> Unit, onToggle: () -> Unit,
 ) {
     fun look(st: app.wuos.keyboard.KeyboardStyle) = app.wuos.keyboard.keyLook(st, Wu.palette, choice.colours, choice.own)
+    val context = LocalContext.current
+    // « Son clavier »: his wife's keyboard (Patounes, a modest phone), next to the style it changes.
+    // Read again on each return: it may have been switched from the keyboard itself (space held).
+    var her by remember { mutableStateOf(app.wuos.keyboard.HerKeyboard.load(context).on) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        her = app.wuos.keyboard.HerKeyboard.load(context).on
+        onPauseOrDispose {}
+    }
     Category(WuIcons.keyboard, "Clavier", "${choice.style.label} · ${choice.colours.label.lowercase()}", open, onToggle) {
+        if (app.wuos.keyboard.HerKeyboard.offered(context)) {
+            Column(Modifier.padding(top = 12.dp)) {
+                Widget(
+                    WuIcons.keyboard, "Son clavier (Patounes, téléphone modeste)",
+                    if (her) "Activé : le clavier tape comme le sien. Éteins-le pour retrouver le tien, tel quel."
+                    else "Essaie un changement comme elle le verra : Patounes, effets forts, sur un téléphone modeste.",
+                    her,
+                ) { on ->
+                    // Already saved by set(): only shown here (show() does not write again).
+                    app.wuos.keyboard.HerKeyboard.set(context, on)?.let { worn -> her = on; show(worn) }
+                }
+            }
+        }
         Block(1, "Style", choice.style.label) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 app.wuos.keyboard.KeyboardStyle.shown.forEach { st ->

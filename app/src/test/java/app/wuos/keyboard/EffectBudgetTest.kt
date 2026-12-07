@@ -103,6 +103,52 @@ class EffectBudgetTest {
     }
 
     @Test
+    fun aModestPhoneStartsAtTheLowRamLevel() {
+        val b = EffectBudget(0, modest = true)
+        assertEquals(EffectBudget.MODEST_LEVEL, b.level)
+        assertEquals(0.45f, b.factor)
+        assertEquals(EffectBudget.initialLevel(lowRam = true, cores = 8), b.level)
+    }
+
+    @Test
+    fun aModestPhoneNeverClimbsAboveItsCap() {
+        val b = EffectBudget(0, modest = true)
+        b.run(120_000)
+        assertEquals(EffectBudget.MODEST_LEVEL, b.level)
+    }
+
+    @Test
+    fun aModestPhoneIsJudgedMoreStrictly() {
+        // About 12 % of frames slow: tolerated on a real phone, cut on the modest one.
+        val real = EffectBudget()
+        val modest = EffectBudget(0, modest = true)
+        real.run(5_000, slowEvery = 8)
+        modest.run(5_000, slowEvery = 8)
+        assertEquals(0, real.level)
+        assertTrue(modest.level > EffectBudget.MODEST_LEVEL)
+        // A frame 1.4 intervals long: not slow for a real phone, slow for the modest one.
+        val nearly = EffectBudget()
+        val strict = EffectBudget(0, modest = true)
+        repeat(200) { nearly.onFrame(hz60 * 1.4f, hz60); strict.onFrame(hz60 * 1.4f, hz60) }
+        assertEquals(0, nearly.level)
+        assertTrue(strict.level > EffectBudget.MODEST_LEVEL)
+    }
+
+    @Test
+    fun switchingModestOffGoesBackToThisPhone() {
+        val b = EffectBudget(1)
+        b.setModest(true)
+        assertTrue(b.modest)
+        assertEquals(EffectBudget.MODEST_LEVEL, b.level)
+        b.run(1_500, slowEvery = 2)
+        b.setModest(false)
+        assertFalse(b.modest)
+        assertEquals(1, b.level)
+        b.run(60_000)
+        assertEquals(0, b.level)
+    }
+
+    @Test
     fun noBudgetMeansNoParticles() {
         val s = Sparks().apply { budget = 0f }
         s.burst(Fx.CONFETTI, Color.White, 100f, 100f, 40f, 50f, 400f, emptyList(), 1f, 1f, 1_000L)

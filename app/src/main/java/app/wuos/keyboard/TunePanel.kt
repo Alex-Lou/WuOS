@@ -18,6 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,15 +63,22 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
     val context = LocalContext.current
     var choice by remember { mutableStateOf(KeyboardChoice.load(context)) }
     var tab by remember { mutableIntStateOf(0) }
-    fun set(c: KeyboardChoice) {
+    // The choice now worn, shown at once (already saved).
+    fun wear(c: KeyboardChoice) {
         choice = c
-        runCatching { KeyboardChoice.save(context, c) }
         state.style = c.style
         state.particles = c.particles
         state.vibration = c.vibration
         state.colours = c.colours
         state.own = c.own
     }
+    fun set(c: KeyboardChoice) {
+        runCatching { KeyboardChoice.save(context, c) }
+        wear(c)
+    }
+    // « Son clavier » (WuOS only): his wife's keyboard, to try a change as she will feel it.
+    val herOffered = remember { HerKeyboard.offered(context) }
+    var her by remember { mutableStateOf(HerKeyboard.load(context).on) }
     val ink = look.text
     val soft = ink.copy(alpha = 0.68f)
     // A row of real keys on top, to try the look (what it types goes nowhere): the keys are hidden while here.
@@ -96,6 +106,11 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
         )
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // First, whatever the tab, so it is never hunted for.
+            if (herOffered) HerSwitch(her, look) {
+                // Saved first; the switch only moves if it was (a failed write leaves everything as it was).
+                HerKeyboard.set(context, !her)?.let { worn -> her = !her; wear(worn) }
+            }
             when (tab) {
                 0 -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KeyboardStyle.shown.forEach { st ->
@@ -198,3 +213,32 @@ private fun Swatches(name: String, chosen: Long?, colours: List<Long>, look: Key
 @Composable
 private fun Hint(text: String, colour: Color) =
     Text(text, color = colour, fontFamily = Fonts.body, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 2.dp))
+
+/**
+ * « Son clavier »: one line, on or off as plainly as can be (the switch, and
+ * its line outlined in the action colour while on), and what it does under it.
+ */
+@Composable
+private fun HerSwitch(on: Boolean, look: KeyLook, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(look.key.copy(alpha = look.key.alpha * 0.45f))
+            .border(2.dp, if (on) look.action else Color.Transparent, RoundedCornerShape(12.dp))
+            .toggleable(value = on, role = Role.Switch) { onToggle() }.padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Son clavier (Patounes, téléphone modeste)", color = look.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(
+                if (on) "Activé : tu tapes comme elle. Éteins-le pour retrouver le tien." else "Désactivé : ton clavier à toi.",
+                color = look.text.copy(alpha = 0.68f), fontFamily = Fonts.body, fontSize = 11.sp, lineHeight = 14.sp,
+            )
+        }
+        Switch(
+            checked = on, onCheckedChange = null, modifier = Modifier.padding(start = 8.dp),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = look.actionText, checkedTrackColor = look.action,
+                uncheckedThumbColor = look.text.copy(alpha = 0.7f), uncheckedTrackColor = look.key, uncheckedBorderColor = look.text.copy(alpha = 0.3f),
+            ),
+        )
+    }
+}

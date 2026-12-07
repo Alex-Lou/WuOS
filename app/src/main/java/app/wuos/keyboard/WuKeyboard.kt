@@ -801,7 +801,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
      * of them changed, so a keyboard opening on each field reads no file.
      */
     private fun readLook() {
-        val files = listOf(java.io.File(filesDir, "prefs.json"), java.io.File(filesDir, "keyboard.json"))
+        // son_clavier.json too: « Son clavier » switched in WuOS's Personnaliser (another process) is caught here.
+        val files = listOf(java.io.File(filesDir, "prefs.json"), java.io.File(filesDir, "keyboard.json"), java.io.File(filesDir, "son_clavier.json"))
         val stamp = files.flatMap { listOf(it.lastModified(), it.length()) }
         if (stamp == lookStamp) return
         prefs = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
@@ -813,6 +814,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         state.vibration = choice.vibration
         state.colours = choice.colours
         state.own = choice.own
+        // « Son clavier » on or off: the effects act as her modest phone's, or this phone's again.
+        runCatching { EffectBudget.of(this).setModest(HerKeyboard.load(this).on) }
         // Taken after reading: a choice turned into today's (written back by load) is not read twice.
         lookStamp = files.flatMap { listOf(it.lastModified(), it.length()) }
     }

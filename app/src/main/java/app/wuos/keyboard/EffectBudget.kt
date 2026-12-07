@@ -14,13 +14,36 @@ import kotlin.math.min
  * Only the frames of the existing animation loop are fed in (it runs only while
  * drops or particles move), so a still keyboard costs nothing and is not judged.
  *
+ * « Son clavier » ([HerKeyboard]) can make it act as a modest phone's ([modest]).
+ *
  * Pure Kotlin (no Android) so its rules are unit-tested.
  */
-internal class EffectBudget(startLevel: Int = 0) {
+internal class EffectBudget(startLevel: Int = 0, modest: Boolean = false) {
+
+    /** Where this phone itself starts ([initialLevel]): where it goes back to when [modest] is turned off. */
+    private val deviceStart = startLevel.coerceIn(0, LEVELS.lastIndex)
+
+    /**
+     * Acting as a modest phone, for « Son clavier ». A fast phone cannot be made slow, and its
+     * smooth frames would soon bring every particle back, which is not what she sees. So this
+     * imitates what her phone would end up doing: it starts at a low-RAM phone's level
+     * ([MODEST_LEVEL], under half) and never goes above it, and its jank detector is stricter
+     * (a frame counts as slow sooner, fewer slow frames are enough to cut, it waits longer before
+     * giving a level back), so whatever stutter his phone does show is punished as hers would be.
+     */
+    var modest: Boolean = modest
+        private set
 
     /** 0 = everything the user chose … [LEVELS].lastIndex = no particles (the drop and the pressed key stay). */
-    var level: Int = startLevel.coerceIn(0, LEVELS.lastIndex)
+    var level: Int = if (modest) MODEST_LEVEL else deviceStart
         private set
+
+    /** The highest the budget may go: everything for a real phone, under half while acting as a modest one. */
+    private val topLevel get() = if (modest) MODEST_LEVEL else 0
+    private val slowRatio get() = if (modest) MODEST_SLOW_RATIO else SLOW_RATIO
+    private val jankShare get() = if (modest) MODEST_JANK_SHARE else JANK_SHARE
+    private val calmShare get() = if (modest) MODEST_CALM_SHARE else CALM_SHARE
+    private val holdStart get() = if (modest) MODEST_HOLD_MS else HOLD_MS
 
     /** What the user's strength is multiplied by: 1 (as chosen) down to 0 (no particles). */
     val factor: Float get() = LEVELS[level]
@@ -36,8 +59,22 @@ internal class EffectBudget(startLevel: Int = 0) {
     /** Smooth animation seen since the last change (ms): the budget only goes back up after [holdMs] of it. */
     private var smoothMs = 0f
     /** How long the animation must stay smooth before one level comes back; doubled each time a raise turned out too much. */
-    private var holdMs = HOLD_MS
+    private var holdMs = if (modest) MODEST_HOLD_MS else HOLD_MS
     private var lastChangeWasRaise = false
+
+    /**
+     * Turns the modest phone on or off, starting afresh from its starting level: on, a low-RAM
+     * phone's; off, this phone's own, as if the keyboard had just opened. Same value: nothing changes.
+     */
+    fun setModest(on: Boolean) {
+        if (on == modest) return
+        modest = on
+        level = if (on) MODEST_LEVEL else deviceStart
+        holdMs = holdStart
+        lastChangeWasRaise = false
+        smoothMs = 0f
+        clearWindow()
+    }
 
     /**
      * One frame of the animation took [durationMs], on a display that shows one every [intervalMs].
@@ -45,7 +82,7 @@ internal class EffectBudget(startLevel: Int = 0) {
      */
     fun onFrame(durationMs: Float, intervalMs: Float) {
         if (!(durationMs > 0f) || !(intervalMs > 0f)) return
-        val isSlow = durationMs > SLOW_RATIO * intervalMs
+        val isSlow = durationMs > slowRatio * intervalMs
         // A single long stall (the keyboard hidden, the app paused) counts as one slow frame,
         // but must not stand for a whole second of animation on its own.
         val d = min(durationMs, MAX_FRAME_MS)
@@ -55,7 +92,7 @@ internal class EffectBudget(startLevel: Int = 0) {
         val ready = sumMs >= WINDOW_MS && size >= MIN_FRAMES
         val slowShare = if (size == 0) 0f else slowCount.toFloat() / size
 
-        if (ready && slowShare > JANK_SHARE) {
+        if (ready && slowShare > jankShare) {
             if (level < LEVELS.lastIndex) {
                 level++
                 // We had just raised it and it janks again: wait longer before trying once more,
@@ -69,12 +106,12 @@ internal class EffectBudget(startLevel: Int = 0) {
             return
         }
         // Some jank but not enough to cut further: not smooth either, so no raise.
-        if (ready && slowShare > CALM_SHARE) {
+        if (ready && slowShare > calmShare) {
             smoothMs = 0f
             return
         }
         smoothMs += d
-        if (smoothMs >= holdMs && level > 0) {
+        if (smoothMs >= holdMs && level > topLevel) {
             level--
             lastChangeWasRaise = true
             smoothMs = 0f
@@ -120,6 +157,16 @@ internal class EffectBudget(startLevel: Int = 0) {
         const val MAX_FRAME_MS = 100f
         private const val RING = 512
 
+        /** « Son clavier »: a low-RAM phone's start (under half), and the most it ever gives back. */
+        const val MODEST_LEVEL = 2
+        /** « Son clavier »: a frame a quarter late already counts as slow (instead of half). */
+        const val MODEST_SLOW_RATIO = 1.25f
+        /** « Son clavier »: a tenth of slow frames is enough to cut a level, a twentieth stops the way back up. */
+        const val MODEST_JANK_SHARE = 0.1f
+        const val MODEST_CALM_SHARE = 0.05f
+        /** « Son clavier »: twice as long smooth before a level comes back. */
+        const val MODEST_HOLD_MS = 12000f
+
         /**
          * Where to start before any frame is seen. A low-RAM phone (Android Go class: weak GPU, little
          * memory) starts at « under half »; one with 4 cores or fewer (older or entry SoCs) one level down;
@@ -136,6 +183,12 @@ internal class EffectBudget(startLevel: Int = 0) {
         private var shared: EffectBudget? = null
 
         /**
+         * « Son clavier » turned on or off in this process (main thread): the budget already
+         * made follows at once; one made later reads the saved switch itself ([of]).
+         */
+        fun simulateModest(on: Boolean) { shared?.setModest(on) }
+
+        /**
          * The one budget of this process (main thread only): what was learnt while typing carries over
          * from one opening of the keyboard to the next, never to disk. Any failure reading the device
          * just means starting at full.
@@ -145,7 +198,9 @@ internal class EffectBudget(startLevel: Int = 0) {
                 (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
             } catch (_: Throwable) { false }
             val cores = try { Runtime.getRuntime().availableProcessors() } catch (_: Throwable) { 8 }
-            EffectBudget(initialLevel(lowRam, cores)).also { shared = it }
+            // « Son clavier » on (saved, so it outlives the process): act as a modest phone from the start.
+            val modest = try { HerKeyboard.load(context).on } catch (_: Throwable) { false }
+            EffectBudget(initialLevel(lowRam, cores), modest).also { shared = it }
         }
     }
 }
