@@ -9,8 +9,11 @@ package app.wuos.keyboard
  *  - the accents chosen by the word before when the letters take several ([Speller.accentsAfter]:
  *    « des pates » → pâtes, not pâtés);
  *  - « a » or « à », from a short list of sure cases only (merci à, « Merci, à », c'est à, tout à l'heure,
- *    « toute a l'heure » → tout à l'heure, À demain); « il a », « on a », « y a », « n'a » and anything not in
- *    the list are left as typed;
+ *    « toute a l'heure » → tout à l'heure, À demain, plus à, after a verb: « passer à », « on se voit à »,
+ *    « des pâtes à la crème »); « il a », « on a », « y a », « n'a » and anything not in the list are left as typed;
+ *  - « des que » → dès que;
+ *  - after a subject (« je t' », « il »), the verb conjugated, never a past participle (« Je t'appele » →
+ *    t'appelle, not t'appelé);
  *  - « y » glued to the next word by a missed space, only after « n' », « j' »… or a subject (« n'yen » → n'y en).
  * All of it as one change, so that one ⌫ puts back what was typed.
  */
@@ -21,7 +24,9 @@ object InContext {
      * as [lastWord] reads it), or null. [kept]: the word put back with ⌫ just before (not changed again).
      * Without a dictionary ([speller] null): the hand list alone, as before.
      */
-    fun atEnd(before: CharSequence, word: String?, speller: Speller?, learned: Learned?, kept: String?): Corrector.Fix? {
+    fun atEnd(
+        before: CharSequence, word: String?, speller: Speller?, learned: Learned?, kept: String?, grammar: Grammar? = null,
+    ): Corrector.Fix? {
         val text = before.toString()
         var fix = Corrector.fixLast(text, kept)
         // « t en » → t'en: only when the word after the apostrophe is French (« j azerty » stays as typed).
@@ -30,11 +35,14 @@ object InContext {
         // currency) and would be left as it is, but never after « n' » or « il ».
         if (fix == null && word != null && word.lowercase() != kept) fix = yGlued(text, word)
         if (fix == null && word != null && word.lowercase() != kept && speller != null) {
-            fix = speller.accents(word)?.let { Corrector.Fix(word, it) }
+            // After a subject, the verb's own form first (« Je t'appele » → appelle); and never the participle
+            // the accents alone would make there (« appelé »): left to the proposals instead.
+            fix = grammar?.let { finiteVerb(text, word, speller, it) }?.let { Corrector.Fix(word, it) }
+                ?: speller.accents(word)?.takeUnless { participleAfterSubject(text, word, it) }?.let { Corrector.Fix(word, it) }
                 ?: Learned.wordBefore(text, word)?.let { prev -> speller.accentsAfter(word, prev, learned) }?.let { Corrector.Fix(word, it) }
         }
         val now = fix?.let { text.dropLast(it.word.length) + it.replacement } ?: text
-        val withA = accentOnA(now, text.length) ?: return fix
+        val withA = accentOnA(now, text.length, grammar) ?: accentOnDes(now) ?: return fix
         // One change from the start of the first word touched: the « a » before, or the word just ended.
         var start = 0
         while (start < text.length && start < withA.length && text[start] == withA[start]) start++
@@ -95,8 +103,51 @@ object InContext {
         return Corrector.Fix(word, word[0] + " " + written)
     }
 
-    /** After these, « a » is always « à » (« merci à », « c'est à », « je vais à »): « a » the verb never follows them. */
-    private val BEFORE_GRAVE = setOf("merci", "c'est", "est", "suis", "es", "sont", "vais", "vas", "va")
+    /**
+     * After these, « a » is always « à » (« merci à », « c'est à », « je vais à », « il n'y en a plus à la maison »):
+     * « a » the verb never follows them.
+     */
+    private val BEFORE_GRAVE = setOf("merci", "c'est", "est", "suis", "es", "sont", "vais", "vas", "va", "plus")
+
+    /** The subjects a verb follows (« je », « il »…), for [person]-free checks here. Not « nous », « vous »: also objects. */
+    private val SUBJECT = setOf("je", "j'", "tu", "il", "elle", "on", "ils", "elles")
+
+    /** Between a subject and its verb: « ne » and the object pronouns (« je ne te le »). */
+    private val CLITIC = setOf("ne", "n'", "me", "m'", "te", "t'", "se", "s'", "le", "la", "les", "l'", "lui", "leur", "y", "en", "nous", "vous")
+
+    /** These never come right before a participle: « m' », « t' », « s' » are always pronouns (unlike « l' »: l'invité). */
+    private val PRONOUN_ONLY = setOf("me", "m'", "te", "t'", "se", "s'")
+
+    /**
+     * Words that make what follows a clause of its own (« celui qui gagne a droit », « ce que je veux a changé »):
+     * a verb after them may be the subject's, so « a » there is the verb. A verb rule ([verbBeforeA]) stops at them.
+     */
+    private val RELATIVE = setOf("qui", "que", "qu'", "dont", "où", "quoi", "lorsqu'", "puisqu'", "quand", "si", "ce")
+
+    /** Verb forms that also join two verbs (« il a mangé puis a dormi », « soit a = 3 »): never a sign of « à ». */
+    private val NOT_BEFORE_GRAVE = setOf("puis", "soit", "a", "as", "ai", "avons", "avez", "ont")
+
+    /** After « à la », these make a dish (« des pâtes à la crème »): « X a la crème » is « à », the verb never comes. */
+    private val DISH_AFTER = setOf(
+        "crème", "vanille", "chantilly", "carbonara", "bolognaise", "provençale", "normande", "menthe",
+        "fraise", "framboise", "pistache", "moutarde", "tomate",
+    )
+
+    /**
+     * Dishes « à la crème » is said of, put back when the word typed before it is one key away from one
+     * (« des payes à la crème » → des pâtes: y beside t). A short list: only these, never another word.
+     */
+    private val DISHES = listOf("pâtes", "pâte", "tarte", "tartes", "crêpe", "crêpes", "gaufre", "gaufres", "glace", "glaces")
+
+    /** The determiners a dish follows (« des pâtes »): only after one is a word taken for a dish. */
+    /** What « X a la crème » may be said of: « à » then (« un poulet a la crème » → à), never after anything else. */
+    private val FOODS = DISHES + listOf(
+        "poulet", "escalope", "escalopes", "fraises", "framboises", "champignons", "moules", "gratin", "soupe", "sauce",
+        "café", "chocolat", "thé", "riz", "poisson", "saumon", "veau", "flan", "chou", "choux", "éclair", "éclairs",
+        "gâteau", "gâteaux", "yaourt", "yaourts", "dessert", "desserts",
+    )
+
+    private val DISH_DETERMINER = setOf("des", "les", "de", "mes", "tes", "ses", "nos", "vos", "ces", "une", "la", "ma", "ta", "sa", "cette", "leurs", "deux")
 
     /** « tout a » is « tout à » only before these (« tout à l'heure », « tout à coup », « tout à fait »): « tout a changé ». */
     private val AFTER_TOUT = setOf("l'heure", "coup", "fait")
@@ -119,17 +170,22 @@ object InContext {
      * sure. [whole]: how long the text read is (when it is the most the keyboard keeps, the field may start
      * further back: nothing before the « a » then is not taken for the start of the text).
      */
-    private fun accentOnA(text: String, whole: Int): String? {
+    private fun accentOnA(text: String, whole: Int, grammar: Grammar? = null): String? {
         val last = token(text)
         if (last.isEmpty() || !last.last().isLetter()) return null
         val lower = norm(last)
+        if (lower in DISH_AFTER) dish(text, last)?.let { return it }
         // « jusqu'a » (or « jusqu a », joined just before): always « jusqu'à ».
         if (lower == "jusqu'a") return text.dropLast(1) + grave(last.last())
         if (lower == "a") {
             // « Merci, a »: the comma hides the word before ([Learned.wordBefore] stops there), but after
             // « merci » the verb never comes, comma or not (« Merci, à tout à l'heure »). Only « merci ».
-            val prev = Learned.wordBefore(text, last)?.let(::norm) ?: if (afterMerciComma(text.dropLast(last.length))) "merci" else return null
-            return if (prev in BEFORE_GRAVE) text.dropLast(1) + grave(last.last()) else null
+            val typedPrev = Learned.wordBefore(text, last)
+            val prev = typedPrev?.let(::norm) ?: if (afterMerciComma(text.dropLast(last.length))) "merci" else return null
+            if (prev in BEFORE_GRAVE) return text.dropLast(1) + grave(last.last())
+            // After a verb (« tu peux passer a », « on se voit a ») the verb « a » cannot come: its subject is not there.
+            if (typedPrev != null && grammar != null && verbBeforeA(text.dropLast(last.length), typedPrev, grammar)) return text.dropLast(1) + grave(last.last())
+            return null
         }
         // The word before the one just ended: « a » between two words, decided by both.
         val rest = text.dropLast(last.length)
@@ -151,6 +207,125 @@ object InContext {
             else -> false
         }
         return if (sure) head.dropLast(1) + grave(a.single()) + " " + last else null
+    }
+
+    /**
+     * [prev] (the word just before « a », as typed, at the end of [head]) is a verb that « a » the verb cannot
+     * follow: « passer a », « je passe a », « on se voit a ». Only when sure:
+     *  - a verb ([Grammar.isVerb]); one that is also a noun or adjective (« passe », « porte ») only right after
+     *    its subject (« je passe a », not « la passe a »);
+     *  - not with a capital (a name, or the sentence's first word: « Voyager a du bon »), not the sentence's
+     *    first word at all, not « puis », « soit » nor « avoir » itself;
+     *  - no « qui », « que », « ce »… in the words just before (« celui qui gagne a droit »: there « a » is the verb).
+     */
+    private fun verbBeforeA(head: String, prev: String, grammar: Grammar): Boolean {
+        if (prev.first().isUpperCase()) return false
+        val p = norm(prev)
+        if (p in NOT_BEFORE_GRAVE || !grammar.isVerb(p)) return false
+        val words = Grammar.tokens(head)
+        if (words.size < 2 || words.last() != p) return false
+        val earlier = words.dropLast(1)
+        if (earlier.takeLast(4).any { it in RELATIVE }) return false
+        if (grammar.isNounOrAdjective(p)) {
+            val run = earlier.takeLastWhile { it in SUBJECT || it in CLITIC }
+            if (run.none { it in SUBJECT }) return false
+        }
+        return true
+    }
+
+    /**
+     * [text] ends with « X a la crème » (or another of [DISH_AFTER]): « à », and X made the dish one key away
+     * when it is not one already (« des payes a la crème » → des pâtes à la crème). Not after a subject
+     * (« elle a la crème », « on a la vanille »), a name or the sentence's first word. The text rewritten, or null.
+     */
+    private fun dish(text: String, last: String): String? {
+        val upToLa = text.dropLast(last.length)
+        val la = Learned.wordBefore(text, last) ?: return null
+        if (norm(la) != "la") return null
+        val beforeLa = upToLa.trimEnd().dropLast(la.length)
+        val upToA = text.dropLast(last.length).trimEnd()
+        val a = Learned.wordBefore(upToA, la) ?: return null
+        if (norm(a) != "a" && norm(a) != "à") return null
+        val x = Learned.wordBefore(beforeLa.trimEnd(), a) ?: return null
+        if (x.first().isUpperCase() || norm(x) in SUBJECT || norm(x) in CLITIC || norm(x) in RELATIVE || norm(x) in setOf("ça", "cela", "personne", "tout", "rien")) return null
+        val beforeA = beforeLa.trimEnd().dropLast(a.length)
+        val beforeX = beforeA.trimEnd().dropLast(x.length)
+        val det = Learned.wordBefore(beforeA.trimEnd(), x)?.let(::norm)
+        // The dish meant: only after a determiner (« des payes »), one key away from the word typed, never a word of the list.
+        val meant = if (det in DISH_DETERMINER && norm(x) !in DISHES) DISHES.firstOrNull { oneKeyAway(norm(x), it) } else null
+        val newX = meant?.let { m -> if (x.first().isUpperCase()) m.replaceFirstChar { it.uppercase() } else m } ?: x
+        if (newX == x && a.single() != 'a' && a.single() != 'A') return null
+        // Only a food: « mon fils a la crème (solaire) » is the verb.
+        if (norm(newX) !in FOODS) return null
+        val gapXA = beforeA.substring(beforeX.length + x.length)
+        val gapALa = beforeLa.substring(beforeA.length + a.length)
+        return beforeX + newX + gapXA + grave(a.single()) + gapALa + text.substring(beforeLa.length)
+    }
+
+    /** [typed] and [word] differ by one letter only, on keys right beside each other (accents left aside). */
+    private fun oneKeyAway(typed: String, word: String): Boolean {
+        val t = Speller.fold(typed)
+        val w = Speller.fold(word)
+        if (t.length != w.length) return false
+        val diff = t.indices.filter { t[it] != w[it] }
+        return diff.size == 1 && Speller.besideKey(t[diff[0]], w[diff[0]])
+    }
+
+    /**
+     * [text] ends with « des que » (or « des qu'il »…): « dès que », the only way these two go together. The text
+     * rewritten, or null.
+     */
+    private fun accentOnDes(text: String): String? {
+        val last = token(text)
+        val lower = norm(last)
+        if (lower != "que" && !(lower.startsWith("qu'") && lower.length > 3)) return null
+        val head = text.dropLast(last.length)
+        val des = Learned.wordBefore(text, last) ?: return null
+        if (norm(des) != "des") return null
+        val upTo = head.trimEnd().dropLast(des.length)
+        return upTo + des[0] + (if (des[1].isUpperCase()) "ÈS" else "ès") + head.substring(upTo.length + des.length) + last
+    }
+
+    /**
+     * [word] (at the end of [text], not a word) right after its subject (« Je t' », « il »): its conjugated form
+     * of that person, when only one is found with its letters (accents put back, or one consonant doubled:
+     * « appele » → appelle, « jete » → jette). Null otherwise.
+     */
+    private fun finiteVerb(text: String, word: String, speller: Speller, grammar: Grammar): String? {
+        if (speller.isWord(word) || !text.endsWith(word)) return null
+        val head = text.dropLast(word.length)
+        val words = Grammar.tokens(head)
+        if (words.takeLastWhile { it in SUBJECT || it in CLITIC }.none { it in SUBJECT }) return null
+        val person = grammar.person(head) ?: return null
+        val lower = norm(word)
+        val tries = LinkedHashSet<String>().apply {
+            add(lower)
+            for (i in lower.indices) if (lower[i] in DOUBLED) add(lower.substring(0, i + 1) + lower.substring(i))
+        }
+        val forms = tries.flatMap { speller.spellings(it) }.distinct().filter { grammar.agrees(it, person) }
+        val form = forms.singleOrNull() ?: return null
+        return when {
+            word.length > 1 && word.all { !it.isLetter() || it.isUpperCase() } -> form.uppercase()
+            word.first().isUpperCase() -> form.replaceFirstChar { it.uppercase() }
+            else -> form
+        }
+    }
+
+    /** The consonants French doubles inside a verb (appelle, jette, prennent…). */
+    private const val DOUBLED = "lntmsrpcf"
+
+    /**
+     * [fixed] (what the accents would make of [word], the last word of [text]) is a past participle (« appelé »)
+     * right after a subject or a pronoun only a verb follows (« je », « t' », « il me »): never written there.
+     * « l' », « le », « la », « les » alone are not enough (« l'invité », « le blessé »).
+     */
+    private fun participleAfterSubject(text: String, word: String, fixed: String): Boolean {
+        val f = fixed.lowercase()
+        if (!(f.endsWith("é") || f.endsWith("ée") || f.endsWith("és") || f.endsWith("ées"))) return false
+        if (!text.endsWith(word)) return false
+        val words = Grammar.tokens(text.dropLast(word.length))
+        val run = words.takeLastWhile { it in SUBJECT || it in CLITIC }
+        return run.any { it in SUBJECT } || words.lastOrNull() in PRONOUN_ONLY
     }
 
     /** [head] (what comes before « a ») ends with « merci, » (spaces after the comma). */
@@ -230,6 +405,20 @@ object InContext {
      * t'écris), else the word alone. First what was typed, then what is written instead.
      */
     fun withElision(before: CharSequence?, typed: String, fixed: String): Pair<String, String> {
+        // « des quznjensuisnsoeti » → « dès que je suis sorti »: « des » before « que » is « dès », in the same change.
+        if (before != null) {
+            val f = norm(fixed)
+            if (f == "que" || f.startsWith("que ") || (f.startsWith("qu'") && f.length > 3)) {
+                val b = before.toString()
+                val t = b.trimEnd()
+                val gap = b.substring(t.length)
+                val des = t.takeLastWhile { it.isLetter() }
+                val pre = t.dropLast(des.length).lastOrNull()
+                if (gap.isNotEmpty() && '\n' !in gap && norm(des) == "des" && (pre == null || pre.isWhitespace() || pre in "(«\"“")) {
+                    return "$des$gap$typed" to des[0] + (if (des[1].isUpperCase()) "ÈS" else "ès") + gap + fixed
+                }
+            }
+        }
         val lone = before?.let { loneElision(it) } ?: return typed to fixed
         if (!Speller.startsVowel(fixed)) return typed to fixed
         // Not « j a » (nothing French), as at the space (Corrector).

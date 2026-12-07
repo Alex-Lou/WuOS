@@ -97,7 +97,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // A word the person uses (learned): never corrected.
             val known = word != null && learned.knows(word)
             // With the words around it: « t ecris » → t'écris, « des pates » → pâtes, « merci a » → à (InContext).
-            val fix = if (french && ends && !known) InContext.atEnd(before, word, speller, learned, kept) else null
+            val fix = if (french && ends && !known) InContext.atEnd(before, word, speller, learned, kept, grammar) else null
             val prev = word?.let { Learned.wordBefore(if (ends) before else "$before$text", it) }
             val wasKept = kept
             if (ends) kept = null
@@ -271,7 +271,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val before = justBefore ?: ic.getTextBeforeCursor(KEPT, 0)?.toString() ?: return
             val word = lastWord(before) ?: return
             if (learned.knows(word)) return
-            val fix = InContext.atEnd(before, word, speller, learned, kept) ?: return
+            val fix = InContext.atEnd(before, word, speller, learned, kept, grammar) ?: return
             if (!before.endsWith(fix.word)) return
             own = true
             ic.beginBatchEdit()

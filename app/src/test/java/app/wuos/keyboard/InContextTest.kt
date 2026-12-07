@@ -13,9 +13,12 @@ import org.junit.Test
 class InContextTest {
     private val fr get() = SpellerTest.fr
 
+    /** The verbs' forms, given to [InContext.atEnd] as the keyboard does once they are read. */
+    private val forms get() = GrammarTest.fr
+
     /** What the word ended at the end of [before] becomes (as at a space), or null. */
     private fun fixed(before: String, learned: Learned = Learned(), kept: String? = null) =
-        InContext.atEnd(before, InContext.lastWord(before, fr), fr, learned, kept)
+        InContext.atEnd(before, InContext.lastWord(before, fr), fr, learned, kept, forms)
 
     /** [before] once its last word ended: rewritten, or as it was. */
     private fun after(before: String, learned: Learned = Learned()) =
@@ -34,7 +37,7 @@ class InContextTest {
             val before = text.takeLast(48)
             val word = InContext.lastWord(before, fr)
             val known = word != null && learned.knows(word)
-            val fix = if (!known) InContext.atEnd(before, word, fr, learned, null) else null
+            val fix = if (!known) InContext.atEnd(before, word, fr, learned, null, forms) else null
             if (fix != null) { text = text.dropLast(fix.word.length) + fix.replacement + ch; continue }
             text += ch
             if (word == null || known || fr.isWord(word)) continue
@@ -46,7 +49,7 @@ class InContextTest {
             text = text.dropLast(was.length + 1) + now + ch
         }
         val word = InContext.lastWord(text, fr)
-        val fix = InContext.atEnd(text.takeLast(48), word, fr, learned, null) ?: return text
+        val fix = InContext.atEnd(text.takeLast(48), word, fr, learned, null, forms) ?: return text
         return text.dropLast(fix.word.length) + fix.replacement
     }
 
@@ -78,6 +81,93 @@ class InContextTest {
         assertEquals(noFrenchSpaces(meant), noFrenchSpaces(type(typed, ahead = 2)))
         // And the sure fix found at once, before the next letter.
         assertEquals(noFrenchSpaces(meant), noFrenchSpaces(type(typed)))
+    }
+
+    // ——— The owner's try with « Son clavier » on ———
+
+    @Test fun theOwnersMessageComesOutAsMeant() {
+        // As committed in the app, the slips put back (« tout à l'heure », « sœur », « gâteau », « déjà » typed as such).
+        val typed = "Salut ma chérie, tu oeux passer a la boulangerie tout à l'heure? Il n'y en a plus a la maison. " +
+            "Ce soir je fais des payes a la crème, et merci a ta soeur pour le gateau d'hier, il était deja fini avant mninuit ! " +
+            "On se voit a quelle heure ? Je t'appele des quznjensuisnsoeti du travail."
+        val meant = "Salut ma chérie, tu peux passer à la boulangerie tout à l'heure ? Il n'y en a plus à la maison. " +
+            "Ce soir je fais des pâtes à la crème, et merci à ta sœur pour le gâteau d'hier, il était déjà fini avant minuit ! " +
+            "On se voit à quelle heure ? Je t'appelle dès que je suis sorti du travail."
+        assertEquals(noFrenchSpaces(meant), noFrenchSpaces(type(typed)))
+    }
+
+    @Test fun tuOeuxIsPeuxEvenWhenTuVeuxIsHerHabit() {
+        // « tu veux » typed often: v is far from o, so the habit no longer makes « veux » as likely as « peux ».
+        val habit = Learned().apply { repeat(6) { pair("tu", "veux") } }
+        val g = fr.guessed("oeux", "tu", habit)
+        assertEquals("peux", g.sure)
+        assertTrue(fr.mayFixBehind("oeux", "peux", 2, g.margin, habit, "tu"))
+        assertEquals("tu peux passer", type("tu oeux passer", habit, ahead = 2))
+    }
+
+    @Test fun aAfterAVerbOrPlusIsAGrave() {
+        assertEquals("tu peux passer à", after("tu peux passer a"))
+        assertEquals("On se voit à", after("On se voit a"))
+        assertEquals("je passe à", after("je passe a"))
+        assertEquals("il n'y en a plus à", after("il n'y en a plus a"))
+        assertEquals("On se voit à quelle heure", type("On se voit a quelle heure"))
+        // The verb « a » stays: after its subject, a noun, a name, or a clause of its own.
+        for (s in listOf(
+            "il a la", "elle a la", "on a la", "on a quelle", "Il a quel", "il y a", "y a", "qui a", "Paul a",
+            "la passe a", "la porte a", "Voyager a", "celui qui gagne a", "ce que tu fais a", "il a mangé puis a", "le dîner a",
+        )) assertEquals(s, s, after(s))
+        assertEquals("il n'y en a plus", type("il n'y en a plus"))
+        assertEquals("on a quelle heure", type("on a quelle heure"))
+    }
+
+    @Test fun aDishAlaCreme() {
+        assertEquals("des pâtes à la crème", after("des payes a la crème"))
+        assertEquals("des tartes à la crème", after("des tartes a la crème"))
+        assertEquals("Ce soir je fais des pâtes à la crème, et", type("Ce soir je fais des payes a la crème, et"))
+        // Not a dish, or the verb: left as typed. A real word one key from no dish: never changed.
+        for (s in listOf("elle a la crème", "on a la crème", "mon fils a la crème", "il y a la crème", "des poules a la crème", "des payes a la"))
+            assertEquals(s, s, after(s))
+        assertEquals("je fais des payes", after("je fais des payes"))
+    }
+
+    @Test fun aVerbAfterItsSubjectIsNeverAParticiple() {
+        assertEquals("Je t'appelle", after("Je t'appele"))
+        assertEquals("Je l'appelle", after("Je l'appele"))
+        assertEquals("il m'appelle", after("il m'appele"))
+        assertEquals("il jette", after("il jette"))
+        assertEquals("il jette", after("il jete"))
+        // Without the verbs' forms (not read yet): not « appelé » either, left to the proposals.
+        assertNull(InContext.atEnd("Je t'appele", "appele", fr, Learned(), null))
+        // Where a participle can come, its accents as before.
+        assertEquals("Elle m'a appelé", after("Elle m'a appele"))
+        assertEquals("il est allé", after("il est alle"))
+        assertEquals("l'invite", after("l'invite")) // a word already: untouched
+    }
+
+    @Test fun desQueIsDesQue() {
+        assertEquals("dès que", after("des que"))
+        assertEquals("Dès qu'il", after("Des qu'il"))
+        assertEquals("des questions", after("des questions"))
+        assertEquals("dès que je suis sorti ", type("des quznjensuisnsoeti "))
+    }
+
+    @Test fun manyWordsGluedWithSlips() {
+        // Three keys above the space bar for its spaces, and a key beside in two of the words.
+        assertEquals("que je suis sorti", fr.glued("quznjensuisnsoeti")?.first)
+        assertEquals("que je suis sorti", fr.guessed("quznjensuisnsoeti", "des").sure)
+        assertEquals("des quznjensuisnsoeti du" to "dès que je suis sorti du",
+            InContext.withElision("Je t'appelle des ", "quznjensuisnsoeti", "que je suis sorti").let { (a, b) -> "$a du" to "$b du" })
+        // Typing on fast: so many words glued are put apart even with the next word started.
+        val g = fr.guessed("quznjensuisnsoeti", "des")
+        assertTrue(fr.mayFixBehind("quznjensuisnsoeti", g.sure!!, 3, g.margin))
+        assertEquals("dès que je suis sorti du travail", type("des quznjensuisnsoeti du travail", ahead = 3))
+    }
+
+    @Test fun oneStrayLetterInALongWord() {
+        assertEquals("minuit", fr.guessed("mninuit", "avant").sure)
+        assertEquals("fini avant minuit !", type("fini avant mninuit !"))
+        // Valid words stay as they are.
+        for (w in listOf("minuit", "payes", "passer", "appelle", "appelé", "sortie", "quelle")) assertNull(w, fr.guessed(w).sure)
     }
 
     @Test fun pastaEndedByACommaOrAMark() {

@@ -21,6 +21,8 @@ class Grammar private constructor(
     /** Each verb: its forms and, for each, the tenses and persons it is (« indpre3p »). */
     private val verbs: List<Map<String, List<String>>>,
     private val verbOf: Map<String, IntArray>,
+    /** Each verb's infinitive (its lemma; the forms above are the conjugated ones only). */
+    private val infinitives: Set<String> = emptySet(),
 ) {
     class Group(val adjective: Boolean, val forms: List<Pair<String, String>>)
 
@@ -34,6 +36,21 @@ class Grammar private constructor(
         if (prev.isEmpty()) return null
         return verbFix(prev, w)?.let { shaped(it, word) } ?: nounFix(prev, w)?.let { shaped(it, word) }
     }
+
+    /** [word] is a verb: one of its conjugated forms, or its infinitive (« voit », « passer »). */
+    fun isVerb(word: String): Boolean = norm(word).let { it in verbOf || it in infinitives }
+
+    /** [word] is a noun or an adjective (« passe », « boucher », « payes »), whatever else it is too. */
+    fun isNounOrAdjective(word: String): Boolean = norm(word) in nounOf
+
+    /** The person (« 1s », « 3p ») of the subject just before the end of [before] (« Je t' » → 1s), or null. */
+    fun person(before: String): String? = subjectPerson(tokens(before).takeLast(4))
+
+    /** [form] is a conjugated verb of [person] (« appelle », « 1s »). */
+    fun agrees(form: String, person: String): Boolean =
+        verbOf[norm(form)]?.any { l -> verbs[l][norm(form)].orEmpty().any { it.endsWith(person) } } == true
+
+    private fun norm(s: String) = s.lowercase().replace('’', '\'')
 
     private fun verbFix(prev: List<String>, w: String): String? {
         val person = subjectPerson(prev) ?: return null
@@ -132,6 +149,7 @@ class Grammar private constructor(
             val verbs = ArrayList<Map<String, List<String>>>(5_000)
             val nounOf = HashMap<String, MutableList<Int>>(60_000)
             val verbOf = HashMap<String, MutableList<Int>>(160_000)
+            val infinitives = HashSet<String>(8_000)
             // The tags (« ms », « indpre:1s »…) are a few hundred, repeated on every line: one copy of each.
             val pool = HashMap<String, String>(1_024)
             fun shared(s: String) = pool.getOrPut(s) { s }
@@ -147,13 +165,14 @@ class Grammar private constructor(
                         entries.forEach { (f, _) -> nounOf.getOrPut(f) { ArrayList(1) }.add(i) }
                     }
                     "V" -> {
+                        infinitives += parts[1]
                         val i = verbs.size
                         verbs += entries.associate { (f, tags) -> f to tags.split('|').map(::shared) }
                         entries.forEach { (f, _) -> verbOf.getOrPut(f) { ArrayList(1) }.add(i) }
                     }
                 }
             }
-            return Grammar(nouns, nounOf.mapValues { it.value.toIntArray() }, verbs, verbOf.mapValues { it.value.toIntArray() })
+            return Grammar(nouns, nounOf.mapValues { it.value.toIntArray() }, verbs, verbOf.mapValues { it.value.toIntArray() }, infinitives)
         }
     }
 }
