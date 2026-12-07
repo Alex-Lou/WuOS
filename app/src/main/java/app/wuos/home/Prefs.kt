@@ -27,6 +27,8 @@ data class Prefs(
     val showFrequent: Boolean = true,
     /** The home's sections folded on one line (their small arrow): [Folds]' keys. All open by default. */
     val folded: Set<String> = emptySet(),
+    /** The companion living on the home, behind the apps (« miko »), or none. Off until she says yes. */
+    val companion: String? = null,
     /** Hands instead of digits (the ⇄ button on the home). */
     val analogClock: Boolean = false,
     val bigIcons: Boolean = false,

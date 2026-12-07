@@ -83,7 +83,22 @@ object Guide {
     fun step(context: Context): String? = prefs(context).getString("at", null)
     fun setStep(context: Context, step: String) = prefs(context).edit().putString("at", step).apply()
 
-    fun finish(context: Context) { prefs(context).edit().putBoolean("done", true).remove("at").apply(); open = false }
+    fun finish(context: Context) { prefs(context).edit().putBoolean("done", true).remove("at").apply(); open = false; only = null }
+
+    /** Opened for one thing only (« passwords »: from Miko on the home), or the whole guide (null). */
+    var only by mutableStateOf<String?>(null)
+        private set
+
+    /** Her answer to « tes mots de passe, maintenant ? »: « now », « later », or null (not asked yet). */
+    fun pwAnswer(context: Context): String? = prefs(context).getString("pw.answer", null)
+    fun setPwAnswer(context: Context, answer: String) = prefs(context).edit().putString("pw.answer", answer).apply()
+
+    /** « Plus tard » and nothing brought in since: Miko waits on the home, a touch on him asks again. */
+    fun pwPending(context: Context): Boolean = pwAnswer(context) == "later" &&
+        prefs(context).all.keys.none { it.startsWith("pw.done.") }
+
+    /** Miko touched on the home: the guide again, its passwords step only (then whether he stays). */
+    fun openPasswords(context: Context) { setPwAnswer(context, "now"); only = "passwords"; away = false; open = true }
 
     fun restart(context: Context) { prefs(context).edit().putBoolean("done", false).remove("at").apply(); open = true }
 
@@ -123,16 +138,23 @@ object Guide {
     fun markImported(context: Context, source: String, count: Int) = prefs(context).edit().putInt("pw.done.$source", count).apply()
 }
 
-private enum class GStep { WORD, MIKO, TRY, ANDROID, PASSWORDS, KEYBOARD, RETURN, END }
+private enum class GStep { WORD, MIKO, TRY, ANDROID, PASSWORDS, KEYBOARD, RETURN, COMPANION, END }
 
 @Composable
 fun GuideScreen(model: WuModel) {
     val context = LocalContext.current
     // « Ton clavier » only when WuPad is already there (WuOS's keyboard then takes over).
-    val steps = remember { GStep.entries.filter { it != GStep.KEYBOARD || app.wuos.system.FromWuPad.present(context) } }
-    var step by remember { mutableStateOf(steps.firstOrNull { it.name == Guide.step(context) } ?: GStep.WORD) }
-    fun go(s: GStep) { step = s; Guide.setStep(context, s.name) }
-    fun next() = go(steps[(steps.indexOf(step) + 1).coerceAtMost(steps.lastIndex)])
+    // From Miko on the home: the passwords, then whether he stays. Else the whole guide.
+    val only = Guide.only
+    val steps = remember(only) {
+        if (only == "passwords") listOf(GStep.PASSWORDS, GStep.COMPANION)
+        else GStep.entries.filter { it != GStep.KEYBOARD || app.wuos.system.FromWuPad.present(context) }
+    }
+    var step by remember(only) { mutableStateOf(if (only != null) steps.first() else steps.firstOrNull { it.name == Guide.step(context) } ?: GStep.WORD) }
+    // The passwords are hers to bring now or later: asked first, the step's content only after « maintenant ».
+    var pwAnswer by remember { mutableStateOf(Guide.pwAnswer(context)) }
+    fun go(s: GStep) { step = s; if (only == null) Guide.setStep(context, s.name) }
+    fun next() { if (steps.indexOf(step) == steps.lastIndex) Guide.finish(context) else go(steps[steps.indexOf(step) + 1]) }
     BackHandler(enabled = step != GStep.WORD) { go(steps[(steps.indexOf(step) - 1).coerceAtLeast(0)]) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 14.dp)) {
@@ -150,9 +172,13 @@ fun GuideScreen(model: WuModel) {
                 GStep.MIKO -> MikoHello()
                 GStep.TRY -> TryWuos(onNext = { next() })
                 GStep.ANDROID -> AndroidSettings(model)
-                GStep.PASSWORDS -> Passwords(model)
+                GStep.PASSWORDS -> if (pwAnswer == "now") Passwords(model) else PasswordsAsk(
+                    onNow = { Guide.setPwAnswer(context, "now"); pwAnswer = "now" },
+                    onLater = { Guide.setPwAnswer(context, "later"); pwAnswer = "later"; next() },
+                )
                 GStep.KEYBOARD -> KeyboardFromWuPad(model)
                 GStep.RETURN -> WayBack(model)
+                GStep.COMPANION -> Companion(model, onDone = { next() })
                 GStep.END -> End()
             }
         }
@@ -160,7 +186,9 @@ fun GuideScreen(model: WuModel) {
             GStep.WORD -> Big("On y va") { next() }
             GStep.MIKO -> Big("C'est parti") { next() }
             GStep.TRY -> {} // Its own two choices.
-            GStep.ANDROID, GStep.PASSWORDS, GStep.KEYBOARD -> Big("Continuer") { next() }
+            GStep.PASSWORDS -> if (pwAnswer == "now") Big("Continuer") { next() }
+            GStep.COMPANION -> {} // Its own answers.
+            GStep.ANDROID, GStep.KEYBOARD -> Big("Continuer") { next() }
             GStep.RETURN -> Big("J'ai compris") { next() }
             GStep.END -> Big("Découvrir mon WuOS") { Guide.finish(context) }
         }
@@ -300,6 +328,52 @@ private class PickPasswordFile : ActivityResultContracts.OpenDocument() {
     )
 }
 private val CSV_TYPES = arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "application/octet-stream")
+
+/** Miko asks, without pushing: the passwords now, or later (he then waits on the home). */
+@Composable
+private fun PasswordsAsk(onNow: () -> Unit, onLater: () -> Unit) {
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Miko(MikoMood.CALM, Modifier.size(64.dp))
+        Bubble("Tu veux qu'on ramène tes mots de passe maintenant ? Sinon, on pourra le faire après, comme tu veux.", Modifier.weight(1f))
+    }
+    Title("Tes mots de passe")
+    Body("Ceux de Google, de Brave et de Nyx, rangés dans WuOS. Ça prend deux minutes.")
+    Choice("On le fait maintenant", "Je te montre où toucher, je fais le reste.", main = true, onClick = onNow)
+    Choice("Plus tard", "Je t'attendrai sur ton accueil : touche-moi quand tu veux.", main = false, onClick = onLater)
+}
+
+/**
+ * Whether Miko stays on her home as a companion (always behind the apps). « Non »: he says
+ * goodbye. Passwords still to bring (« plus tard »): he waits on the home anyway, for them.
+ */
+@Composable
+private fun Companion(model: WuModel, onDone: () -> Unit) {
+    val context = LocalContext.current
+    var bye by remember { mutableStateOf(false) }
+    if (Guide.pwPending(context)) {
+        Box(Modifier.fillMaxWidth().padding(top = 18.dp), contentAlignment = Alignment.Center) { Miko(MikoMood.HELLO, Modifier.size(150.dp)) }
+        Title("Je t'attends sur ton accueil")
+        Body("Je me promène en bas de ton écran. Quand tu veux ramener tes mots de passe, touche-moi.")
+        Big("D'accord", onClick = onDone)
+        return
+    }
+    if (bye) {
+        Box(Modifier.fillMaxWidth().padding(top = 18.dp), contentAlignment = Alignment.Center) { Miko(MikoMood.KISS, Modifier.size(150.dp)) }
+        Title("D'accord, je te laisse !")
+        Body("Bisous. Si un jour tu veux que je revienne : Personnaliser, puis « Miko, compagnon d'écran ».")
+        Big("À bientôt", onClick = onDone)
+        return
+    }
+    Box(Modifier.fillMaxWidth().padding(top = 18.dp), contentAlignment = Alignment.Center) { Miko(MikoMood.HELLO, Modifier.size(150.dp)) }
+    Title("Je reste avec toi ?")
+    Body("Je peux vivre sur ton accueil : me promener, grimper, jouer, faire la sieste… toujours derrière tes applis, jamais par-dessus.")
+    Choice("Oui, reste !", "Tu pourras me ranger quand tu veux, dans Personnaliser.", main = true) {
+        model.updatePrefs(model.prefs.copy(companion = "miko")); onDone()
+    }
+    Choice("Non merci", "Je te dis au revoir, et je reste dans mon coin.", main = false) {
+        model.updatePrefs(model.prefs.copy(companion = null)); bye = true
+    }
+}
 
 /**
  * Her passwords, brought into WuOS: Nyx made the browser (one « Oui »), then each

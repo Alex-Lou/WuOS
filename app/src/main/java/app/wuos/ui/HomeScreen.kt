@@ -135,6 +135,22 @@ fun HomeScreen(
         onPauseOrDispose { }
     }
 
+    // Miko: as her companion (Personnaliser), or waiting for her passwords (« plus tard » in the guide).
+    // He lives behind everything of the home: under it here, his marks on the apps over it.
+    val mikoOn = remember(resumed, model.prefs.companion) { model.prefs.companion == "miko" || Guide.pwPending(context) }
+    val miko = remember { app.wuos.ui.companion.CompanionState() }
+    val where = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) } // his layer, the home's content
+    val homeCarry = LocalCarry.current
+    val iconPx = with(androidx.compose.ui.platform.LocalDensity.current) { LocalTileSizes.current.icon.toPx() to 4.dp.toPx() }
+    val mikoApps = { mikoApps(homeCarry, where[0], iconPx) }
+    var askPasswords by remember { mutableStateOf(false) }
+    val mikoNow by androidx.compose.runtime.rememberUpdatedState(mikoOn)
+    Box(Modifier.fillMaxSize()) {
+    if (mikoOn) app.wuos.ui.companion.CompanionLayer(
+        miko, mikoApps,
+        floor = { val l = where[0]; val d = homeCarry.zones[Zone.DOCK]; if (l != null && d != null && l.isAttached && d.isAttached) l.localBoundingBoxOf(d, false).top else null },
+        back = Wu.bg, modifier = Modifier.matchParentSize().onGloballyPositioned { where[0] = it },
+    )
     Column(
         Modifier
             .fillMaxSize()
@@ -144,10 +160,19 @@ fun HomeScreen(
             .then(if (curtains == null) Modifier else Modifier.nestedScroll(curtains.nested).verticalThumb(curtains) { curtains.move(it) })
             // A double tap on the background: the camera. Just under the wolf (top right): three quick
             // taps show the cross to leave WuOS (two there do nothing: no camera opened by mistake).
+            .onGloballyPositioned { where[1] = it }
             .pointerInput(Unit) {
                 fun corner(at: androidx.compose.ui.geometry.Offset) = at.x > size.width * 0.6f && at.y < 170.dp.toPx()
+                // A touch on Miko (between the apps): a hop and hearts; waiting for the passwords, he asks for them again.
+                fun onMiko(at: androidx.compose.ui.geometry.Offset): Boolean {
+                    val l = where[0]; val c = where[1]
+                    if (!mikoNow || l == null || c == null || !l.isAttached || !c.isAttached) return false
+                    if (!miko.tap(l.localPositionOf(c, at))) return false
+                    if (Guide.pwPending(context)) askPasswords = true
+                    return true
+                }
                 detectTapGestures(
-                    onTap = { at -> if (corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true },
+                    onTap = { at -> if (!onMiko(at) && corner(at) && taps.add(1, android.os.SystemClock.uptimeMillis())) showQuit = true },
                     onDoubleTap = { at ->
                         if (corner(at)) { if (taps.add(2, android.os.SystemClock.uptimeMillis())) showQuit = true } else openCamera(context)
                     },
@@ -248,6 +273,46 @@ fun HomeScreen(
         if (carrying) Pockets(carry.from)
         Dock(model, onAppMenu)
     }
+    if (mikoOn) app.wuos.ui.companion.CompanionWear(miko, mikoApps, Modifier.matchParentSize())
+    }
+    if (askPasswords) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askPasswords = false },
+        containerColor = Wu.elev1,
+        icon = { Miko(MikoMood.HELLO, Modifier.size(72.dp)) },
+        title = { Text("Coucou !", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = { Text("On ramène tes mots de passe maintenant ? Je te montre où toucher, je fais le reste.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { askPasswords = false; Guide.openPasswords(context) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("On y va", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { askPasswords = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Plus tard", color = Wu.text2, fontFamily = Fonts.body)
+            }
+        },
+    )
+}
+
+/**
+ * The home's app icons for Miko, in his layer's coordinates (where he perches, hangs and nibbles):
+ * the favourites, the frequent ones and the free zone, only those on screen (not the dock: he walks
+ * on it). The icon itself (its tile also holds the name): [icon] its size and its top padding, px.
+ */
+private fun mikoApps(carry: Carry, layer: androidx.compose.ui.layout.LayoutCoordinates?, icon: Pair<Float, Float>): List<app.wuos.ui.companion.CompanionApp> {
+    val l = layer?.takeIf { it.isAttached } ?: return emptyList()
+    val out = ArrayList<app.wuos.ui.companion.CompanionApp>()
+    for ((zone, cells) in carry.cells) {
+        if (zone == Zone.DOCK) continue
+        for ((key, c) in cells) {
+            if (!c.isAttached || key.startsWith("\u0000")) continue
+            val r = l.localBoundingBoxOf(c, true)
+            if (r.width < 4f || r.height < icon.first * .9f) continue // scrolled away, or cut
+            val cx = r.center.x; val top = r.top + icon.second
+            out += app.wuos.ui.companion.CompanionApp(key, cx - icon.first / 2, top, cx + icon.first / 2, top + icon.first)
+        }
+    }
+    return out
 }
 
 /** Looks like a search field; a tap opens the drawers with their search ready and the keyboard up. */

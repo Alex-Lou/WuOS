@@ -248,6 +248,9 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
                 AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
                 Widget(WuIcons.alarm, "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
                 Widget(WuIcons.heart, "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
+                Widget(WuIcons.heart, "Miko, compagnon d'écran", "Un petit chat qui vit sur ton accueil, toujours derrière tes applis", prefs.companion == "miko") {
+                    set(prefs.copy(companion = if (it) "miko" else null))
+                }
                 Widget(WuIcons.box, "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
                 if (model.security.admin) Widget(WuIcons.shield, "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
                 Hint("Bientôt : la météo.")
