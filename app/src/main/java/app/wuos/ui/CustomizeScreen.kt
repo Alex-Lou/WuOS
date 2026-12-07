@@ -1032,7 +1032,7 @@ private fun KeyboardCategory(
         }
         Block(3, "Vibrations", "la force des touches") {
             val feel = androidx.compose.ui.platform.LocalView.current
-            Segments(app.wuos.keyboard.Vibration.entries.map { it to it.label }, choice.vibration, { if (it.strength >= 0) "${(it.strength * 100).toInt()} %" else "" }) {
+            Segments(app.wuos.keyboard.Vibration.entries.map { it to it.label }, choice.vibration, { it.hint }) {
                 set(choice.copy(vibration = it)); app.wuos.keyboard.Haptics.feel(feel, it)   // felt at once
             }
         }

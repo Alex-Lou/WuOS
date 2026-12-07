@@ -122,7 +122,7 @@ internal fun TunePanel(typist: Typist, state: KeyboardState, look: KeyLook, modi
                     val feel = androidx.compose.ui.platform.LocalView.current
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Vibration.entries.forEach { v ->
-                            Segment(v.label, if (v.strength >= 0) "${(v.strength * 100).toInt()} %" else "", v == choice.vibration, look) { set(choice.copy(vibration = v)); Haptics.feel(feel, v) }
+                            Segment(v.label, v.hint, v == choice.vibration, look) { set(choice.copy(vibration = v)); Haptics.feel(feel, v) }
                         }
                     }
                 }
