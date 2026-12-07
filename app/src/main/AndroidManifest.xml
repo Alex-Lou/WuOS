@@ -74,6 +74,9 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- « Assistant WuOS »: its « Minuteur 5 min » asks the clock app to start a timer (Android
+         requires this for that request; granted at install, nothing asked). -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
@@ -96,6 +99,10 @@
         <!-- Which app is the phone's camera (the "Photo" shortcut, a double tap on the home). -->
         <intent>
             <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <!-- « Assistant WuOS »: does the phone have a speech recognizer service (the mic button shows only then)? -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
@@ -141,6 +148,27 @@
             android:excludeFromRecents="false"
             android:taskAffinity="app.wuos.apps"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- « Assistant WuOS »: what the long press on Android's home button opens, once WuOS is chosen
+             as « Assistant numérique par défaut » in Android's settings. An exported activity answering
+             ASSIST is enough for Android to offer WuOS there (no voice service needed: see assist/Assistant.kt).
+             A see-through sheet in a task of its own, out of the recent apps: never mixed with the home
+             or WuOS's app windows. It closes as soon as it is left. -->
+        <activity
+            android:name=".assist.AssistActivity"
+            android:exported="true"
+            android:label="Assistant WuOS"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.wuos.assist"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:theme="@style/Theme.WuOS.Card">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- "WuOS Clavier": a keyboard for every app, used only once chosen in Android's
              settings. It types what is touched, nothing else, and sends nothing anywhere. -->

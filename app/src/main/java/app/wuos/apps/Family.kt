@@ -2,6 +2,7 @@ package app.wuos.apps
 
 import androidx.annotation.DrawableRes
 import app.wuos.R
+import app.wuos.home.AppInfo
 
 /**
  * One of our apps, in the "Applications" drawer. [pkg] is the Android
@@ -83,6 +84,13 @@ object Family {
 
     /** WuOS's own screens shown as apps: nothing to uninstall. */
     val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY, DRAWINGS, PASSWORDS)
+
+    /** Those screens as apps, with their names: in the home's app list, and found by the assistant's search. */
+    val ownScreenApps = listOf(
+        AppInfo(DASH, "Dash"), AppInfo(CONTACTS, "Contacts"), AppInfo(AGENDA, "Agenda"), AppInfo(REMOTE, "Télécommande"),
+        AppInfo(PHONE, "Téléphone"), AppInfo(MESSAGES, "Messages"), AppInfo(CALC, "Calculatrice"), AppInfo(MAIL, "Mail"),
+        AppInfo(VOICE, "Dictaphone"), AppInfo(GALLERY, "Galerie"), AppInfo(DRAWINGS, "Dessins"), AppInfo(PASSWORDS, "Mots de passe"),
+    )
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"

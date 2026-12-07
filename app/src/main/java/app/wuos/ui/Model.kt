@@ -268,7 +268,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             // Memo Dash and Contacts: WuOS's own screens shown as apps (opened inside WuOS, not packages).
-            val withDash = installed + AppInfo(Family.DASH, "Dash") + AppInfo(Family.CONTACTS, "Contacts") + AppInfo(Family.AGENDA, "Agenda") + AppInfo(Family.REMOTE, "Télécommande") + AppInfo(Family.PHONE, "Téléphone") + AppInfo(Family.MESSAGES, "Messages") + AppInfo(Family.CALC, "Calculatrice") + AppInfo(Family.MAIL, "Mail") + AppInfo(Family.VOICE, "Dictaphone") + AppInfo(Family.GALLERY, "Galerie") + AppInfo(Family.DRAWINGS, "Dessins") + AppInfo(Family.PASSWORDS, "Mots de passe")
+            val withDash = installed + Family.ownScreenApps
             apps = withDash
             update(placeNew(layout, withDash, ourPackages, DOCK_START, firstDock(), listOfNotNull(Device.camera(getApplication()))))
             // Once: the camera in the dock (it was a shortcut on the home).

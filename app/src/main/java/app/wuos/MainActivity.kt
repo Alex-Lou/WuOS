@@ -152,6 +152,8 @@ class MainActivity : ComponentActivity() {
             Installed.start(applicationContext, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName))
         }
         if (isFinishing) return
+        // « Assistant WuOS » found one of the screens that live inside the home (Téléphone, Contacts…): open it here.
+        app.wuos.assist.Assistant.takePending()?.let { model.open(this, it) }
         // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
         app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.

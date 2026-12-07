@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.BuildConfig
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
+import app.wuos.assist.Assistant
 import app.wuos.home.Prefs
 import app.wuos.keyboard.Learned
 import app.wuos.panel.NotifMute
@@ -302,11 +303,19 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit, fold: Fold) {
     var isHome by remember { mutableStateOf(Device.isHome(context)) }
     var showOver by remember { mutableStateOf(Device.canShowOver(context)) }
     var browser by remember { mutableStateOf(Device.browser(context)) }
+    var assistant by remember { mutableStateOf(Assistant.isDefault(context)) }
     LifecycleResumeEffect(Unit) {
         isHome = Device.isHome(context)
         showOver = Device.canShowOver(context)
         browser = Device.browser(context)
+        assistant = Assistant.isDefault(context)
         onPauseOrDispose { }
+    }
+    // Android's own question if this phone allows it (stock Android doesn't: its window closes at once),
+    // then, if WuOS still isn't the assistant, Android's page where it is chosen.
+    val askAssistant = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        assistant = Assistant.isDefault(context)
+        if (!assistant) Assistant.openSettings(context)
     }
     Category(WuIcons.home, "Écran d'accueil", if (isHome) "WuOS est l'accueil du téléphone" else "WuOS n'est pas encore l'accueil", fold.open, fold.toggle) {
         if (isHome) {
@@ -320,6 +329,15 @@ private fun WuosFirst(model: WuModel, onBecomeHome: () -> Unit, fold: Fold) {
         }
         if (model.isInstalled(Family.BROWSER) && browser != Family.BROWSER) {
             Line("Ouvrir les liens internet avec Nyx", color = Wu.teal) { Installed.start(context, Device.defaultAppsSettings) }
+        }
+        if (assistant) {
+            Note("Assistant : WuOS. Un appui long sur le bouton d'accueil ouvre la recherche de WuOS.")
+        } else {
+            Line("Assistant : WuOS", color = Wu.teal) {
+                val ask = Assistant.requestIntent(context)
+                if (ask == null || runCatching { askAssistant.launch(ask) }.isFailure) Assistant.openSettings(context)
+            }
+            Note("Un appui long sur le bouton d'accueil ouvre WuOS au lieu de Google. Android le fait choisir dans ses réglages : « Assistant numérique par défaut ».")
         }
         // Also: three quick taps just under the wolf (top right of the home) show a small cross that does the same.
         Line("Quitter WuOS (revenir à l'accueil d'Android)", color = Wu.text2) { model.leave(context) }
