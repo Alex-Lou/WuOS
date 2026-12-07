@@ -66,6 +66,12 @@
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.READ_SYNC_STATS" />
+    <!-- The panel's « Outils »: Son boosté (Android's loudness effect and equalizer), the tools
+         kept on with the screen off (a torch mode, Écran nuit, Son boosté: their notification
+         shows it), and « Luminosité pour cette appli » (asked in Android's settings, only when chosen). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <!-- See the apps that have an icon in the app list (Android 11+ hides them otherwise).
          Nothing more: WuOS never reads other apps' data. -->
@@ -372,6 +378,51 @@
             android:name=".voice.RecordService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- The panel's « Outils » on with the panel closed: a torch mode, Écran nuit, Son boosté. -->
+        <service
+            android:name=".panel.ToolsService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started screen and sound tools (torch SOS/strobe modes, night screen dimming overlay, sound boost) kept on until the user stops them" />
+        </service>
+        <!-- Écran nuit's hours: on and off (inexact alarms). -->
+        <receiver android:name=".panel.NightAlarm" android:exported="false" />
+        <!-- Android's quick settings tiles: Lampe, Écran nuit, Son boosté. -->
+        <service
+            android:name=".panel.TorchTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tool_torch"
+            android:label="Lampe"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".panel.NightTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tool_night"
+            android:label="Écran nuit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".panel.BoostTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tool_sound"
+            android:label="Son boosté"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
         <!-- WuOS's own crash screen, in a process of its own: Android's home, WuOS again, the report. -->
         <activity
             android:name=".system.CrashActivity"

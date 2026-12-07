@@ -139,11 +139,16 @@ fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> U
             Text(app.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
         }
         var customizing by remember(pkg) { mutableStateOf(false) }
+        var brightness by remember(pkg) { mutableStateOf(false) }
         if (customizing) {
             AppBubbleEditor(model, pkg)
             Action("Terminé", color = Wu.teal) { customizing = false }
+        } else if (brightness) {
+            AppBrightnessEditor(pkg)
+            Action("Terminé", color = Wu.teal) { brightness = false }
         } else {
         Action("Personnaliser cette app", color = Wu.teal) { customizing = true }
+        if (pkg !in Family.ownScreens && pkg != context.packageName) Action("Luminosité pour cette appli") { brightness = true }
         if (pkg !in model.ourPackages) {
             MonoLabel("Ranger dans", Modifier.padding(start = 8.dp, bottom = 4.dp))
             val current = drawerOf(layout, pkg)?.id

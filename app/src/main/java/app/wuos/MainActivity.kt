@@ -147,6 +147,8 @@ class MainActivity : ComponentActivity() {
         if (rescue) return
         // WuOS's screen in front: watched, so that a frozen WuOS gives the phone back to Android (Watchdog).
         app.wuos.system.Watchdog.start()
+        // « Luminosité pour cette appli »: the home is back, so is the phone's own brightness.
+        app.wuos.panel.AppBrightness.homeBack(this)
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
         // the Home button then only brings this app back, and Android doesn't treat it as
         // going home (videos can't shrink into their little floating window). Start again as
@@ -232,6 +234,8 @@ class MainActivity : ComponentActivity() {
         }.start()
         // A new WuOS: Android looks every 15 minutes too, even WuOS closed.
         Thread { runCatching { app.wuos.update.UpdateWatch.schedule(applicationContext) } }.start()
+        // Écran nuit's hours: Android forgets alarms when the phone restarts, and WuOS has no boot receiver.
+        app.wuos.panel.NightSchedule.arm(applicationContext)
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {

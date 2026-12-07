@@ -114,11 +114,15 @@ fun QuickPanel(onClose: () -> Unit, onOpenSettings: () -> Unit, curtain: Curtain
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (Torch.available) Toggle("🔦", "Lampe", Torch.on, Modifier.weight(1f)) { Torch.toggle() }
+                if (Torch.available) Toggle("🔦", "Lampe", Torch.lit, Modifier.weight(1f)) { Torch.toggle(context) }
                 Toggle("📶", "Wi-Fi", false, Modifier.weight(1f)) { Quick.wifi(context) }
                 Toggle("📡", "Données", false, Modifier.weight(1f)) { Quick.data(context) }
                 Toggle("🔵", "Bluetooth", false, Modifier.weight(1f)) { Quick.bluetooth(context) }
             }
+
+            Box(Modifier.padding(vertical = 14.dp).fillMaxWidth().size(1.dp).background(Wu.line))
+
+            ToolsSection()
 
             Box(Modifier.padding(vertical = 14.dp).fillMaxWidth().size(1.dp).background(Wu.line))
 

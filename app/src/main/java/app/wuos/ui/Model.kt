@@ -689,7 +689,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
                 return true
             }
         }
-        return Installed.launch(context, pkg).also { if (it) update(recordLaunch(layout, pkg)) }
+        return Installed.launch(context, pkg).also {
+            if (it) update(recordLaunch(layout, pkg))
+            // « Luminosité pour cette appli »: its level now, the phone's own back on the home.
+            if (it) app.wuos.panel.AppBrightness.launched(context, pkg)
+        }
     }
 
     fun isInstalled(pkg: String?) = pkg != null && apps.any { it.pkg == pkg }
