@@ -158,10 +158,11 @@ class Speller private constructor(private val words: Array<String>, private val 
      * also be (« sion »: son, not « si on »). With that gap, or null.
      */
     private fun splitOf(ranked: List<Map.Entry<String, Double>>, typed: String, learned: Learned?): Pair<String, Double>? {
-        val (split, score) = glued(typed, learned) ?: return null
-        if (score < SPLIT_SURE) return null
         val top = ranked.firstOrNull() ?: return null
-        if (top.key != split) return null
+        // The reading found as it was ranked: without, or with, a two-letter word put right ([shortBesideSlip]).
+        val (split, score) = listOfNotNull(glued(typed, learned), glued(typed, learned, short = true))
+            .firstOrNull { it.first == top.key } ?: return null
+        if (score < SPLIT_SURE) return null
         // No single word at all: the gap is the split's whole score.
         val gap = top.value - (ranked.firstOrNull { ' ' !in it.key }?.value ?: 0.0)
         if (gap < SPLIT_GAP) return null
@@ -180,19 +181,20 @@ class Speller private constructor(private val words: Array<String>, private val 
      * key right beside (« quz » → que, « soeti » → sorti), at a cost. The best reading and its score: the
      * least common part's frequency less what the changes cost. Null if none.
      */
-    fun glued(typed: String, learned: Learned? = null): Pair<String, Double>? {
+    fun glued(typed: String, learned: Learned? = null, short: Boolean = false): Pair<String, Double>? {
         if (!plain(typed) || typed.length < 3) return null
         val w = norm(typed)
         if (isWord(w) || learned?.knows(w) == true || Corrector.hand(w) != null) return null
-        return gluedParts(w, learned, 4)
+        return gluedParts(w, learned, 4, short)
     }
 
     /**
      * A part of a glued run as a word ([glued]): the word written and its score, or null. [slip]: when it
      * is not a word as typed, one letter on the key right beside may be put right (only for three letters
-     * or more: two letters with a slip could be too many words), for [GLUED_SLIP_COST].
+     * or more: two letters with a slip could be too many words), for [GLUED_SLIP_COST]. [short]: two letters too,
+     * as the last of two words after one typed exactly, and only for a clearly commonest word ([shortBesideSlip]).
      */
-    private fun part(x: String, learned: Learned?, slip: Boolean = false): Pair<String, Double>? {
+    private fun part(x: String, learned: Learned?, slip: Boolean = false, short: Boolean = false): Pair<String, Double>? {
         // A part starts and ends with a letter: « l' » alone is half of « l'heure », never a word of its own here.
         if (x.isEmpty() || !x.first().isLetter() || !x.last().isLetter()) return null
         val f = frequency(x)
@@ -201,7 +203,7 @@ class Speller private constructor(private val words: Array<String>, private val 
             else -> Corrector.hand(x)?.let { it to frequency(it).coerceAtLeast(10) - 0.5 }
                 ?: accents(x)?.let { it to frequency(it) - 0.5 }
                 ?: learned?.form(x)?.let { it to LEARNED_FREQ }
-                ?: (if (slip) besideSlip(x) else null)
+                ?: (if (slip) besideSlip(x, short) else null)
         } ?: return null
         // One letter alone: only the common ones (a, à, y); two letters: not the list's rarities (« da »).
         val least = when (x.length) { 1 -> ONE_LETTER.toDouble(); 2 -> 10.0; else -> 6.0 }
@@ -213,7 +215,8 @@ class Speller private constructor(private val words: Array<String>, private val 
      * part of a glued run ([part]): the most common such word and its score (its frequency less
      * [GLUED_SLIP_COST]), or null. Only the key beside: a letter far away, missing or too many is not tried.
      */
-    private fun besideSlip(x: String): Pair<String, Double>? {
+    private fun besideSlip(x: String, short: Boolean = false): Pair<String, Double>? {
+        if (x.length == 2) return if (short) shortBesideSlip(x) else null
         if (x.length < 3) return null
         var found: Pair<String, Double>? = null
         for (i in x.indices) {
@@ -226,14 +229,36 @@ class Speller private constructor(private val words: Array<String>, private val 
         return found
     }
 
+    /**
+     * [x] (two letters, not a word) with one letter changed for a key touching it straight on (same row, or the row
+     * just above or below, not a corner: « zu » → au, z beside a), as the part of a glued run (« tapenzu » → tape au).
+     * Two letters reach many words that way, so only a common word, and only when it is clearly the commonest of
+     * those reached (« au » 19, then « eu » 16): else null. Its score is its frequency less [GLUED_SHORT_SLIP_COST].
+     */
+    private fun shortBesideSlip(x: String): Pair<String, Double>? {
+        val found = ArrayList<Pair<String, Int>>()
+        for (i in x.indices) for (c in neighbours(x[i])) {
+            if (!straightBeside(x[i], c)) continue
+            val y = x.substring(0, i) + c + x.substring(i + 1)
+            val f = frequency(y)
+            if (f >= 0) found += y to f
+        }
+        val ranked = found.sortedByDescending { it.second }
+        val best = ranked.firstOrNull() ?: return null
+        if (best.second < SHORT_SLIP_FREQ) return null
+        val next = ranked.getOrNull(1)?.second ?: -1
+        if (best.second - next < SHORT_SLIP_AHEAD) return null
+        return best.first to best.second - GLUED_SHORT_SLIP_COST
+    }
+
     /** [w] as up to [most] words glued (see [glued]): the best reading and its score. */
-    private fun gluedParts(w: String, learned: Learned?, most: Int): Pair<String, Double>? {
+    private fun gluedParts(w: String, learned: Learned?, most: Int, short: Boolean = false): Pair<String, Double>? {
         if (most < 2) return null
         var best: Pair<String, Double>? = null
         fun offer(text: String, score: Double) { if (score > (best?.second ?: Double.NEGATIVE_INFINITY)) best = text to score }
         // The rest is a word, or (one more time) words glued themselves.
-        fun rest(b: String): Pair<String, Double>? {
-            val whole = part(b, learned, slip = true)
+        fun rest(b: String, twoLetters: Boolean = false): Pair<String, Double>? {
+            val whole = part(b, learned, slip = true, short = twoLetters)
             val more = gluedParts(b, learned, most - 1)
             return if (more != null && (whole == null || more.second > whole.second)) more else whole
         }
@@ -257,7 +282,10 @@ class Speller private constructor(private val words: Array<String>, private val 
             // « lencorrecteur » → le correcteur: after a determiner, a noun of its own (five letters or more, as typed)
             // is what comes, rare or not; unless the letters also read as « l'en… » (« lenvoie »: l'envoie).
             val det = a in DETERMINERS && b.length >= 5 && frequency(b) >= 0 && !(a.length == 2 && (isWord(w.substring(1)) || accents(w.substring(1)) != null))
-            rest(b)?.let { (rb, sb) -> offer("$a $rb", minOf(sa, if (det && rb == b) sb + DETERMINER_HELP else sb) - GLUE_COST) }
+            // Two letters with a key beside (« tapenzu » → tape au) only as the last of two words, the first one typed
+            // exactly as it is: else « oensss » would read « le ses » (a slip in each), not penses.
+            val exact = short && part(head, learned) != null
+            rest(b, twoLetters = exact)?.let { (rb, sb) -> offer("$a $rb", minOf(sa, if (det && rb == b) sb + DETERMINER_HELP else sb) - GLUE_COST) }
             // « il ny » is « il n'y »: the « n » was meant, the space and apostrophe forgotten (after a subject only:
             // « mercina » is not « merci n'a »). Keeping every letter typed, a little likelier than a space.
             if (c == 'n' && a in SUBJECTS && b.first() in "aeiouyhàâéèêîôû") {
@@ -309,6 +337,7 @@ class Speller private constructor(private val words: Array<String>, private val 
     private fun sureOf(ranked: List<Map.Entry<String, Double>>, typed: String, elided: Boolean = false): String? {
         val first = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.value ?: Double.NEGATIVE_INFINITY
+        twoKeysBeside(ranked, norm(typed))?.let { return shaped(it, typed) }
         if (' ' in first.key || first.value - second < SURE_GAP) return null
         // Only one small slip: a key beside, two letters swapped, one too many.
         // (« tst », « jsuis », « oki » may be meant as they are: only proposed.)
@@ -336,6 +365,27 @@ class Speller private constructor(private val words: Array<String>, private val 
         // After « t' » it may tip a little more: there, only a word starting with a vowel can come at all.
         if (f - slip < sure - if (elided) ELISION_HELP else PAIR_HELP) return null
         return shaped(c, typed)
+    }
+
+    /**
+     * A long word (seven letters or more, [LONG_WORD]) with two of its letters each on the key right beside the one
+     * meant, every other letter in its place (« zffoets » → efforts: z for e, e for r). So many letters in place mean
+     * little else: written at once when that word is the best found ([ranked]'s first), common enough ([ALONE_FREQ]),
+     * and no other word of that length comes near it ([SURE_GAP]). A word that only lines up once a letter is dropped
+     * (« effets ») does not stand against it. Else null.
+     */
+    private fun twoKeysBeside(ranked: List<Map.Entry<String, Double>>, w: String): String? {
+        if (w.length < LONG_WORD) return null
+        val first = ranked.firstOrNull() ?: return null
+        val c = first.key
+        if (' ' in c || c.length != w.length || frequency(c) < ALONE_FREQ) return null
+        val fw = fold(w)
+        val fc = fold(c)
+        if (fw.length != fc.length) return null
+        val diff = fw.indices.filter { fw[it] != fc[it] }
+        if (diff.size != 2 || diff.any { fc[it] !in neighbours(fw[it]) }) return null
+        if (ranked.drop(1).any { it.key.length == c.length && first.value - it.value < SURE_GAP }) return null
+        return c
     }
 
     /**
@@ -428,6 +478,13 @@ class Speller private constructor(private val words: Array<String>, private val 
             }
         }
         if (!alive()) return emptyMap()
+        // Last, two words glued with the last one of two letters on a key beside (« tapenzu » → tape au): only when
+        // well ahead ([SPLIT_GAP]) of every single word found, so it never pushes back a word one slip away
+        // (« contenrs »: contents, not « conte es »), nor stops the searches above.
+        glued(typed, learned, short = true)?.let { (g, score) ->
+            val single = best.filterKeys { ' ' !in it }.values.maxOrNull() ?: 0.0
+            if (score - single >= SPLIT_GAP) best.merge(g, score, ::maxOf)
+        }
         // The word before: « comme cz » → ça rather than ce. Not for a word the letters reach only by a key
         // far away (or two slips): « tu oeux » is peux (o beside p), never veux (v far from o), however often
         // « tu veux » was typed before; the habit of the pair must not outweigh where the finger landed.
@@ -603,6 +660,14 @@ class Speller private constructor(private val words: Array<String>, private val 
         /** A part of a glued run with one letter on the key beside ([besideSlip]). */
         private const val GLUED_SLIP_COST = 1.0
 
+        /**
+         * A part of two letters with one key beside ([shortBesideSlip]): what it costs, how common the word must be,
+         * and how far ahead of the next word those keys reach.
+         */
+        private const val GLUED_SHORT_SLIP_COST = 1.5
+        private const val SHORT_SLIP_FREQ = 16
+        private const val SHORT_SLIP_AHEAD = 3
+
         /** How much the word before can lift a word towards [SURE] (no more: a rarer word is only offered). */
         private const val PAIR_HELP = 2.0
 
@@ -682,6 +747,18 @@ class Speller private constructor(private val words: Array<String>, private val 
         private fun neighbours(c: Char): Set<Char> = neighbourCache.getOrPut(c) {
             val (x, r) = place[c] ?: return@getOrPut emptySet()
             place.filter { (k, p) -> k != c && Math.abs(p.second - r) <= 1 && Math.abs(p.first - x) <= 1.0 }.keys
+        }
+
+        /**
+         * [a] and [b] are keys touching straight on (same row, or the row above or below, at most half a key aside):
+         * not only a corner. A finger slips that way far more often than to a corner key.
+         */
+        private fun straightBeside(a: Char, b: Char): Boolean {
+            val (xa, ra) = place[a] ?: return false
+            val (xb, rb) = place[b] ?: return false
+            val dx = Math.abs(xa - xb)
+            val dr = Math.abs(ra - rb)
+            return (dr == 0 && dx <= 1.0) || (dr == 1 && dx <= 0.5)
         }
 
         /** The keys right beside [c] on AZERTY (none for a sign or an accented letter). */

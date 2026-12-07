@@ -107,6 +107,17 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 justBefore = rewritten(read, 2, "$mark$text")
                 return
             }
+            // « donne . » → « donne. »: French puts no space before . or ,, the space typed just before goes.
+            if (spacing && ends && read != null && FrenchSpaces.dropsSpace(read, text)) {
+                undo = null
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(text, 1)
+                ic.endBatchEdit()
+                ownEdit(text.length - 1)
+                justBefore = rewritten(read, 1, text)
+                return
+            }
             // « quoi? » → « quoi ? »: French's no-break space before ? ! : ; typed right after a word.
             val end = if (spacing && ends && read != null && FrenchSpaces.before(read, text)) "${FrenchSpaces.SPACE}$text" else text
             val before: CharSequence = if (french) read ?: "" else ""

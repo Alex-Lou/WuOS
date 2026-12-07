@@ -34,6 +34,8 @@ class InContextTest {
         var text = ""
         for (ch in typed) {
             if (ch !in Corrector.ENDS) { text += ch; continue }
+            // « donne . » → donne.: no space before . or , (as the keyboard does, « Espace avant » on).
+            if (FrenchSpaces.dropsSpace(text, ch.toString())) { text = text.dropLast(1) + ch; continue }
             val before = text.takeLast(48)
             val word = InContext.lastWord(before, fr)
             val known = word != null && learned.knows(word)
@@ -387,6 +389,58 @@ class InContextTest {
         assertEquals("tu vois ", type("ru vois "))
         assertEquals("Tu vois ", type("Ru vois "))
         assertEquals("Le ru coule ", type("Le ru coule "))
+    }
+
+    // ——— The owner's fourth try (AZERTY, as committed in the app) ———
+
+    @Test fun theFourthMeasuredMessageComesOutAsMeant() {
+        val typed = "Ok je tapenzu hasard histoire de voir ce que ça donne' . Bon, ok je dois faire des zffoets aussi " +
+            "pour écrire bien, ça ke ser fera pas tour seul mais ça va pas mal en soi"
+        val meant = "Ok je tape au hasard histoire de voir ce que ça donne. Bon, ok je dois faire des efforts aussi " +
+            "pour écrire bien, ça ne se fera pas tout seul mais ça va pas mal en soi"
+        assertEquals(meant, type(typed))
+    }
+
+    @Test fun aGluedTwoLetterWordWithAKeyBeside() {
+        // « n » for the space, then « au » with z for a (z beside a).
+        assertEquals("tape au", fr.guessed("tapenzu", "je").sure)
+        assertEquals("je tape au hasard", type("je tapenzu hasard"))
+        // A single word, or one far likelier, stays the reading: no split there.
+        for (w in listOf("bonjoir", "comnent", "maintebant", "sion", "venze", "prenzs", "moinz")) assertFalse(w, ' ' in (fr.guessed(w).sure ?: ""))
+        assertEquals("tenez ", type("tenez "))
+        assertEquals("prenez ", type("prenez "))
+    }
+
+    @Test fun aStrayApostropheAtAWordsEnd() {
+        assertEquals("ça donne. Bon", type("ça donne' . Bon"))
+        assertEquals("ça donne Bon", type("ça donne' Bon"))
+        assertEquals("ça donne.", type("ça donne ."))
+        assertEquals("ça donne, et", type("ça donne , et"))
+        // Real elisions keep their apostrophe; a mark after a number or a mark keeps its space.
+        for (s in listOf("l' ", "qu' ", "jusqu' ", "aujourd' ", "il y a 3 .", "ok ! .", "il dit 'bonjour' ", "le mot 'tout le monde' ")) assertEquals(s, type(s))
+        assertNull(fixed("ça donne'", kept = "donne'")) // put back with ⌫
+    }
+
+    @Test fun twoKeysBesideInALongWord() {
+        assertEquals("efforts", fr.guessed("zffoets", "des").sure)
+        assertEquals("des efforts aussi", type("des zffoets aussi"))
+        // Real words stay.
+        for (w in listOf("efforts", "effets", "offerts")) assertNull(w, fr.guessed(w).sure)
+    }
+
+    @Test fun neBeforeAVerbWithPasAfter() {
+        assertEquals("ça ne se fera pas", type("ça ke ser fera pas"))
+        assertEquals("il ne viendra pas", type("il ke viendra pas"))
+        // Without « pas » after, or a word already: left as typed.
+        assertEquals("ça ke fera ", type("ça ke fera "))
+        assertEquals("il se fera pas", type("il se fera pas"))
+    }
+
+    @Test fun toutSeul() {
+        assertEquals("pas tout seul", type("pas tour seul"))
+        assertEquals("Tout seul", type("Tour seul"))
+        // « tour » elsewhere stays: a word.
+        for (s in listOf("un tour ", "le tour de France ", "à mon tour ", "un tour seul ")) assertEquals(s, type(s))
     }
 
     @Test fun shortAndLastLetterSlips() {

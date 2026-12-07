@@ -14,7 +14,10 @@ package app.wuos.keyboard
  *  - « des que » → dès que;
  *  - after a subject (« je t' », « il »), the verb conjugated, never a past participle (« Je t'appele » →
  *    t'appelle, not t'appelé);
- *  - « y » glued to the next word by a missed space, only after « n' », « j' »… or a subject (« n'yen » → n'y en).
+ *  - « y » glued to the next word by a missed space, only after « n' », « j' »… or a subject (« n'yen » → n'y en);
+ *  - an apostrophe left at a word's end that no French word takes there (« donne' » → donne);
+ *  - « ne … pas » with its « ne » one key away (« ça ke ser fera pas » → ça ne se fera pas), and « tout » one key
+ *    away before what only « tout » goes before (« tour seul » → tout seul).
  * All of it as one change, so that one ⌫ puts back what was typed.
  */
 object InContext {
@@ -28,6 +31,8 @@ object InContext {
         before: CharSequence, word: String?, speller: Speller?, learned: Learned?, kept: String?, grammar: Grammar? = null,
     ): Corrector.Fix? {
         val text = before.toString()
+        // « donne' » then a space or a mark: the apostrophe (just above the full stop) touched by mistake, dropped.
+        if (speller != null) strayApostrophe(text, speller, learned, kept)?.let { return it }
         var fix = Corrector.fixLast(text, kept)
         // « t en » → t'en, « qu,on » → qu'on: only when the word after the apostrophe is French (« j azerty » stays
         // as typed), or, right after its subject, a verb one key away (« Je l actice » → l'active). The comma read as
@@ -51,9 +56,10 @@ object InContext {
         // The words before the one just ended, read with it: a set phrase (« au fut et a mesure »), an infinitive after
         // « je vais » (« t'écrite » → t'écrire), a determiner one key away before a noun (« avec min clavier » → mon),
         // a subject one key away before its verb (« ru vois » → tu vois).
-        val around = (if (speller != null) setPhrase(now) else null)
+        val around = (if (speller != null) setPhrase(now) ?: toutFrame(now) else null)
             ?: if (speller != null && grammar != null) {
                 infinitiveAfterAller(now, speller, grammar) ?: determinerSlip(now, speller, grammar) ?: subjectSlip(now, text.length, speller, grammar)
+                    ?: neFrame(now, speller, learned, grammar)
             } else null
         val base = around ?: now
         val withA = accentOnA(base, text.length, grammar) ?: accentOnDes(base) ?: around ?: return fix
@@ -65,6 +71,32 @@ object InContext {
         if (typed.lowercase() == kept) return fix
         return Corrector.Fix(typed, withA.substring(start))
     }
+
+    /**
+     * [text] ends with a word and an apostrophe that no French word takes there (« ça donne' »): the apostrophe key,
+     * right above the full stop, touched by mistake. The word without it, or null. Never after a letter that loses its
+     * vowel (« l' », « qu' », « jusqu' », « aujourd' »: the rest of the word may follow), nor when the letters are not a
+     * word (or one of hers), nor when it closes a quote opened by another one (« 'bonjour' »), nor when put back
+     * with ⌫ ([kept]).
+     */
+    private fun strayApostrophe(text: String, speller: Speller, learned: Learned?, kept: String?): Corrector.Fix? {
+        val mark = text.lastOrNull() ?: return null
+        if (mark != '\'' && mark != '’') return null
+        val word = text.dropLast(1).takeLastWhile { it.isLetter() }
+        if (word.isEmpty()) return null
+        val typed = word + mark
+        if (typed.lowercase() == kept || norm(word) in STAYS_ELIDED) return null
+        if (!speller.isWord(word) && learned?.knows(word) != true) return null
+        // An apostrophe that opened a quote before (« 'bonjour' »): this one closes it, it stays.
+        val head = text.dropLast(typed.length)
+        if (head.indices.any { i -> (head[i] == '\'' || head[i] == '’') && (i == 0 || head[i - 1].isWhitespace() || head[i - 1] in "(«\"“") }) return null
+        return Corrector.Fix(typed, word)
+    }
+
+    /** What an apostrophe really ends (a lost vowel: l', qu', jusqu', aujourd'…): never taken for a slip. */
+    private val STAYS_ELIDED = setOf(
+        "c", "d", "j", "l", "m", "n", "s", "t", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu", "quelqu", "presqu", "aujourd",
+    )
 
     /**
      * [fix] joins a lone letter to the next word: kept when that word is French (its accents put back), or, right
@@ -162,6 +194,104 @@ object InContext {
             return text.substring(0, start) + written.joinToString(" ")
         }
         return null
+    }
+
+    /** What « tout » is said before (« tout seul »): typed one key away (« tour seul »), it is « tout ». */
+    private val TOUT_BEFORE = setOf("seul", "seule", "seuls", "seules")
+
+    /** The same, two words long (« tout à fait », « tout de suite »), as typed → as written. */
+    private val TOUT_BEFORE_TWO = mapOf(
+        "à fait" to "à fait", "a fait" to "à fait", "de suite" to "de suite", "le monde" to "le monde",
+        "à coup" to "à coup", "a coup" to "à coup",
+    )
+
+    /** What « tour » the noun follows (« un tour seul », « à mon tour »): there it stays. */
+    private val NOUN_BEFORE = setOf("à", "chaque", "quel", "quelle", "demi", "mi", "premier", "dernier", "grand", "petit", "beau", "même", "autre")
+
+    /**
+     * [text] ends with a word one key away from « tout » (« tour »: r beside t), not a form of « tout » itself, then
+     * what only « tout » goes before (« seul », « à fait », « de suite »): the text with « tout », else null. Never after
+     * a determiner or what a noun follows (« un tour seul », « à mon tour », « le tour de suite »): « tour » is a word.
+     */
+    private fun toutFrame(text: String): String? {
+        for (n in 2..3) {
+            val ws = lastWords(text, n) ?: continue
+            val after = ws.drop(1).joinToString(" ") { norm(it.second) }
+            val written = if (n == 2) after.takeIf { it in TOUT_BEFORE } else TOUT_BEFORE_TWO[after]
+            if (written == null) continue
+            val (xAt, x) = ws[0]
+            val nx = norm(x)
+            if (nx in setOf("tout", "tous", "toute", "toutes") || x.any { !it.isLetter() } || !oneKeyAway(nx, "tout")) continue
+            val prev = Learned.wordBefore(text.substring(0, xAt + x.length), x)?.let(::norm)
+            if (prev != null && (prev in DETERMINERS || prev in NOUN_BEFORE)) continue
+            val rest = if (n == 2) ws[1].second else written.split(' ').mapIndexed { k, w -> if (ws[k + 1].second.first().isUpperCase()) w.replaceFirstChar { it.uppercase() } else w }.joinToString(" ")
+            return text.substring(0, xAt) + shapedAs("tout", x) + " " + rest
+        }
+        return null
+    }
+
+    /** The words that close « ne … »: « ne … pas », « ne … plus », « ne … jamais », « ne … rien ». */
+    private val NE_CLOSERS = setOf("pas", "plus", "jamais", "rien")
+
+    /** What « ne » follows at the start of its verb's group (« ça ne se fera pas », « il ne viendra pas »). */
+    private val NE_AFTER by lazy { SUBJECT + setOf("ça", "cela", "ce", "nous", "vous", "qui") }
+
+    /** The pronouns that come between « ne » and its verb (« ne se », « ne le », « n'y »), without apostrophe. */
+    private val NE_CLITICS = listOf("me", "te", "se", "le", "la", "les", "lui", "leur", "y", "en", "nous", "vous")
+
+    /**
+     * [text] ends with « ne … pas » around a verb, its « ne » mistyped: a subject (« ça »), a two-letter word that is
+     * not one, one key away from « ne » (« ke »: k beside n), perhaps pronouns, a verb, then « pas » (or plus, jamais,
+     * rien). The text with « ne », and each pronoun between that is not a word put right when only one pronoun is one
+     * slip away (« ser » → se: one letter too many). « ça ke fera » without « pas » after, or anything already right:
+     * null.
+     */
+    private fun neFrame(text: String, speller: Speller, learned: Learned?, grammar: Grammar): String? {
+        for (n in 4..6) {
+            val ws = lastWords(text, n) ?: continue
+            if (ws.any { (_, w) -> w.any { !it.isLetter() } }) continue
+            if (norm(ws.last().second) !in NE_CLOSERS) continue
+            val verb = norm(ws[n - 2].second)
+            if (!speller.isWord(verb) || !grammar.isVerb(verb) || verb in CLITIC) continue
+            if (norm(ws[0].second) !in NE_AFTER) continue
+            val x = ws[1].second
+            val nx = norm(x)
+            val known = { w: String -> speller.isWord(w) || learned?.knows(w) == true }
+            val ne = when {
+                nx == "ne" -> "ne"
+                nx.length == 2 && !known(nx) && oneKeyAway(nx, "ne") -> shapedAs("ne", x)
+                else -> continue
+            }
+            var changed = ne != x
+            val between = ArrayList<String>()
+            var ok = true
+            for (k in 2 until n - 2) {
+                val y = ws[k].second
+                val ny = norm(y)
+                if (ny in NE_CLITICS) { between += y; continue }
+                if (known(ny)) { ok = false; break }
+                val c = NE_CLITICS.filter { oneSlip(ny, it) }.singleOrNull()
+                if (c == null) { ok = false; break }
+                between += shapedAs(c, y)
+                changed = true
+            }
+            if (!ok || !changed) continue
+            val start = ws[1].first
+            val end = ws[n - 2].first
+            return text.substring(0, start) + (listOf(ne) + between).joinToString(" ") + " " + text.substring(end)
+        }
+        return null
+    }
+
+    /** [typed] is [word] with one letter too many, two swapped, or one on the key right beside. */
+    private fun oneSlip(typed: String, word: String): Boolean {
+        if (oneKeyAway(typed, word)) return true
+        if (typed.length == word.length + 1) return typed.indices.any { typed.removeRange(it, it + 1) == word }
+        if (typed.length == word.length && typed.length >= 2) {
+            val diff = typed.indices.filter { typed[it] != word[it] }
+            return diff.size == 2 && diff[1] == diff[0] + 1 && typed[diff[0]] == word[diff[1]] && typed[diff[1]] == word[diff[0]]
+        }
+        return false
     }
 
     /** The forms of « aller » that an infinitive follows (« je vais écrire »). */

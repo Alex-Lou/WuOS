@@ -3,7 +3,7 @@ package app.wuos.keyboard
 /**
  * French puts a space before ? ! : ; (a no-break one, so the mark never starts a line alone). Typed right
  * after a word (« quoi? »), the keyboard adds it: « quoi ? ». Réglages → Clavier, « Espace avant ? ! : ; »,
- * on by default. Never after a number (« 12:30 »), in a link or an address, and a face (« ok:) », « ;-) »)
+ * on by default. And no space before . or , (« donne . » → donne.: [dropsSpace]). Never after a number (« 12:30 »), in a link or an address, and a face (« ok:) », « ;-) »)
  * or a link going on (« http:// ») takes it back. The fields where it is never done (passwords, addresses,
  * numbers) are left out by the keyboard ([WuKeyboard]). Without Android: tested on its own (FrenchSpacesTest).
  */
@@ -31,6 +31,17 @@ object FrenchSpaces {
         if (run.contains("www", ignoreCase = true)) return false
         for (i in 1 until run.length - 1) if (run[i] == '.' && run[i - 1].isLetterOrDigit() && run[i + 1].isLetterOrDigit()) return false
         return true
+    }
+
+    /**
+     * [mark] (« . » or « , ») typed right after a word and one space (« ça donne . »): true when that space goes, the
+     * mark put back against the word (« ça donne. »). French puts no space before these two. Only one plain space after
+     * a letter: never after a number or another mark (« 3 . », « ! . »), a no-break space, or several spaces.
+     */
+    fun dropsSpace(before: CharSequence, mark: String): Boolean {
+        if (mark != "." && mark != ",") return false
+        if (before.length < 2 || before[before.length - 1] != ' ') return false
+        return before[before.length - 2].isLetter()
     }
 
     /**

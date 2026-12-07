@@ -36,4 +36,14 @@ class FrenchSpacesTest {
         assertEquals(null, FrenchSpaces.undone("ok :", ")"))
         assertEquals(null, FrenchSpaces.undone("ok ?", ")"))
     }
+
+    @Test fun noSpaceBeforeAFullStopOrAComma() {
+        assertTrue(FrenchSpaces.dropsSpace("ça donne ", "."))
+        assertTrue(FrenchSpaces.dropsSpace("ça donne ", ","))
+        assertFalse(FrenchSpaces.dropsSpace("ça donne", "."))
+        assertFalse(FrenchSpaces.dropsSpace("il y a 3 ", "."))
+        assertFalse(FrenchSpaces.dropsSpace("ok ! ", "."))
+        assertFalse(FrenchSpaces.dropsSpace("ok  ", "."))
+        assertFalse(FrenchSpaces.dropsSpace("ok ", "?"))
+    }
 }
