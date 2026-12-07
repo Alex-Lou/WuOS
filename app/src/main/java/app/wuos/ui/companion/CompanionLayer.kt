@@ -92,7 +92,7 @@ fun CompanionLayer(state: CompanionState, apps: () -> List<CompanionApp>, floor:
     Canvas(modifier.graphicsLayer()) {
         state.frame // redraw on each of his frames (read here only: no recomposition)
         if (state.broken) return@Canvas
-        val unit = with(density) { 1.6f * this.density }
+        val unit = with(density) { 1.15f * this.density } // small: a little cat between the apps
         val g = floor() ?: (size.height - 90 * density.density)
         if (e.w != size.width || e.h != size.height || kotlin.math.abs(e.g - g) > 1f) e.resize(size.width, size.height, g, unit)
         try { drawMiko(e, back) } catch (t: Throwable) { state.broken = true; Log.w(TAG, "Miko not drawn", t) }
@@ -220,7 +220,8 @@ private fun DrawScope.drawLeg(e: MikoEngine, l: MikoEngine.Leg, p: MikoEngine.Po
     val u = e.u; val f = p.f
     val ax = (if (l.front) p.fx else p.rx) + if (l.near) 0f else f * 2.5f * u
     val ay = (if (l.front) p.fy else p.ry) + 4 * u
-    val len = (if (l.front) 8.5f else 9.5f) * u
+    // Legs nearly straight when he stands and walks (their length ≈ the height of hips and shoulders), folded when he sits.
+    val len = (if (l.front) 7f else 7.3f) * u
     val k = ik(ax, ay, l.fx, l.fy - 1.5f * u, len, len, (if (l.front) 1f else -1f) * (if (f >= 0) 1f else -1f))
     val a = if (l.near) 1f else .55f
     tube(Path().apply { moveTo(ax, ay); lineTo(k[0], k[1]); lineTo(k[2], k[3]) }, 7.6f * u * .5f, 3.6f * u * .5f, glow, a)
