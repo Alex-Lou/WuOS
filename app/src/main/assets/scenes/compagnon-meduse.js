@@ -6,11 +6,15 @@
  * nuage de lumière que les sept autres ; ici, elle décide où nager, quoi regarder, quand sourire. */
 (function () {
   'use strict';
-  // What WuOS tells it (wuos.js has no touch): the home's apps {k, left, top, width, height} and the dock's top, CSS px.
-  // One link for every companion's file (all are loaded; only the scene's own companion lives).
+  // One bridge for every companion's file (all are loaded; only the scene's own companion lives: window.companionNow).
   const LINK = window.companionLink || (window.companionLink = { apps: [], dock: 0 });
   window.companionHome = (apps, dock) => { LINK.apps = apps.map(a => ({ k: a[0], left: a[1], top: a[2], width: a[3], height: a[4] })); LINK.dock = dock; };
-  window.companionTap = (x, y) => { for (const C of [window.PipNow, window.MeduseCompagnonNow]) if (C) C.poke(x, y); };
+  window.companionTap = (x, y) => { const C = window.companionNow; if (C && C.poke) C.poke(x, y); };
+  window.companionGrab = (x, y, sure) => { const C = window.companionNow; return !!(C && C.grab && C.grab(x, y, sure)); };
+  window.companionDrag = (x, y) => { const C = window.companionNow; if (C && C.drag) C.drag(x, y); };
+  window.companionDrop = () => { const C = window.companionNow; if (C && C.drop) C.drop(); };
+  // Where he is, for WuOS to know whether a finger lands on him (only one that can be taken).
+  window.companionWhere = () => { const C = window.companionNow; return C && C.grab ? [Math.round(C.x), Math.round(C.y)] : null; };
   const rnd = Math.random, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
   window.MeduseCompagnon = {
     create(scene) {
@@ -84,7 +88,7 @@
           j.x = p[0]; j.y = p[1];
         },
       };
-      window.MeduseCompagnonNow = C;
+      window.MeduseCompagnonNow = C; window.companionNow = C;
       return C;
     },
   };
