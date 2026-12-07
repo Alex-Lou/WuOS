@@ -99,6 +99,13 @@ class Curtain(
         }
     }
 
+    /** Opened by a fling the list didn't use (the thumb never moved it): glides open, and says so. */
+    fun flingOpen(velocity: Float) {
+        if (held || progress >= 1f) return
+        settle(true, Math.abs(velocity) / height.coerceAtLeast(1f))
+        onLetGo(true)
+    }
+
     /** At once, without gliding (an app carried to the home, another screen opened). */
     fun snap(open: Boolean) {
         job?.cancel()
@@ -140,7 +147,7 @@ class Curtain(
         /** How far a short pull must go (part of the way) to open, or close, once let go at rest. */
         const val PULL = 0.15f
         /** The same with an effect to watch: the thumb moves it less ([NUDGE]), so less is needed. */
-        const val PACED_PULL = 0.05f
+        const val PACED_PULL = 0.03f
         /** With an effect to watch, the thumb moves it this much of its own run. */
         const val NUDGE = 0.35f
 
@@ -238,5 +245,20 @@ class HomeCurtains(private val drawers: Curtain, private val panel: Curtain) {
             lift(available.y)
             return available
         }
+
+        // A brisk flick up that the home's list couldn't use up (it reached its end): the drawers open with
+        // what is left of it, without having to push again once at the bottom.
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (available.y < -FLING_OPEN && !drawers.touched && !panel.touched) {
+                drawers.flingOpen(available.y)
+                return available
+            }
+            return Velocity.Zero
+        }
+    }
+
+    private companion object {
+        /** Speed (px/s) left over at the list's end that still opens the drawers. */
+        const val FLING_OPEN = 1200f
     }
 }
