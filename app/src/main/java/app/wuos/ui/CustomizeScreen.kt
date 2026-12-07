@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -248,9 +249,10 @@ fun CustomizeScreen(model: WuModel, start: String? = null, onBack: () -> Unit) {
                 AgendaWidget(prefs.showAgenda) { set(prefs.copy(showAgenda = it)) }
                 Widget(WuIcons.alarm, "Prochain réveil", "L'heure du prochain réveil, d'un coup d'œil", prefs.showAlarm) { set(prefs.copy(showAlarm = it)) }
                 Widget(WuIcons.heart, "Souvent utilisées", "Les apps que tu ouvres le plus", prefs.showFrequent) { set(prefs.copy(showFrequent = it)) }
-                Widget(WuIcons.heart, "Miko, compagnon d'écran", "Un petit chat qui vit sur ton accueil, toujours derrière tes applis", prefs.companion == "miko") {
-                    set(prefs.copy(companion = if (it) "miko" else null))
+                Widget(WuIcons.heart, "Compagnon d'écran", "Un petit compagnon qui vit sur ton accueil, toujours derrière tes applis", prefs.companion != null) {
+                    set(prefs.copy(companion = if (it) app.wuos.ui.companion.SceneCompanion.AUTO else null))
                 }
+                if (prefs.companion != null) CompanionChoice(prefs.companion, prefs.liveScene) { set(prefs.copy(companion = it)) }
                 Widget(WuIcons.box, "Stockage", "La place prise sur le téléphone", prefs.showStorage) { set(prefs.copy(showStorage = it)) }
                 if (model.security.admin) Widget(WuIcons.shield, "Sécurité MemoCat", "L'état de ta sécurité, en direct", prefs.showSecurity) { set(prefs.copy(showSecurity = it)) }
                 Hint("Bientôt : la météo.")
@@ -480,6 +482,27 @@ private fun Hint(text: String, color: Color = Wu.text2, onClick: (() -> Unit)? =
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 4.dp, vertical = 6.dp),
     )
+}
+
+/**
+ * Which companion: « Selon la scène » or any of them. Pip and the Méduse are made of their own scene:
+ * with another one they can't be chosen (and one chosen before stays Miko until its scene comes back).
+ */
+@Composable
+private fun CompanionChoice(chosen: String, scene: Prefs.LiveScene, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        for (p in app.wuos.ui.companion.SceneCompanion.PICKS) {
+            val can = p.only == null || p.only == scene
+            Choice(p.id == chosen, Modifier.fillMaxWidth().padding(bottom = 6.dp).alpha(if (can) 1f else 0.45f), onClick = { if (can) onPick(p.id) }) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                    Text(p.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    val only = p.only?.let { o -> liveSceneNames.firstOrNull { it.first == o }?.second }
+                    Text(if (!can && only != null) "Seulement avec la scène animée « $only »" else p.what, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
+                }
+            }
+        }
+        if (scene == Prefs.LiveScene.NONE && chosen != "miko") Hint("Sans scène animée (Thème et couleurs), c'est Miko qui vient.")
+    }
 }
 
 /** A choice card: thick turquoise border when chosen. */

@@ -40,7 +40,7 @@ import java.io.ByteArrayInputStream
  * 20 % battery or less (not charging): the theme's own background then.
  */
 @Composable
-fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Modifier, companion: Boolean = false) {
+fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Modifier, companion: Pair<String, String?>? = null) {
     if (scene == Prefs.LiveScene.NONE) return
     val context = LocalContext.current
     if (rememberSparing(context)) return
@@ -50,17 +50,18 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
     val active = running && resumed.isAtLeast(Lifecycle.State.RESUMED)
 
     // With the companion, a scene that has one comes with him: the same scene, plus him (SceneCompanion).
-    val variant = if (companion) SceneCompanion.variant(scene) else null
+    val variant = companion   // the scene with its companion (SceneCompanion.part), or the scene alone
     key(scene, variant) {
         AndroidView(
             factory = { SceneView(it).apply {
                 setBackgroundColor(palette.bg.toArgb())
-                loadUrl("$PAGE?t=${Uri.encode(tokens)}" + (variant?.second?.let { "&c=$it" } ?: "") + "#" + (variant?.first ?: scene.id))
+                withCompanion = variant != null
+                open("$PAGE?t=${Uri.encode(tokens)}" + (variant?.second?.let { "&c=$it" } ?: "") + "#" + (variant?.first ?: scene.id))
                 shown = tokens
-                if (variant != null) SceneCompanion.attach(this)
             } },
             update = { view ->
-                if (view.shown != tokens) { // the theme changed: new colours, same scene
+                if (view.shown != tokens && view.released) view.retint(tokens) // emptied: its new colours when it comes back
+                if (view.shown != tokens && !view.released) { // the theme changed: new colours, same scene
                     view.shown = tokens
                     view.setBackgroundColor(palette.bg.toArgb())
                     view.evaluateJavascript("window.nyxApplyTokens && nyxApplyTokens(${jsString(tokens)})", null)
@@ -75,13 +76,53 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
 
 private const val PAGE = "file:///android_asset/scenes/index.html"
 
-/** A WebView for the scenes alone: no touch, no link followed, nothing loaded but assets/scenes/. */
+/**
+ * A WebView for the scenes alone: no touch, no link followed, nothing loaded but assets/scenes/.
+ * Its memory: away from the home for 10 minutes, or as soon as Android asks for memory, the page is
+ * emptied (scene, companion, their caches); it comes back, loaded again, when the home is seen.
+ */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-private class SceneView(context: Context) : WebView(context) {
+private class SceneView(context: Context) : WebView(context), android.content.ComponentCallbacks2 {
     var shown = ""
+    var withCompanion = false
+    var released = false
+        private set
+    private var url = ""
     private var running = true
+    private val release = Runnable { empty() }
+
+    fun open(address: String) {
+        url = address; released = false
+        loadUrl(address)
+        if (withCompanion) SceneCompanion.attach(this)
+    }
+
+    /** Emptied while away and the theme changed: it comes back in the new colours. */
+    fun retint(tokens: String) { url = url.replaceFirst(Regex("t=[^&#]*"), "t=" + Uri.encode(tokens)); shown = tokens }
+
+    /** Frees what the page holds: about:blank (its scene and companion gone), its cache in memory; on disk once a day. */
+    private fun empty() {
+        if (released || running) return
+        released = true
+        runCatching {
+            loadUrl("about:blank")
+            clearCache(System.currentTimeMillis() - lastClear > DAY)
+            if (System.currentTimeMillis() - lastClear > DAY) lastClear = System.currentTimeMillis()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) { if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !running) empty() }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig) }
+    @Deprecated("Deprecated in Java") override fun onLowMemory() { if (!running) empty() }
+
+    override fun destroy() {
+        removeCallbacks(release)
+        runCatching { context.unregisterComponentCallbacks(this) }
+        super.destroy()
+    }
 
     init {
+        context.registerComponentCallbacks(this)
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false // the phone's files; the app's assets stay readable
         settings.allowContentAccess = false
@@ -104,7 +145,20 @@ private class SceneView(context: Context) : WebView(context) {
     fun run(on: Boolean) {
         if (on == running) return
         running = on
-        if (on) { onResume(); resumeTimers() } else { onPause(); pauseTimers() }
+        if (on) {
+            removeCallbacks(release)
+            onResume(); resumeTimers()
+            if (released) open(url) // emptied while away: loaded again
+        } else {
+            onPause(); pauseTimers()
+            postDelayed(release, AWAY)
+        }
+    }
+
+    private companion object {
+        const val AWAY = 10 * 60 * 1000L
+        const val DAY = 24 * 60 * 60 * 1000L
+        var lastClear = 0L
     }
 
     @SuppressLint("ClickableViewAccessibility")

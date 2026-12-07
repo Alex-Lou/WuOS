@@ -367,7 +367,7 @@ class MainActivity : ComponentActivity() {
 
                     LiveScene(
                         model.prefs.liveScene, running = screen == Screen.Home, Modifier.fillMaxSize(),
-                        companion = app.wuos.ui.companion.SceneCompanion.wanted(model.prefs, androidx.compose.ui.platform.LocalContext.current),
+                        companion = app.wuos.ui.companion.SceneCompanion.part(model.prefs, androidx.compose.ui.platform.LocalContext.current),
                     )
 
                     // The two curtains held by the thumb: the drawers (raised from the home) and the panel (pulled from the top).

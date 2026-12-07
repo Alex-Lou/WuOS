@@ -25,12 +25,44 @@ object SceneCompanion {
         Prefs.LiveScene.SPHERE to ("sphere" to "mochi"),          // MemoChat's Mochi
     )
 
-    /** The page's address end for [scene] with its companion (« ?c=nuage » part and « #id »), or null if it has none. */
-    fun variant(scene: Prefs.LiveScene): Pair<String, String?>? = VARIANTS[scene]
+    /** « Selon la scène »: the scene's own companion (Miko when it has none, or with no scene). */
+    const val AUTO = "auto"
 
-    /** He replaces Miko: companion on, a scene that has one, and no passwords waiting (Miko asks for those). */
-    fun wanted(prefs: Prefs, context: Context): Boolean =
-        prefs.companion == "miko" && prefs.liveScene in VARIANTS && !Guide.pwPending(context)
+    /** A companion to choose in Personnaliser: its id (Prefs.companion), name, what it is, the only scene it lives in (null: any). */
+    data class Pick(val id: String, val name: String, val what: String, val only: Prefs.LiveScene? = null)
+
+    val PICKS = listOf(
+        Pick(AUTO, "Selon la scène", "Celui de la scène animée choisie (Miko s'il n'y en a pas)"),
+        Pick("miko", "Miko", "Un petit chat, partout, même sans scène animée"),
+        Pick("meduse", "La Méduse", "Une méduse de lumière, faite de la scène elle-même", Prefs.LiveScene.MEDUSES),
+        Pick("pip", "Pip", "Une étoile filante, faite des points de la galaxie", Prefs.LiveScene.VORTEX),
+        Pick("nuage", "Nuage", "Un petit nuage timide, sa météo c'est son humeur"),
+        Pick("luna", "Luna", "Un croissant de lune rêveur, son étoile au bout d'un fil"),
+        Pick("mochi", "Mochi", "Une petite gelée gourmande et toute molle"),
+    )
+
+    /** MemoChat's companions (cybwuji-host.js): they go on any animated scene. */
+    private val CYBWUJI = setOf("nuage", "luna", "mochi")
+
+    /**
+     * The page's address end for the companion [choice] with [scene]: « #id » and the MemoChat companion
+     * to start (« ?c= »), or null when this companion doesn't live in the scene (then Miko, if one is chosen).
+     */
+    fun scenePart(choice: String?, scene: Prefs.LiveScene): Pair<String, String?>? = when {
+        choice == null || scene == Prefs.LiveScene.NONE -> null
+        choice == AUTO -> VARIANTS[scene]
+        choice == "meduse" -> VARIANTS[scene].takeIf { scene == Prefs.LiveScene.MEDUSES }
+        choice == "pip" -> VARIANTS[scene].takeIf { scene == Prefs.LiveScene.VORTEX }
+        choice in CYBWUJI -> scene.id to choice
+        else -> null
+    }
+
+    /** The scene's companion now: none while her passwords wait (Miko asks for those). */
+    fun part(prefs: Prefs, context: Context): Pair<String, String?>? =
+        if (Guide.pwPending(context)) null else scenePart(prefs.companion, prefs.liveScene)
+
+    /** He lives in the scene, instead of Miko. */
+    fun wanted(prefs: Prefs, context: Context): Boolean = part(prefs, context) != null
 
     private var view: WeakReference<WebView>? = null
     private var sent = ""

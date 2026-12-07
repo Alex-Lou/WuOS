@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -141,7 +142,7 @@ fun HomeScreen(
     // He lives behind everything of the home: under it here, his marks on the apps over it.
     // With a scene that has its own companion (the jellyfish, Pip…), he lives in the scene (SceneCompanion) instead of Miko.
     val sceneOn = remember(resumed, model.prefs.companion, model.prefs.liveScene) { app.wuos.ui.companion.SceneCompanion.wanted(model.prefs, context) }
-    val mikoOn = remember(resumed, model.prefs.companion, sceneOn) { (model.prefs.companion == "miko" && !sceneOn) || Guide.pwPending(context) }
+    val mikoOn = remember(resumed, model.prefs.companion, sceneOn) { (model.prefs.companion != null && !sceneOn) || Guide.pwPending(context) }
     val miko = remember { app.wuos.ui.companion.CompanionState() }
     val where = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(3) } // his layer, the home's content, the whole home
     val homeCarry = LocalCarry.current
@@ -151,8 +152,10 @@ fun HomeScreen(
     val mikoNow by androidx.compose.runtime.rememberUpdatedState(mikoOn)
     val sceneNow by androidx.compose.runtime.rememberUpdatedState(sceneOn)
     // The scene sees nothing of the home: where its apps and its dock are (sent when they move), and where he is, ten times a second.
+    // Only while the home is really seen (the app in front): nothing runs for him elsewhere.
+    val homeLife = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     if (sceneOn) LaunchedEffect(Unit) {
-        while (true) {
+        homeLife.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { while (true) {
             val c = where[1]
             if (c != null && c.isAttached) {
                 val o = c.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
@@ -162,7 +165,7 @@ fun HomeScreen(
                 app.wuos.ui.companion.SceneCompanion.home(apps, dock)
             }
             kotlinx.coroutines.delay(100)
-        }
+        } }
     }
     Box(
         Modifier
