@@ -126,6 +126,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                         }
                     }
                 }
+                at("backup").let { f -> BackupSettings(model, f.open, f.toggle) }
                 HiddenApps(model, at("hidden"))
                 Tidying(model, at("tidy"))
             }
