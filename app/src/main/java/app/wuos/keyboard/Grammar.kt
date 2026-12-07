@@ -40,6 +40,15 @@ class Grammar private constructor(
     /** [word] is a verb: one of its conjugated forms, or its infinitive (« voit », « passer »). */
     fun isVerb(word: String): Boolean = norm(word).let { it in verbOf || it in infinitives }
 
+    /** [word] is a verb's infinitive (« écrire »), as Lexique gives it. */
+    fun isInfinitive(word: String): Boolean = norm(word) in infinitives
+
+    /** The « gender number » of [word] as a noun (not an adjective): « clavier » → ms; empty if it is none. */
+    fun nounKinds(word: String): List<String> {
+        val w = norm(word)
+        return nounOf[w]?.map { nouns[it] }?.filter { !it.adjective }?.flatMap { g -> g.forms.filter { it.first == w }.map { it.second } }.orEmpty()
+    }
+
     /** [word] is a noun or an adjective (« passe », « boucher », « payes »), whatever else it is too. */
     fun isNounOrAdjective(word: String): Boolean = norm(word) in nounOf
 

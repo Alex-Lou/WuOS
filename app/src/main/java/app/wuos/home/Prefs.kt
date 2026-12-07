@@ -42,6 +42,8 @@ data class Prefs(
     val backOnWake: Boolean = true,
     /** WuOS Clavier's light French corrector (accents, cedillas, apostrophes: [app.wuos.keyboard.Corrector]). */
     val keyboardCorrect: Boolean = false,
+    /** WuOS Clavier: a no-break space put before ? ! : ; typed right after a word, as French writes them ([app.wuos.keyboard.FrenchSpaces]). */
+    val keyboardFrenchSpaces: Boolean = true,
     /** MemoChat's kaomoji (and Cybwuji in MemoChat and MemoCat) proposed above the keys: Ilya's phone only, off elsewhere. */
     val keyboardKaomoji: Boolean = false,
     /** Personnaliser: the font of the text (titles, names, words). */

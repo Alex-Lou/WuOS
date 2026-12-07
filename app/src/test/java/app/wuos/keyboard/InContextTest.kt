@@ -40,6 +40,14 @@ class InContextTest {
             val fix = if (!known) InContext.atEnd(before, word, fr, learned, null, forms) else null
             if (fix != null) { text = text.dropLast(fix.word.length) + fix.replacement + ch; continue }
             text += ch
+            // « on'mange »: the apostrophe touched for the space, the whole run read as words glued (as the keyboard does).
+            val glued = if (word != null) InContext.apostropheGlued(before, word, fr, learned) else null
+            if (glued != null) {
+                val g = fr.guessed(glued, Learned.wordBefore(before, glued), learned)
+                val sure = g.sure ?: continue
+                text = text.dropLast(glued.length + 1) + sure + ch
+                continue
+            }
             if (word == null || known || fr.isWord(word)) continue
             val prev = Learned.wordBefore(before, word) ?: InContext.elidedBefore(before, word)
             val g = fr.guessed(word, prev, learned)
@@ -320,5 +328,71 @@ class InContextTest {
         assertNull(fixed("Paul, lui, a plus")) // after a comma: maybe its subject
         assertNull(fixed("il n'y en a plus"))
         assertNull(fixed("Merci a", kept = "a")) // put back with ⌫
+    }
+
+    // ——— The owner's own slips, typed on AZERTY ———
+
+    @Test fun aPossessiveOneKeyAwayBeforeANoun() {
+        assertEquals("je vais t'écrire avec mon clavier ", type("je vais t'écrire avec min clavier "))
+        assertEquals("avec mon clavier ", type("avec min clavier "))
+        // « min » stays where it is meant (minutes, after a number) or where no noun follows.
+        assertEquals("il reste 5 min clavier ", type("il reste 5 min clavier "))
+        assertEquals("avec min ", type("avec min "))
+        assertEquals("la min ", type("la min "))
+    }
+
+    @Test fun aSetPhraseWithItsSlips() {
+        assertEquals("au fur et à mesure ", type("au fut et a mesure "))
+        assertEquals("au fur et à mesure ", type("au fur et à mesure "))
+        assertEquals("il fut et a ", type("il fut et a "))
+    }
+
+    @Test fun aCommaForTheApostrophe() {
+        assertEquals("qu'on va ", type("qu,on va "))
+        assertEquals("C'est ", type("C,est "))
+        // Numbers and other letters keep their comma.
+        assertEquals("3,5 ", type("3,5 "))
+        assertEquals("a,b ", type("a,b "))
+        assertEquals("qu,azerty ", type("qu,azerty "))
+    }
+
+    @Test fun anInfinitiveAfterAller() {
+        assertEquals("je vais t'écrire ", type("je vais t écrite "))
+        assertEquals("je vais t'écrire ", type("je vais t'écrite "))
+        for (s in listOf("la lettre écrite ", "je vais bien ", "ça va vite ", "il va mieux ")) assertEquals(s, type(s))
+    }
+
+    @Test fun theSameKeyBesideTwiceInALongWord() {
+        assertEquals("progresser ", type("progrzsszr "))
+    }
+
+    @Test fun aDeterminerGluedByN() {
+        assertEquals("le correcteur ", type("lencorrecteur "))
+        assertEquals("le clavier ", type("lenclavier "))
+        assertEquals("lenteur ", type("lenteur "))
+    }
+
+    @Test fun aSpaceForTheApostropheAndAKeyBesideInTheVerb() {
+        assertEquals("Je l'active comment ", type("Je l actice comment "))
+        assertEquals("Je l'active ", type("Je l'actice "))
+    }
+
+    @Test fun anApostropheForTheSpace() {
+        assertEquals("scroll et ", type("scroll'et "))
+        assertEquals("me mettez ", type("me'mettez "))
+        for (s in listOf("l'heure ", "aujourd'hui ", "qu'il ", "don't ")) assertEquals(s, type(s))
+    }
+
+    @Test fun aSubjectOneKeyAway() {
+        assertEquals("tu vois ", type("ru vois "))
+        assertEquals("Tu vois ", type("Ru vois "))
+        assertEquals("Le ru coule ", type("Le ru coule "))
+    }
+
+    @Test fun shortAndLastLetterSlips() {
+        assertEquals("comment ", type("cment "))
+        assertEquals("texte ", type("textz "))
+        // « ic » could be il, ici…: left as typed.
+        assertEquals("ic ", type("ic "))
     }
 }

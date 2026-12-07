@@ -355,6 +355,7 @@ private fun KeyboardSettings() {
 
     Small("CONFORT")
     Toggle("Remettre les accents (français)", "ca → ça, deja → déjà, jai → j'ai. Le bon mot est proposé au-dessus des touches.", prefs.keyboardCorrect) { set(prefs.copy(keyboardCorrect = it)) }
+    Toggle("Espace avant ? ! : ;", "quoi? → quoi ? comme en français. Jamais dans 12:30, un lien ou un smiley :)", prefs.keyboardFrenchSpaces) { set(prefs.copy(keyboardFrenchSpaces = it)) }
     Toggle("Kaomoji de MemoChat", "Tape « câlin » : (づ｡◕‿‿◕｡)づ est proposé ; « ( » propose des visages.", prefs.keyboardKaomoji) { set(prefs.copy(keyboardKaomoji = it)) }
 }
 

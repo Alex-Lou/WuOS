@@ -44,6 +44,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The light corrector, for this field (Réglages → Clavier; never in passwords, addresses, numbers). */
     private var correct = false
+    /** A no-break space before ? ! : ; typed right after a word ([FrenchSpaces]), for this field (never in passwords, addresses, numbers). */
+    private var frenchSpaces = false
     /**
      * The last correction, put back by ⌫ typed just after: the word typed, what was written
      * instead ([written], just before the cursor), and what ⌫ puts back in its place ([restore]).
@@ -85,12 +87,28 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
             // Each question to the app waits for it (slow when it is busy): the selection is known from onUpdateSelection.
             val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
+            val spacing = frenchSpaces && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
             // The text before the cursor is kept for the corrections, and wherever a capital may start a sentence
             // (else the capitals asked the app again at each letter, and again when it told the cursor moved).
             // Never in a password, an address, a number: those are not read at all.
-            val keep = !selecting && (french || state.autoCap)
+            val keep = !selecting && (french || state.autoCap || spacing)
             // Known from our own last letter (nothing else moved the cursor since), else asked once.
             val read = if (keep) justBefore ?: ic.getTextBeforeCursor(KEPT, 0)?.toString() else null
+            // « ok :) », « http :/ »: the space put before « : » or « ; » goes, the face or the link going on.
+            val face = if (spacing && !ends && read != null) FrenchSpaces.undone(read, text) else null
+            if (face != null && read != null) {
+                undo = null
+                val mark = face.last()
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(2, 0)
+                ic.commitText("$mark$text", 1)
+                ic.endBatchEdit()
+                ownEdit(text.length - 1)
+                justBefore = rewritten(read, 2, "$mark$text")
+                return
+            }
+            // « quoi? » → « quoi ? »: French's no-break space before ? ! : ; typed right after a word.
+            val end = if (spacing && ends && read != null && FrenchSpaces.before(read, text)) "${FrenchSpaces.SPACE}$text" else text
             val before: CharSequence = if (french) read ?: "" else ""
             // At a space or a mark: the hand list first (ça, j'ai…), then the accents with only one way.
             val word = if (french) lastWord(if (ends) before else "$before$text") else null
@@ -105,35 +123,35 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             if (done == null) {
                 undo = null
                 if (ends && word != null) learn(word, prev)
-                ic.commitText(text, 1)
-                ownEdit(text.length)
+                ic.commitText(end, 1)
+                ownEdit(end.length)
                 // An app that did not answer (null): nothing is assumed, it is asked again next time.
-                justBefore = read?.let { "$it$text".takeLast(KEPT) }
+                justBefore = read?.let { "$it$end".takeLast(KEPT) }
                 // Words joined by a full stop (the key beside the space bar): spaces proposed.
                 val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
-                if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), listOf(spaced), text); return }
+                if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), listOf(spaced), end); return }
                 // Not a word (and, while typed, no word starts so): a proposal, not written.
                 // « on'mange »: the apostrophe (just above the space bar) touched for the space. Only « mange » is the
                 // word read here (after « l' », « qu' »… that is right), so the whole run is looked at instead when it
                 // reads as words glued that way (Speller.glued: never after a real elision, l'heure, qu'il).
                 val glued = if (ends && word != null) apostropheGlued(before, word) else null
                 if (glued != null && glued.lowercase() != wasKept) {
-                    propose(glued, text, Learned.wordBefore(before, glued), before.dropLast(glued.length).toString())
+                    propose(glued, end, Learned.wordBefore(before, glued), before.dropLast(glued.length).toString())
                     return
                 }
                 // Just after « t' » (glued, no space): its search knows only a word starting with a vowel can come.
                 val searchPrev = prev ?: if (ends && word != null) InContext.elidedBefore(before, word) else null
-                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, searchPrev, if (ends) before.dropLast(word.length).toString() else null)
+                if (word != null && word.lowercase() != wasKept) propose(word, if (ends) end else null, searchPrev, if (ends) before.dropLast(word.length).toString() else null)
                 return
             }
             ic.beginBatchEdit()
             ic.deleteSurroundingText(done.word.length, 0)
-            ic.commitText(done.replacement + text, 1)
+            ic.commitText(done.replacement + end, 1)
             ic.endBatchEdit()
-            ownEdit(done.replacement.length + text.length - done.word.length)
-            justBefore = read?.let { rewritten(it, done.word.length, done.replacement + text) }
-            undo = Undo(done.word, done.replacement + text, done.word + text)
+            ownEdit(done.replacement.length + end.length - done.word.length)
+            justBefore = read?.let { rewritten(it, done.word.length, done.replacement + end) }
+            undo = Undo(done.word, done.replacement + end, done.word + end)
         }
 
         // A letter written as its finger came down, then changed: an accent chosen by holding it,
@@ -647,17 +665,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
-    /**
-     * The run of letters and apostrophes just before the cursor when it is words glued by an apostrophe
-     * touched for the space (« on'mange »), [word] being only its end (as [lastWord] reads it); else null.
-     */
-    private fun apostropheGlued(before: CharSequence, word: String): String? {
-        val s = speller ?: return null
-        val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
-        if (run == word || !run.endsWith(word) || run.none { it == '\'' || it == '’' }) return null
-        if (learned.knows(run)) return null
-        return run.takeIf { s.glued(it, learned) != null }
-    }
+    /** See [InContext.apostropheGlued]. */
+    private fun apostropheGlued(before: CharSequence, word: String): String? = InContext.apostropheGlued(before, word, speller, learned)
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
 
@@ -839,6 +848,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // The app asks for no suggestions (a code, a name to type exactly): no correction either.
         val noSuggestions = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         correct = prefs.keyboardCorrect && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
+        // French spaces: text only, never in a link, an address, a password (those are noCaps), nor a number.
+        frenchSpaces = prefs.keyboardFrenchSpaces && cls == InputType.TYPE_CLASS_TEXT && !noCaps
         val password = variation in setOf(
             InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
         )

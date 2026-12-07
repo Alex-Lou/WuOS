@@ -240,11 +240,24 @@ class Speller private constructor(private val words: Array<String>, private val 
         for (i in 1 until w.length - 1) {
             val c = w[i]
             if (c !in GLUE) continue
-            val (a, sa) = part(w.substring(0, i), learned, slip = true) ?: continue
-            val b = w.substring(i + 1)
+            val head = w.substring(0, i)
             // An apostrophe after « l », « qu », « jusqu »…: a real elision (l'heure), never a space.
-            if (c == '\'' && w.substring(0, i) in ELIDED) continue
-            rest(b)?.let { (rb, sb) -> offer("$a $rb", minOf(sa, sb) - GLUE_COST) }
+            if (c == '\'' && head in ELIDED) continue
+            val b = w.substring(i + 1)
+            val known = part(head, learned, slip = true)
+            if (known == null) {
+                // « scroll'et »: a word the list does not have (a name, an English word), then an apostrophe that no
+                // French word takes after it, then a common word: the apostrophe was the space. The first word is kept
+                // as typed; only the common word after it counts.
+                if (c != '\'' || head.length < 3 || !head.all { it.isLetter() }) continue
+                rest(b)?.let { (rb, sb) -> if (sb >= COMMON_AFTER_UNKNOWN) offer("$head $rb", sb - GLUE_COST) }
+                continue
+            }
+            val (a, sa) = known
+            // « lencorrecteur » → le correcteur: after a determiner, a noun of its own (five letters or more, as typed)
+            // is what comes, rare or not; unless the letters also read as « l'en… » (« lenvoie »: l'envoie).
+            val det = a in DETERMINERS && b.length >= 5 && frequency(b) >= 0 && !(a.length == 2 && (isWord(w.substring(1)) || accents(w.substring(1)) != null))
+            rest(b)?.let { (rb, sb) -> offer("$a $rb", minOf(sa, if (det && rb == b) sb + DETERMINER_HELP else sb) - GLUE_COST) }
             // « il ny » is « il n'y »: the « n » was meant, the space and apostrophe forgotten (after a subject only:
             // « mercina » is not « merci n'a »). Keeping every letter typed, a little likelier than a space.
             if (c == 'n' && a in SUBJECTS && b.first() in "aeiouyhàâéèêîôû") {
@@ -304,16 +317,21 @@ class Speller private constructor(private val words: Array<String>, private val 
         // The first letter is where a word is most often meant as typed: changed only by the key right beside it.
         if (fold(c).firstOrNull() != fold(w).firstOrNull() && !firstKeySlip(w, c)) return null
         if (w.length < 4 && c.length == w.length) return null // « oki », « pk »: too short to be sure of a key beside
-        val slip = edits(w, all = false).filter { it.first == c }.minOfOrNull { it.second } ?: return null
+        val slip = edits(w, all = false).filter { it.first == c }.minOfOrNull { it.second }
+            ?: (if (c in repeatedSlips(w)) REPEATED_COST else null) ?: return null
         if (slip > 2.5) return null
         // A long word (« mninuit », seven letters) with one small slip is far less often meant as typed than a
         // short one: a less common word will do there (« minuit », 12), still well ahead of the next.
         val sure = if (w.length >= LONG_WORD) SURE_LONG else SURE
-        if (first.value < sure) return null
         // Written without asking: a word of the dictionary only. One of the person's own (learned) is offered,
         // never written by itself (a slip learned by mistake would then come back on its own).
         val f = frequency(c)
         if (f < 0) return null
+        // Nothing else near at all (« textz »: only texte; « progrzsszr »: only progresser), the same length, keys
+        // beside only: a word less common will do, the letters typed meaning nothing else.
+        val alone = second < MIN_SCORE && w.length >= 5 && c.length == w.length && slip <= REPEATED_COST && f >= ALONE_FREQ
+        if (alone) return shaped(c, typed)
+        if (first.value < sure) return null
         // The word before ([Learned.follows]) may tip a close call, never make a rarer word sure on its own.
         // After « t' » it may tip a little more: there, only a word starting with a vowel can come at all.
         if (f - slip < sure - if (elided) ELISION_HELP else PAIR_HELP) return null
@@ -369,6 +387,8 @@ class Speller private constructor(private val words: Array<String>, private val 
         folded[fold(w)]?.forEach { offer(words[it], 0.5) }
         val near = edits(w)
         near.forEach { (c, cost) -> offer(c, cost) }
+        // The same key beside hit each time for one letter (« progrzsszr »: z for e, twice): one slip, not two.
+        for (c in repeatedSlips(w)) offer(c, REPEATED_COST)
         // Two words glued: a key near the space bar instead of the space, or no space at all.
         for (i in 1 until w.length - 1) {
             val b = w.substring(i + 1)
@@ -424,6 +444,23 @@ class Speller private constructor(private val words: Array<String>, private val 
             best.replaceAll { _, score -> score + ELISION_HELP }
         }
         return best
+    }
+
+    /**
+     * [w] with every one of a letter that comes twice or more changed for the same key beside it (« progrzsszr »:
+     * each z for e → progresser): the words it makes, accents put back. A finger landing beside the same key each time.
+     */
+    private fun repeatedSlips(w: String): List<String> {
+        val out = ArrayList<String>()
+        for (ch in w.toSet()) {
+            if (w.count { it == ch } < 2) continue
+            for (n in neighbours(ch)) {
+                val y = w.replace(ch, n)
+                if (index(y) >= 0) out += y
+                folded[y]?.forEach { out += words[it] }
+            }
+        }
+        return out
     }
 
     /**
@@ -605,6 +642,24 @@ class Speller private constructor(private val words: Array<String>, private val 
         /** The words « n' » follows (il n'y a, on n'a, je n'ai): only after them is « ilny » read as il n'y. */
         private val SUBJECTS = setOf("je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ce", "ça", "cela", "qui", "rien", "personne")
 
+        /** The same letter on the same key beside, wherever it comes ([repeatedSlips]): what that costs, as one key beside. */
+        private const val REPEATED_COST = 2.0
+
+        /** A word written without asking when nothing else is near at all ([sureOf]): this common at least. */
+        private const val ALONE_FREQ = 8
+
+        /** « scroll'et »: the word after an apostrophe meant as a space, after a word not in the list, this common at least. */
+        private const val COMMON_AFTER_UNKNOWN = 12.0
+
+        /** A noun right after a determiner glued to it ([gluedParts]): how much likelier it is there. */
+        private const val DETERMINER_HELP = 4.5
+
+        /** The determiners a noun follows (« lenclavier » → le clavier). */
+        private val DETERMINERS = setOf(
+            "le", "la", "les", "un", "une", "des", "du", "au", "aux", "ce", "cet", "cette", "ces",
+            "mon", "ton", "son", "ma", "ta", "sa", "mes", "tes", "ses", "nos", "vos", "notre", "votre", "leur", "leurs",
+        )
+
         /** A word the person uses counts as a common one. */
         private const val LEARNED_FREQ = 14.0
 
@@ -628,6 +683,9 @@ class Speller private constructor(private val words: Array<String>, private val 
             val (x, r) = place[c] ?: return@getOrPut emptySet()
             place.filter { (k, p) -> k != c && Math.abs(p.second - r) <= 1 && Math.abs(p.first - x) <= 1.0 }.keys
         }
+
+        /** The keys right beside [c] on AZERTY (none for a sign or an accented letter). */
+        fun besideKeys(c: Char): Set<Char> = neighbours(c)
 
         /** [a] and [b] are keys right beside each other on AZERTY (accents left aside). */
         fun besideKey(a: Char, b: Char): Boolean {

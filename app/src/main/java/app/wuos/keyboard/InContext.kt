@@ -29,8 +29,14 @@ object InContext {
     ): Corrector.Fix? {
         val text = before.toString()
         var fix = Corrector.fixLast(text, kept)
-        // « t en » → t'en: only when the word after the apostrophe is French (« j azerty » stays as typed).
-        if (fix != null && ' ' in fix.word && speller != null) fix = elisionChecked(fix, speller, learned)
+        // « t en » → t'en, « qu,on » → qu'on: only when the word after the apostrophe is French (« j azerty » stays
+        // as typed), or, right after its subject, a verb one key away (« Je l actice » → l'active). The comma read as
+        // an apostrophe only with the dictionary there to check it.
+        if (fix != null && (' ' in fix.word || ',' in fix.word)) fix = when {
+            speller != null -> elisionChecked(text, fix, speller, learned, grammar)
+            ',' in fix.word -> null
+            else -> fix
+        }
         // « n'yen » → n'y en: the space after « y » missed. Checked before the accents: « yen » is a word (the
         // currency) and would be left as it is, but never after « n' » or « il ».
         if (fix == null && word != null && word.lowercase() != kept) fix = yGlued(text, word)
@@ -42,7 +48,15 @@ object InContext {
                 ?: Learned.wordBefore(text, word)?.let { prev -> speller.accentsAfter(word, prev, learned) }?.let { Corrector.Fix(word, it) }
         }
         val now = fix?.let { text.dropLast(it.word.length) + it.replacement } ?: text
-        val withA = accentOnA(now, text.length, grammar) ?: accentOnDes(now) ?: return fix
+        // The words before the one just ended, read with it: a set phrase (« au fut et a mesure »), an infinitive after
+        // « je vais » (« t'écrite » → t'écrire), a determiner one key away before a noun (« avec min clavier » → mon),
+        // a subject one key away before its verb (« ru vois » → tu vois).
+        val around = (if (speller != null) setPhrase(now) else null)
+            ?: if (speller != null && grammar != null) {
+                infinitiveAfterAller(now, speller, grammar) ?: determinerSlip(now, speller, grammar) ?: subjectSlip(now, text.length, speller, grammar)
+            } else null
+        val base = around ?: now
+        val withA = accentOnA(base, text.length, grammar) ?: accentOnDes(base) ?: around ?: return fix
         // One change from the start of the first word touched: the « a » before, or the word just ended.
         var start = 0
         while (start < text.length && start < withA.length && text[start] == withA[start]) start++
@@ -52,18 +66,197 @@ object InContext {
         return Corrector.Fix(typed, withA.substring(start))
     }
 
-    /** [fix] joins a lone letter to the next word: kept when that word is French (its accents put back), else null. */
-    private fun elisionChecked(fix: Corrector.Fix, speller: Speller, learned: Learned?): Corrector.Fix? {
+    /**
+     * [fix] joins a lone letter to the next word: kept when that word is French (its accents put back), or, right
+     * after a subject, a verb of its person one key away (« Je l actice » → l'active); else null. [text]: all before.
+     */
+    private fun elisionChecked(text: String, fix: Corrector.Fix, speller: Speller, learned: Learned?, grammar: Grammar?): Corrector.Fix? {
         val cut = fix.replacement.indexOf('\'')
         if (cut < 0) return fix
         val head = fix.replacement.substring(0, cut + 1)
         val next = fix.replacement.substring(cut + 1)
         val fixed = when {
             speller.isWord(next) || learned?.knows(next) == true -> next
-            else -> speller.accents(next) ?: return null
+            else -> speller.accents(next)
+                ?: grammar?.let { verbOneKeyAway(text.dropLast(fix.word.length) + head, next, speller, it) }
+                ?: return null
         }
         return Corrector.Fix(fix.word, head + fixed)
     }
+
+    /**
+     * [word] (not a word) right after its subject and the little words between (« Je l' » then « actice »): the one
+     * verb of that person it makes with one letter on the key beside (accents put back too), or null. Only a handful
+     * of strings are tried (no search: this runs as the space is typed).
+     */
+    private fun verbOneKeyAway(head: String, word: String, speller: Speller, grammar: Grammar): String? {
+        if (word.length < 3 || speller.isWord(word)) return null
+        val words = Grammar.tokens(head)
+        if (words.takeLastWhile { it in SUBJECT || it in CLITIC }.none { it in SUBJECT }) return null
+        val person = grammar.person(head) ?: return null
+        val lower = Speller.fold(norm(word))
+        val found = LinkedHashSet<String>()
+        for (i in lower.indices) for (c in Speller.besideKeys(lower[i])) {
+            val tried = lower.substring(0, i) + c + lower.substring(i + 1)
+            for (f in speller.spellings(tried)) if (grammar.agrees(f, person)) found += f
+        }
+        return found.singleOrNull()?.let { shapedAs(it, word) }
+    }
+
+    /** [form] with the capitals of [typed]: all of them, or the first. */
+    private fun shapedAs(form: String, typed: String): String = when {
+        typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> form.uppercase()
+        typed.first().isUpperCase() -> form.replaceFirstChar { it.uppercase() }
+        else -> form
+    }
+
+    /**
+     * Set phrases that only ever go one way: typed with their accents missing or one letter on the key beside in a
+     * word or two (« au fut et a mesure »), the whole phrase is written right. Long ones only (three words or more):
+     * a slip in a short one could be meant.
+     */
+    private val PHRASES = listOf(
+        "au fur et à mesure", "de temps en temps", "tant bien que mal", "petit à petit", "d'ores et déjà",
+    ).map { it.split(' ') }
+
+    /**
+     * The last [n] words of [text] (letters and apostrophes), each with where it starts, when one space alone
+     * stands between each two; else null.
+     */
+    private fun lastWords(text: String, n: Int): List<Pair<Int, String>>? {
+        val out = ArrayList<Pair<Int, String>>()
+        var end = text.length
+        repeat(n) { k ->
+            var start = end
+            while (start > 0 && isWordChar(text[start - 1])) start--
+            if (start == end || !text[start].isLetter()) return null
+            out.add(0, start to text.substring(start, end))
+            if (k < n - 1) {
+                if (start < 2 || text[start - 1] != ' ' || text[start - 2] == ' ') return null
+                end = start - 1
+            }
+        }
+        return out
+    }
+
+    /** [text] ends with one of [PHRASES], a few slips in it: the text with the phrase written right, else null. */
+    private fun setPhrase(text: String): String? {
+        for (phrase in PHRASES) {
+            val typed = lastWords(text, phrase.size) ?: continue
+            var slips = 0
+            var differs = false
+            var ok = true
+            for ((k, pair) in typed.withIndex()) {
+                val t = norm(pair.second)
+                val p = phrase[k]
+                when {
+                    t == p -> {}
+                    Speller.fold(t) == Speller.fold(p) -> differs = true
+                    t.length >= 3 && oneKeyAway(t, p) -> { differs = true; slips++ }
+                    else -> ok = false
+                }
+            }
+            if (!ok || !differs || slips > 2) continue
+            val start = typed.first().first
+            val written = typed.mapIndexed { k, (_, t) -> if (t.first().isUpperCase()) phrase[k].replaceFirstChar { it.uppercase() } else phrase[k] }
+            return text.substring(0, start) + written.joinToString(" ")
+        }
+        return null
+    }
+
+    /** The forms of « aller » that an infinitive follows (« je vais écrire »). */
+    private val ALLER = setOf("vais", "vas", "va", "allons", "allez", "vont")
+
+    /**
+     * [text] ends with a subject, a form of « aller », perhaps little words (« je vais t' »), then a word that is not
+     * an infinitive but is one key away from one, and only one (« écrite » → écrire: t beside r). The text with the
+     * infinitive, else null. « je vais bien », « ça va vite » are left: no infinitive there.
+     */
+    private fun infinitiveAfterAller(text: String, speller: Speller, grammar: Grammar): String? {
+        val word = text.takeLastWhile { it.isLetter() }
+        if (word.length < 3) return null
+        val head = text.dropLast(word.length)
+        val words = Grammar.tokens(head)
+        val clitics = words.takeLastWhile { it in CLITIC }
+        val rest = words.dropLast(clitics.size)
+        if (rest.size < 2 || rest.last() !in ALLER || rest[rest.size - 2] !in SUBJECT) return null
+        // The words just before are really there as read (« je vais t' » or « je vais t'» then the word).
+        if (head.isNotEmpty() && !head.last().isWhitespace() && head.last() != '\'' && head.last() != '’') return null
+        if (grammar.isInfinitive(word)) return null
+        val lower = Speller.fold(norm(word))
+        val found = LinkedHashSet<String>()
+        for (i in lower.indices) for (c in Speller.besideKeys(lower[i])) {
+            val tried = lower.substring(0, i) + c + lower.substring(i + 1)
+            for (f in speller.spellings(tried)) if (grammar.isInfinitive(f)) found += f
+        }
+        val inf = found.singleOrNull() ?: return null
+        return head + shapedAs(inf, word)
+    }
+
+    /** Determiners (and the gender, number they ask: m, f or -; s, p or -) one may be typed one key away from. */
+    private val DETERMINERS: Map<String, String> = buildMap {
+        for (d in listOf("mon", "ton", "son", "notre", "votre", "leur")) put(d, "-s")
+        for (d in listOf("ma", "ta", "sa", "la", "une", "cette")) put(d, "fs")
+        for (d in listOf("le", "un", "du", "au", "ce", "cet")) put(d, "ms")
+        for (d in listOf("mes", "tes", "ses", "nos", "vos", "leurs", "les", "des", "ces", "aux")) put(d, "-p")
+    }
+
+    /** What a determiner follows, where « min » or « tin » cannot be meant as they are. */
+    private val PREPOSITIONS = setOf(
+        "avec", "pour", "dans", "sur", "sous", "de", "à", "par", "chez", "sans", "vers", "contre", "entre", "depuis", "après", "avant", "malgré",
+    )
+
+    /**
+     * [text] ends with a preposition or a verb, a rare word one key away from one determiner only, then a noun that
+     * determiner fits (« avec min clavier » → mon clavier, i beside o). The text with the determiner, else null.
+     * « 5 min », « la min » are left: no preposition or verb before them.
+     */
+    private fun determinerSlip(text: String, speller: Speller, grammar: Grammar): String? {
+        val three = lastWords(text, 3) ?: return null
+        val (xAt, x) = three[1]
+        val noun = three[2].second
+        if (x.any { !it.isLetter() } || noun.any { !it.isLetter() }) return null
+        val p = norm(three[0].second).substringAfterLast('\'')
+        val nx = norm(x)
+        if (nx in DETERMINERS || nx in SUBJECT || nx in CLITIC || speller.frequency(nx) > RARE) return null
+        if (p !in PREPOSITIONS && !(grammar.isVerb(p) && !grammar.isNounOrAdjective(p))) return null
+        val kinds = grammar.nounKinds(noun)
+        if (kinds.isEmpty()) return null
+        val det = DETERMINERS.keys.filter { d -> d.length == nx.length && oneKeyAway(nx, d) }
+            .filter { d -> val gn = DETERMINERS.getValue(d); kinds.any { fitsKind(it, gn) } }
+            .singleOrNull() ?: return null
+        return text.substring(0, xAt) + shapedAs(det, x) + text.substring(xAt + x.length)
+    }
+
+    private fun fitsKind(have: String, want: String) =
+        (want[0] == '-' || have[0] == '-' || have[0] == want[0]) && (want[1] == '-' || have[1] == '-' || have[1] == want[1])
+
+    /** The subject pronouns a sentence may start with, one key away from what was typed (« ru » → tu). */
+    private val PRONOUNS = listOf("je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles")
+
+    /**
+     * [text] ends with a sentence's first word, rare or not a word, one key away from one subject pronoun only, and
+     * a verb of that pronoun's person (« ru vois » → tu vois, r beside t). The text with the pronoun, else null.
+     * « Le ru coule » is left: « ru » is not the first word there.
+     */
+    private fun subjectSlip(text: String, whole: Int, speller: Speller, grammar: Grammar): String? {
+        val two = lastWords(text, 2) ?: return null
+        val (xAt, x) = two[0]
+        val verb = two[1].second
+        if (x.any { !it.isLetter() } || verb.any { !it.isLetter() }) return null
+        val nx = norm(x)
+        if (nx in SUBJECT || nx in CLITIC || nx in DETERMINERS || speller.frequency(nx) > RARE) return null
+        val before = text.substring(0, xAt)
+        val opens = opensSentence(before, whole) || before.trimEnd().endsWith(",")
+        if (!opens) return null
+        val subject = PRONOUNS.filter { s -> s.length == nx.length && oneKeyAway(nx, s) }
+            .filter { s -> grammar.person(s)?.let { grammar.agrees(verb, it) } == true }
+            .singleOrNull() ?: return null
+        return before + shapedAs(subject, x) + text.substring(xAt + x.length)
+    }
+
+    /** A word this common or less may be a slip for a little word one key away (« min » 9, « ru » 5). */
+    private const val RARE = 10
 
     /**
      * What may follow « y » when its space was missed (« n'yen » → n'y en, « il ya » → il y a), as typed
@@ -303,6 +496,8 @@ object InContext {
             for (i in lower.indices) if (lower[i] in DOUBLED) add(lower.substring(0, i + 1) + lower.substring(i))
         }
         val forms = tries.flatMap { speller.spellings(it) }.distinct().filter { grammar.agrees(it, person) }
+        // None with these letters: one letter on the key beside (« Je l'actice » → active), when only one verb fits.
+        if (forms.isEmpty()) return verbOneKeyAway(head, word, speller, grammar)
         val form = forms.singleOrNull() ?: return null
         return when {
             word.length > 1 && word.all { !it.isLetter() || it.isUpperCase() } -> form.uppercase()
@@ -355,6 +550,18 @@ object InContext {
     private fun isWordChar(c: Char) = c.isLetter() || c == '\'' || c == '’'
 
     private fun norm(s: String) = s.lowercase().replace('’', '\'')
+
+    /**
+     * The run of letters and apostrophes just before the cursor when it is words glued by an apostrophe
+     * touched for the space (« on'mange », « scroll'et »), [word] being only its end (as [lastWord] reads it); else null.
+     */
+    fun apostropheGlued(before: CharSequence, word: String, speller: Speller?, learned: Learned?): String? {
+        val s = speller ?: return null
+        val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
+        if (run == word || !run.endsWith(word) || run.none { it == '\'' || it == '’' }) return null
+        if (learned?.knows(run) == true) return null
+        return run.takeIf { s.glued(it, learned) != null }
+    }
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */
     fun lastWord(before: CharSequence, speller: Speller?): String? {

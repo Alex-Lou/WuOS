@@ -50,6 +50,8 @@ object Corrector {
         "daccord" to "d'accord", "aujourdhui" to "aujourd'hui", "quelquun" to "quelqu'un", "nimporte" to "n'importe", "jusqua" to "jusqu'à",
         // two words stuck together
         "parceque" to "parce que", "biensur" to "bien sûr",
+        // letters left out of a very common word (« cment », as in a quick text)
+        "cment" to "comment",
     )
 
     /** The hand list's form of [word] (« jai » → j'ai), in small letters, or null. */
@@ -84,12 +86,15 @@ object Corrector {
     /**
      * « t en » → t'en, « j ai » → j'ai, « c etait » → c'était: a lone [ELIDING]
      * then a word that starts with a vowel or h (that word also fixed by the list).
+     * Also « qu,on » → qu'on: the comma (on the bottom row, under the apostrophe's corner) touched for the
+     * apostrophe, with no space on either side: between two letters, French never puts a comma like that.
      */
     private fun elided(before: CharSequence): Fix? {
         val word = before.takeLastWhile { it.isLetter() }.toString()
         if (word.isEmpty() || word[0].lowercaseChar() !in "aeiouyhàâéèêîôû") return null
         val rest = before.dropLast(word.length)
-        if (!rest.endsWith(" ")) return null
+        if (!rest.endsWith(" ") && !rest.endsWith(",")) return null
+        val gap = rest.last()
         val head = rest.dropLast(1).takeLastWhile { it.isLetter() }.toString()
         if (head.lowercase() !in ELIDING) return null
         val previous = before.getOrNull(rest.length - 2 - head.length)
@@ -99,7 +104,7 @@ object Corrector {
         // « j a », « c a », « s a », « d a » make nothing French (j'ai, ça…): left for the person to see.
         if (head.lowercase() in setOf("c", "d", "j", "s") && word.lowercase() in setOf("a", "à")) return null
         val fixed = words[word.lowercase()]?.let { shapedLike(it, word) } ?: word
-        return Fix("$head $word", "$head'$fixed")
+        return Fix("$head$gap$word", "$head'$fixed")
     }
 
     /** « Ca » → « Ça », « CA » → « ÇA »: the capitals of what was typed. */
