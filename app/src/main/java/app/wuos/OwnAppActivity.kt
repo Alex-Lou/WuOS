@@ -1,0 +1,186 @@
+package app.wuos
+
+import android.app.ActivityManager
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.wuos.apps.Installed
+import app.wuos.apps.OwnApp
+import app.wuos.home.JsonStore
+import app.wuos.home.Prefs
+import app.wuos.remote.Remote
+import app.wuos.system.Safety
+import app.wuos.ui.AgendaScreen
+import app.wuos.ui.CalcScreen
+import app.wuos.ui.DrawingsScreen
+import app.wuos.ui.GalleryScreen
+import app.wuos.ui.MailScreen
+import app.wuos.ui.ProvideLook
+import app.wuos.ui.RemoteScreen
+import app.wuos.ui.VoiceScreen
+import app.wuos.ui.WuWindow
+import app.wuos.ui.applyLook
+
+/**
+ * One of WuOS's own apps ([OwnApp]: Mail, Agenda, Calculatrice…) in a window of
+ * its own, so that Android's recent apps (the square button) show it as an app
+ * with its name and icon. One window per app, kept: its address (wuos://app/mail)
+ * makes Android bring the same one back when it is opened again (a « document »,
+ * see the manifest). Same look as the home ([WuWindow], [ProvideLook]), read from
+ * Personnaliser's file: nothing of the home's [app.wuos.ui.WuModel] starts here.
+ * Back closes it (the home shows again); it stays in the recent apps.
+ */
+class OwnAppActivity : ComponentActivity() {
+    /** What lives as long as the window, turning the phone included: the Télécommande's links. */
+    class Keep(app: Application) : AndroidViewModel(app) {
+        /** Made only for the Télécommande (the others never touch it). */
+        val remote by lazy { Remote(app, viewModelScope) }
+    }
+
+    private val keep: Keep by viewModels()
+    private lateinit var own: OwnApp
+
+    /** Personnaliser's choices (theme, fonts, text size), read again each time the window comes back. */
+    private var prefs by mutableStateOf(Prefs())
+
+    /** For the Watchdog and the mail's live link: this window, not the home (see OnScreen). */
+    private val who get() = "app/" + own.id
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val asked = OwnApp.ofUri(intent?.dataString)
+        // An address we don't know (never ours), or WuOS in rescue (crashed twice): no screen of
+        // WuOS here; the window goes, and its entry in the recent apps with it.
+        if (asked == null || Safety.inRescue(this)) {
+            finishAndRemoveTask()
+            return
+        }
+        own = asked
+        describe()
+        // From a notification (a mail to open), unless Android brings back the window from the recent apps
+        // (the same intent again) or rebuilds it (the phone turned): only once.
+        if (savedInstanceState == null) take(intent)
+        enableEdgeToEdge()
+        setContent {
+            WuWindow(window) {
+                ProvideLook(prefs) {
+                    // Back closes the window, back to the home (the screen's own Back, if any, comes first).
+                    val back = { finish() }
+                    BackHandler { back() }
+                    when (own) {
+                        OwnApp.MAIL -> MailScreen(admin = remember { app.wuos.security.SecurityStore.isAdmin(this@OwnAppActivity) }, onBack = back)
+                        OwnApp.AGENDA -> AgendaScreen(onBack = back)
+                        OwnApp.CALC -> CalcScreen(onBack = back)
+                        OwnApp.VOICE -> VoiceScreen(onBack = back)
+                        OwnApp.GALLERY -> GalleryScreen(onBack = back)
+                        OwnApp.DRAWINGS -> DrawingsScreen(onBack = back)
+                        OwnApp.REMOTE -> RemoteScreen(keep.remote, onBack = back)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Opened again (its icon, a notification) while its window is still there: the same window, and what it asks. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (::own.isInitialized) take(intent)
+    }
+
+    // What the home keeps on while WuOS is in front, kept on here too: this is WuOS on screen as well.
+    override fun onStart() {
+        super.onStart()
+        if (!::own.isInitialized) return
+        app.wuos.mail.MailPush.start(this, who)
+        // Its look, before the first frame; and again back from the recent apps (changed in Personnaliser meanwhile?).
+        look()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Watched as the home is: a frozen screen gives the phone back to Android (Watchdog).
+        if (::own.isInitialized) app.wuos.system.Watchdog.start(who)
+    }
+
+    override fun onPause() {
+        if (::own.isInitialized) app.wuos.system.Watchdog.stop(who)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        if (::own.isInitialized) app.wuos.mail.MailPush.stop(who)
+        super.onStop()
+    }
+
+    /**
+     * Left in the recent apps and Android needs memory: the window goes (its entry stays,
+     * it opens afresh), as nothing of ours keeps memory away from its screen.
+     */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isChangingConfigurations) finish()
+    }
+
+    /** A mail touched in its notification: WuMail opens it once shown (MailOpen). */
+    private fun take(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (own == OwnApp.MAIL) app.wuos.mail.MailOpen.from(intent)
+    }
+
+    /**
+     * Personnaliser's file, small, read at once (as the update card does): the
+     * first frame already in the right colours. Nothing if it can't be read.
+     */
+    private fun look() {
+        runCatching {
+            val read = JsonStore(this, "prefs.json", Prefs.serializer()).load() ?: Prefs()
+            if (read != prefs) {
+                prefs = read
+                applyLook(read)
+            }
+        }
+    }
+
+    /** Its name and icon in the recent apps (else Android shows « WuOS » and WuOS's icon). */
+    private fun describe() {
+        runCatching {
+            val description = when {
+                Build.VERSION.SDK_INT >= 33 -> ActivityManager.TaskDescription.Builder().setLabel(own.label).setIcon(own.icon).build()
+                Build.VERSION.SDK_INT >= 28 -> @Suppress("DEPRECATION") ActivityManager.TaskDescription(own.label, own.icon, 0)
+                else -> @Suppress("DEPRECATION") ActivityManager.TaskDescription(own.label, ContextCompat.getDrawable(this, own.icon)?.toBitmap(192, 192))
+            }
+            setTaskDescription(description)
+        }
+    }
+
+    companion object {
+        /**
+         * The window of [app]: Android's own document per address, so opening Mail twice brings back
+         * the same one (with its state), and each is its own entry in the recent apps.
+         */
+        fun intent(context: Context, app: OwnApp): Intent =
+            Intent(context, OwnAppActivity::class.java)
+                .setData(Uri.parse(app.uri))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** Opens [app] in its window. False if Android refused (never a crash). */
+        fun open(context: Context, app: OwnApp): Boolean = Installed.start(context, intent(context, app))
+    }
+}

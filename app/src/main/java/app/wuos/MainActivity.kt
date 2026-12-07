@@ -1,7 +1,6 @@
 package app.wuos
 
 import android.content.Intent
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -36,14 +35,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import app.wuos.ui.LocalLook
 import app.wuos.ui.CustomizeScreen
-import app.wuos.ui.CalcScreen
-import app.wuos.ui.GalleryScreen
-import app.wuos.ui.VoiceScreen
-import app.wuos.ui.MailScreen
 import app.wuos.ui.QuickPanel
 import app.wuos.ui.SecurityLabyrinthScreen
 import app.wuos.ui.SecurityReportScreen
@@ -52,12 +45,7 @@ import app.wuos.ui.DashTab
 import app.wuos.ui.PhoneScreen
 import app.wuos.ui.MessagesScreen
 import app.wuos.ui.AppsScreen
-import app.wuos.ui.RemoteScreen
-import app.wuos.ui.AgendaScreen
 import app.wuos.ui.ContactsScreen
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.platform.LocalDensity
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wuos.apps.Family
 import app.wuos.apps.Installed
@@ -73,19 +61,21 @@ import app.wuos.ui.DrawerSheet
 import app.wuos.ui.StoreSheet
 import app.wuos.ui.DrawersScreen
 import app.wuos.ui.HomeScreen
-import app.wuos.ui.LocalTileSizes
-import app.wuos.ui.LocalWuIcons
 import app.wuos.ui.SettingsScreen
 import app.wuos.ui.Splash
-import app.wuos.ui.TileSizes
 import app.wuos.ui.Wu
 import app.wuos.ui.LiveScene
-import app.wuos.ui.WuBackground
 import app.wuos.ui.WuModel
-import app.wuos.ui.WuTheme
+import app.wuos.ui.WuWindow
+import app.wuos.ui.ProvideLook
+import app.wuos.apps.OwnApp
 
-/** What is on screen: the home, the drawers, or the settings. */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Agenda, Remote, Calc, Mail, Voice, Gallery, Drawings, Passwords }
+/**
+ * What is on screen: the home, the drawers, or the settings. Mail, Agenda, Calculatrice,
+ * Dictaphone, Galerie, Dessins and Télécommande are not here: each opens in its own window
+ * ([OwnAppActivity], its own entry in Android's recent apps).
+ */
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Passwords }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -107,6 +97,9 @@ class MainActivity : ComponentActivity() {
 
         /** Moved into a home task already in this run of the app (once only: never a loop). */
         var movedHome = false
+
+        /** The home, for what runs while one of WuOS's windows is in front (Watchdog, MailPush; see OnScreen). */
+        const val WHO = "home"
     }
 
     /** Started by Android's Home (a home task), not from WuOS's icon or another app. */
@@ -129,16 +122,16 @@ class MainActivity : ComponentActivity() {
     // New mail at once while WuOS is on screen (the server tells of it); off screen, the 15-minute look.
     override fun onStart() {
         super.onStart()
-        if (!rescue) app.wuos.mail.MailPush.start(this)
+        if (!rescue) app.wuos.mail.MailPush.start(this, WHO)
     }
 
     override fun onPause() {
-        app.wuos.system.Watchdog.stop()
+        app.wuos.system.Watchdog.stop(WHO)
         super.onPause()
     }
 
     override fun onStop() {
-        app.wuos.mail.MailPush.stop()
+        app.wuos.mail.MailPush.stop(WHO)
         super.onStop()
     }
 
@@ -146,7 +139,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (rescue) return
         // WuOS's screen in front: watched, so that a frozen WuOS gives the phone back to Android (Watchdog).
-        app.wuos.system.Watchdog.start()
+        app.wuos.system.Watchdog.start(WHO)
         // « Luminosité pour cette appli »: the home is back, so is the phone's own brightness.
         app.wuos.panel.AppBrightness.homeBack(this)
         // WuOS is the home screen but runs as an ordinary app (opened from its icon before):
@@ -162,14 +155,15 @@ class MainActivity : ComponentActivity() {
         // Another app asked to compose a number (WuOS is the phone app): the keypad, with it.
         app.wuos.call.Dial.take()?.let { number -> model.phone.dialing = number; model.want = WuModel.Want.PHONE }
         // An SMS notification, or another app (« send an SMS to… »): that conversation in WuOS.
-        // A mail notification: WuMail, which opens that mail.
-        if (app.wuos.mail.MailOpen.pending != null) model.want = WuModel.Want.MAIL
-        // The Dictaphone's notification: back to the Dictaphone.
-        if (openVoice) { openVoice = false; model.want = WuModel.Want.VOICE }
+        // A mail notification posted before WuMail had its own window: WuMail, which opens that mail.
+        // (Theirs now open WuMail's window straight away; the mail waits in MailOpen.)
+        if (openMail) { openMail = false; OwnAppActivity.open(this, OwnApp.MAIL) }
+        // The Dictaphone's notification (an older one): back to the Dictaphone.
+        if (openVoice) { openVoice = false; OwnAppActivity.open(this, OwnApp.VOICE) }
         // « Plus dans Personnaliser », from the keyboard's settings (space held): Personnaliser, on the keyboard.
         if (openKeyboard) { openKeyboard = false; model.want = WuModel.Want.KEYBOARD }
-        // An Agenda reminder: the Agenda.
-        if (openAgenda) { openAgenda = false; model.want = WuModel.Want.AGENDA }
+        // An Agenda reminder (an older one): the Agenda.
+        if (openAgenda) { openAgenda = false; OwnAppActivity.open(this, OwnApp.AGENDA) }
         // A password file shared to WuOS (Google's « Exporter »): Mots de passe, on the list to tick.
         if (app.wuos.passwords.PasswordsInbox.waiting() && openPasswords) {
             openPasswords = false
@@ -189,6 +183,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var openMail = false
     private var openVoice = false
     private var openKeyboard = false
     private var openAgenda = false
@@ -220,6 +215,7 @@ class MainActivity : ComponentActivity() {
         }
         intent?.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         app.wuos.mail.MailOpen.from(intent)
+        if (intent?.hasExtra(app.wuos.mail.MailWatch.EXTRA_OPEN) == true) openMail = true
         if (intent?.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false) == true) openVoice = true
         if (intent?.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false) == true) openKeyboard = true
         if (intent?.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false) == true) openAgenda = true
@@ -242,17 +238,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) sayIfUpdated()
         enableEdgeToEdge()
         setContent {
-            WuTheme {
-                WuBackground {
-                    // The window behind and the status bar icons follow the theme (dark icons on Papier).
-                    val palette = Wu.palette
-                    LaunchedEffect(palette) {
-                        window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
-                        WindowCompat.getInsetsController(window, window.decorView).apply {
-                            isAppearanceLightStatusBars = palette.light
-                            isAppearanceLightNavigationBars = palette.light
-                        }
-                    }
+            // The theme, its background, the window and its bars in its colours: shared with OwnAppActivity.
+            WuWindow(window) {
                     var splash by rememberSaveable { mutableStateOf(!booted) }
                     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
                     /** The app whose page « Applications » opens on (from its menu), or null for the list. */
@@ -313,14 +300,7 @@ class MainActivity : ComponentActivity() {
                             WuModel.Want.MESSAGES -> { model.phone.close(); screen = Screen.Messages }
                             WuModel.Want.SECURITY -> { securityFrom = Screen.Home; dashTab = DashTab.OVERVIEW; screen = Screen.Security }
                             WuModel.Want.CONTACTS -> screen = Screen.Contacts
-                            WuModel.Want.AGENDA -> screen = Screen.Agenda
-                            WuModel.Want.REMOTE -> screen = Screen.Remote
-                            WuModel.Want.CALC -> screen = Screen.Calc
                             WuModel.Want.PASSWORDS -> screen = Screen.Passwords
-                            WuModel.Want.MAIL -> screen = Screen.Mail
-                            WuModel.Want.VOICE -> screen = Screen.Voice
-                            WuModel.Want.GALLERY -> screen = Screen.Gallery
-                            WuModel.Want.DRAWINGS -> screen = Screen.Drawings
                             WuModel.Want.KEYBOARD -> { customizeStart = "keyboard"; customizeFrom = Screen.Home; screen = Screen.Customize }
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
@@ -345,13 +325,13 @@ class MainActivity : ComponentActivity() {
                             booted = true
                             splash = false
                         }
-                        return@WuBackground
+                        return@WuWindow
                     }
 
                     // The guide (a new install, or « Refaire le guide »): over everything until it ends.
                     if (app.wuos.ui.Guide.open && !app.wuos.ui.Guide.away) {
                         app.wuos.ui.GuideScreen(model)
-                        return@WuBackground
+                        return@WuWindow
                     }
 
                     // An app carried out of a drawer: the home comes up to take it.
@@ -406,14 +386,8 @@ class MainActivity : ComponentActivity() {
                     }
                     val blurs = app.wuos.ui.veilBlurs(silk.lively)
 
-                    val sizes = if (model.prefs.bigIcons) TileSizes.Big else TileSizes.Normal
-                    // Personnaliser's text size: every text grows, the icons stay as they are.
-                    val density = LocalDensity.current
-                    val scaled = Density(density.density, density.fontScale * model.prefs.textSize.scale)
-                    CompositionLocalProvider(
-                        LocalTileSizes provides sizes, LocalWuIcons provides model.prefs.wuIcons, LocalCarry provides carry,
-                        LocalLook provides model.prefs, LocalDensity provides scaled,
-                    ) {
+                    // Personnaliser's choices (icons, text size), shared with OwnAppActivity; and the app carried.
+                    ProvideLook(model.prefs) { CompositionLocalProvider(LocalCarry provides carry) {
                       Box(
                           Modifier.fillMaxSize()
                               .onSizeChanged { drawers.height = it.height * 0.88f; panel.height = it.height * 0.5f }
@@ -477,9 +451,6 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Screen.Messages -> MessagesScreen(model.phone, onBack = { model.phone.close(); screen = Screen.Home })
                                 Screen.Apps -> AppsScreen(model, appsStart, onBack = { screen = if (appsStart != null) Screen.Home else Screen.Settings })
-                                Screen.Agenda -> AgendaScreen(onBack = { screen = Screen.Home })
-                                Screen.Remote -> RemoteScreen(model.remote, onBack = { screen = Screen.Home })
-                                Screen.Calc -> CalcScreen(onBack = { screen = Screen.Home })
                                 Screen.Passwords -> app.wuos.ui.PasswordsScreen(
                                     // Sent by the guide: back to it (at its step), once the file is in or given up.
                                     onBack = { app.wuos.ui.Guide.comeBack(); screen = Screen.Home },
@@ -491,10 +462,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                 )
-                                Screen.Mail -> MailScreen(admin = model.security.admin, onBack = { screen = Screen.Home })
-                                Screen.Voice -> VoiceScreen(onBack = { screen = Screen.Home })
-                                Screen.Gallery -> GalleryScreen(onBack = { screen = Screen.Home })
-                                Screen.Drawings -> app.wuos.ui.DrawingsScreen(onBack = { screen = Screen.Home })
                                 Screen.Contacts -> ContactsScreen(
                                     model.phone,
                                     onBack = { screen = Screen.Home },
@@ -537,8 +504,7 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
                             curtain = panel,
                         )
-                    }
-                }
+                    } }
             }
         }
     }
@@ -550,6 +516,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         app.wuos.mail.MailOpen.from(intent)
+        if (intent.hasExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)) openMail = true
         if (intent.getBooleanExtra(app.wuos.voice.Voice.EXTRA_OPEN, false)) openVoice = true
         if (intent.getBooleanExtra(app.wuos.keyboard.EXTRA_KEYBOARD_SETTINGS, false)) openKeyboard = true
         if (intent.getBooleanExtra(app.wuos.system.AgendaAlerts.EXTRA_OPEN, false)) openAgenda = true

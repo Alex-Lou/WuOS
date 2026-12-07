@@ -67,7 +67,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -167,11 +166,17 @@ fun MailScreen(admin: Boolean, onBack: () -> Unit) {
 
     // Its look: WuOS's theme as it is now, or dark / light with WuOS's colours; WuOS's own back on leaving.
     // The admin account in its own colours, to know at a glance which one is shown.
-    val os = remember { Wu.palette }
-    val base = remember(store.look.mode) { mailPalette(os, store.look.mode) }
+    // WuMail has a window of its own (OwnAppActivity) that stays behind the home: WuOS's colours (one for
+    // every window) are its own only while it is in front, and taken again when it comes back (Personnaliser may have changed them).
+    var os by remember { mutableStateOf(Wu.palette) }
+    val shown = rememberOnScreen()
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        os = Wu.palette
+        onPauseOrDispose { Wu.palette = os }
+    }
+    val base = remember(os, store.look.mode) { mailPalette(os, store.look.mode) }
     val colours = { e: String? -> (if (MailAccounts.isAdmin(e)) adminTint(base) else base).let { it.accent to it.accent2 } }
-    LaunchedEffect(base, store.email) { Wu.palette = if (MailAccounts.isAdmin(store.email)) adminTint(base) else base }
-    DisposableEffect(Unit) { onDispose { Wu.palette = os } }
+    LaunchedEffect(shown, base, store.email) { if (shown) Wu.palette = if (MailAccounts.isAdmin(store.email)) adminTint(base) else base }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {

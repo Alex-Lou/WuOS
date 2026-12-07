@@ -142,6 +142,8 @@ fun VoiceScreen(onBack: () -> Unit) {
     val player = remember { arrayOfNulls<MediaPlayer>(1) }
     fun stopPlaying() { player[0]?.runCatching { stop(); release() }; player[0] = null; playing = null; progress = 0f }
     DisposableEffect(Unit) { onDispose { stopPlaying() } }
+    // Away from its window (Home, another app): nothing plays on off-screen.
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) { onStopOrDispose { stopPlaying() } }
     LaunchedEffect(playing) {
         while (playing != null) {
             player[0]?.let { p -> runCatching { if (p.duration > 0) progress = p.currentPosition.toFloat() / p.duration } }

@@ -1,7 +1,6 @@
 package app.wuos.ui
 
 import app.wuos.dash.Journal
-import app.wuos.remote.Remote
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -17,6 +16,7 @@ import android.widget.Toast
 import app.wuos.apps.InstallSteps
 import app.wuos.apps.Catalog
 import app.wuos.apps.Family
+import app.wuos.apps.OwnApp
 import app.wuos.apps.Installer
 import app.wuos.update.UpdateCheck
 import app.wuos.apps.Release
@@ -69,11 +69,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     /** WuOS's Téléphone and Messages (read only while one of them is on screen). */
     val phone = PhoneStore(app, viewModelScope)
 
-    /** Télécommande: the PC through KDE Connect (linked only while its screen is on). */
-    val remote = Remote(app, viewModelScope)
-
-    /** A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it. */
-    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, AGENDA, REMOTE, CALC, MAIL, VOICE, GALLERY, DRAWINGS, KEYBOARD, PASSWORDS }
+    /**
+     * A screen of WuOS asked for by an app's icon (Téléphone, Messages); MainActivity opens it, then clears it.
+     * WuOS's apps with a window of their own ([OwnApp]) are not here: [open] starts their window.
+     */
+    enum class Want { PHONE, MESSAGES, SECURITY, CONTACTS, CONVERSATION, KEYBOARD, PASSWORDS }
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
@@ -641,24 +641,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             update(recordLaunch(layout, pkg))
             return true
         }
-        if (pkg == Family.AGENDA) {
-            want = Want.AGENDA
-            update(recordLaunch(layout, pkg))
-            return true
-        }
         // WuOS's own Téléphone and Messages, always (the phone's own apps stay where they are).
         if (pkg == Family.PHONE || pkg == Family.MESSAGES) {
             want = if (pkg == Family.PHONE) Want.PHONE else Want.MESSAGES
-            update(recordLaunch(layout, pkg))
-            return true
-        }
-        if (pkg == Family.MAIL) {
-            want = Want.MAIL
-            update(recordLaunch(layout, pkg))
-            return true
-        }
-        if (pkg == Family.VOICE || pkg == Family.GALLERY || pkg == Family.DRAWINGS) {
-            want = when (pkg) { Family.VOICE -> Want.VOICE; Family.GALLERY -> Want.GALLERY; else -> Want.DRAWINGS }
             update(recordLaunch(layout, pkg))
             return true
         }
@@ -667,13 +652,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             update(recordLaunch(layout, pkg))
             return true
         }
-        if (pkg == Family.CALC) {
-            want = Want.CALC
-            update(recordLaunch(layout, pkg))
-            return true
-        }
-        if (pkg == Family.REMOTE) {
-            want = Want.REMOTE
+        // Mail, Agenda, Calculatrice, Dictaphone, Galerie, Dessins, Télécommande: each in its own
+        // window, so that Android's recent apps show it as an app of its own (with its name and icon).
+        OwnApp.ofPkg(pkg)?.let { own ->
+            if (!app.wuos.OwnAppActivity.open(context, own)) return false
             update(recordLaunch(layout, pkg))
             return true
         }

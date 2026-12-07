@@ -128,6 +128,20 @@
             </intent-filter>
         </activity>
 
+        <!-- WuOS's own apps (Mail, Agenda, Calculatrice, Dictaphone, Galerie, Dessins, Télécommande),
+             each in a window of its own: one entry each in Android's recent apps, with its name and
+             icon. A « document » per address (wuos://app/mail): opened again, the same window comes
+             back. Kept in the recent apps after Back. No icon in the app list (no intent filter).
+             Its own task affinity: the home (singleTask) never lands in one of these windows. -->
+        <activity
+            android:name=".OwnAppActivity"
+            android:exported="false"
+            android:documentLaunchMode="intoExisting"
+            android:autoRemoveFromRecents="false"
+            android:excludeFromRecents="false"
+            android:taskAffinity="app.wuos.apps"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- "WuOS Clavier": a keyboard for every app, used only once chosen in Android's
              settings. It types what is touched, nothing else, and sends nothing anywhere. -->
         <service

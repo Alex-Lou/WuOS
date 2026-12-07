@@ -456,4 +456,9 @@ class SecurityStore(context: Context, private val scope: CoroutineScope) {
             is Reply.Failed -> problem = reply.message
         }
     }
+
+    companion object {
+        /** The admin's phone ([admin]), without a store (nor its link): for WuMail in its own window (OwnAppActivity). */
+        fun isAdmin(context: Context): Boolean = Vault(context.applicationContext).username != null
+    }
 }

@@ -50,6 +50,7 @@ object Voice {
     var saved by mutableStateOf(0)
         internal set
 
+    /** Only in notifications posted by an older WuOS (to the home): theirs now open the Dictaphone's window. */
     const val EXTRA_OPEN = "wuos.voice.open"
     const val WAVE = 64
 
@@ -225,8 +226,9 @@ class RecordService : Service() {
                 setShowBadge(false)
             })
         }
-        val open = PendingIntent.getActivity(this, 1, Intent(this, app.wuos.MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Voice.EXTRA_OPEN, true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // The Dictaphone's own window (its entry in the recent apps).
+        val open = PendingIntent.getActivity(this, 1, app.wuos.OwnAppActivity.intent(this, app.wuos.apps.OwnApp.VOICE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun act(label: String, action: String, code: Int) = Notification.Action.Builder(null, label,
             PendingIntent.getService(this, code, Intent(this, RecordService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
         val paused = Voice.state == Voice.State.PAUSED

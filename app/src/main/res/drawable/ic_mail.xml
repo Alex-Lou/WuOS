@@ -1,0 +1,28 @@
+<!-- Mail: an envelope on a dark WuOS tile (WuMail's icon, as Android's recent apps show it;
+     the tile in WuOS itself is drawn in the theme's colours, see MailIcon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#141C24"
+        android:pathData="M24,2 L84,2 A22,22 0 0 1 106,24 L106,84 A22,22 0 0 1 84,106 L24,106 A22,22 0 0 1 2,84 L2,24 A22,22 0 0 1 24,2 Z" />
+    <path android:pathData="M30,32 L78,32 A12,12 0 0 1 90,44 L90,70 A12,12 0 0 1 78,82 L30,82 A12,12 0 0 1 18,70 L18,44 A12,12 0 0 1 30,32 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="18" android:startY="32"
+                android:endX="90" android:endY="82"
+                android:startColor="#FF3D9A"
+                android:endColor="#22D3EE" />
+        </aapt:attr>
+    </path>
+    <path
+        android:strokeColor="#D9141C24"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M22,39 L54,63 L86,39" />
+</vector>

@@ -24,6 +24,7 @@ import java.time.ZoneId
  */
 object AgendaAlerts {
     const val CHANNEL = "agenda"
+    /** Only in reminders posted by an older WuOS (to the home): theirs now open the Agenda's window. */
     const val EXTRA_OPEN = "app.wuos.extra.OPEN_AGENDA"
     private const val SNOOZE = "app.wuos.agenda.SNOOZE"
     private const val AGAIN = "app.wuos.agenda.AGAIN"
@@ -76,7 +77,8 @@ object AgendaAlerts {
         val m = manager(context) ?: return
         val zone = ZoneId.systemDefault()
         val open = PendingIntent.getActivity(
-            context, id(d), Intent(context, app.wuos.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_OPEN, true),
+            // The Agenda's own window (its entry in the recent apps).
+            context, id(d), app.wuos.OwnAppActivity.intent(context, app.wuos.apps.OwnApp.AGENDA),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val later = PendingIntent.getBroadcast(

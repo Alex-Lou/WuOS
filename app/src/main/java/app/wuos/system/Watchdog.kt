@@ -32,7 +32,11 @@ object Watchdog {
     /** Pure rule, tested: frozen if the last beat is older than [LIMIT_MS]. */
     fun frozen(lastBeat: Long, now: Long) = now - lastBeat > LIMIT_MS
 
-    fun start() {
+    /** The home and WuOS's own apps each in their window: watched while any of them is in front ([who]: which one). */
+    private val shown = OnScreen()
+
+    fun start(who: String) {
+        shown.take(who)
         if (watching != null) return
         beat = SystemClock.uptimeMillis()
         val t = Thread({
@@ -54,7 +58,9 @@ object Watchdog {
         main.post(tick)
     }
 
-    fun stop() {
+    /** [who] leaves the screen: the watch stops, unless another of WuOS's windows came in front meanwhile. */
+    fun stop(who: String) {
+        if (!shown.leave(who)) return
         watching?.interrupt()
         watching = null
         main.removeCallbacks(tick)

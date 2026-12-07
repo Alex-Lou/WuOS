@@ -102,8 +102,9 @@ object MailWatch {
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val m = context.getSystemService(NotificationManager::class.java) ?: return
         if (m.getNotificationChannel(CHANNEL) == null) m.createNotificationChannel(NotificationChannel(CHANNEL, "Mails", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, nid, Intent(context, app.wuos.MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_OPEN, line.id).putExtra(EXTRA_ACCOUNT, email), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // WuMail's own window (its entry in the recent apps), which opens that mail.
+        val open = PendingIntent.getActivity(context, nid, app.wuos.OwnAppActivity.intent(context, app.wuos.apps.OwnApp.MAIL)
+            .putExtra(EXTRA_OPEN, line.id).putExtra(EXTRA_ACCOUNT, email), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val read = PendingIntent.getBroadcast(context, nid + 1, Intent(context, MailReadReceiver::class.java).setAction(READ)
             .putExtra(EXTRA_ID, line.id).putExtra(EXTRA_ACCOUNT, email), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val subject = line.subject.ifBlank { "(sans objet)" }

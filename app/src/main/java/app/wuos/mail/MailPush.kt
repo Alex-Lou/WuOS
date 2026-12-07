@@ -15,8 +15,21 @@ object MailPush {
     @Volatile private var round = 0
     private val calls = ConcurrentHashMap<String, Call>()
 
-    /** WuOS on screen: a link per account kept. */
-    fun start(context: Context) {
+    /** The home and WuOS's own apps each in their window: the links stay while any of them is on screen. */
+    private val shown = app.wuos.system.OnScreen()
+
+    /** WuOS on screen ([who]: the home, or one of its own apps in its window): a link per account kept. */
+    fun start(context: Context, who: String) {
+        shown.take(who)
+        open(context)
+    }
+
+    /** [who] off screen: the links close, unless another of WuOS's windows came on screen meanwhile. */
+    fun stop(who: String) {
+        if (shown.leave(who)) close()
+    }
+
+    private fun open(context: Context) {
         val app = context.applicationContext
         val r = synchronized(this) { if (on) return; on = true; ++round }
         Thread {
@@ -28,8 +41,7 @@ object MailPush {
         }.start()
     }
 
-    /** WuOS off screen: the links close. */
-    fun stop() {
+    private fun close() {
         synchronized(this) { on = false; round++ }
         calls.values.forEach { it.cancel() }
         calls.clear()
@@ -38,8 +50,8 @@ object MailPush {
     /** An account logged in or out: the links start again (when on screen). */
     fun accountsChanged(context: Context) {
         if (!on) return
-        stop()
-        start(context)
+        close()
+        open(context)
     }
 
     private fun live(r: Int) = on && r == round
