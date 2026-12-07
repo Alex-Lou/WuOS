@@ -55,7 +55,7 @@ fun LiveScene(scene: Prefs.LiveScene, running: Boolean, modifier: Modifier = Mod
         AndroidView(
             factory = { SceneView(it).apply {
                 setBackgroundColor(palette.bg.toArgb())
-                loadUrl("$PAGE?t=${Uri.encode(tokens)}#${variant ?: scene.id}")
+                loadUrl("$PAGE?t=${Uri.encode(tokens)}" + (variant?.second?.let { "&c=$it" } ?: "") + "#" + (variant?.first ?: scene.id))
                 shown = tokens
                 if (variant != null) SceneCompanion.attach(this)
             } },

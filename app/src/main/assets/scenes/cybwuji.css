@@ -1,0 +1,125 @@
+/* WuOS — the Cybwuji companions' look, from MemoChat (Usy2: cybwuji/cybwuji.css, the companion's part, and styles/tokens.css). */
+:root{--cyb-cheek:hsl(345 100% 72% / .55);--cyb-arc-1:hsl(0 95% 65%);--cyb-arc-2:hsl(40 95% 65%);--cyb-arc-3:hsl(190 95% 65%);--cyb-arc-4:hsl(280 95% 68%)}
+.cyb-pet-layer {
+  --pl: hsl(var(--h) 95% 70%);
+  --pf: hsl(var(--h) 80% 55% / 0.16);
+  --ps: hsl(var(--h) 80% 55%);
+  --pd: hsl(var(--h) 45% 12%);
+  --pe: hsl(var(--h) 100% 93%);
+  --pg: hsl(var(--h) 95% 58% / 0.7);
+  --pshadow: hsl(var(--h) 40% 4%);
+  --tl: hsl(var(--th) 92% 70%);
+  --tf: hsl(var(--th) 85% 58% / 0.2);
+  --pgrey: hsl(var(--h) 10% 45%);
+}
+:root.msg-light .cyb-pet-layer {
+  --pl: hsl(var(--h) 78% 42%);
+  --pf: hsl(var(--h) 90% 62% / 0.16);
+  --ps: hsl(var(--h) 90% 62%);
+  --pd: hsl(var(--h) 70% 96%);
+  --pe: hsl(var(--h) 70% 26%);
+  --pg: hsl(var(--h) 90% 60% / 0.3);
+  --pshadow: hsl(var(--h) 30% 30%);
+  --tl: hsl(var(--th) 78% 42%);
+  --tf: hsl(var(--th) 90% 62% / 0.2);
+}
+.cyb-pet-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cyb-pet-svg > g {
+  filter: drop-shadow(0 0 2.5px var(--pg));
+}
+.cyb-pet-svg > g:first-child {
+  filter: none;
+}
+.cyb-pet-svg .ln {
+  fill: none;
+  stroke: var(--pl);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cyb-pet-svg .gl {
+  fill: var(--pf);
+}
+.cyb-pet-svg .fs {
+  fill: var(--ps);
+}
+.cyb-pet-svg .leg {
+  fill: none;
+  stroke: var(--pl);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cyb-pet-svg .legin {
+  fill: none;
+  stroke: var(--pd);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cyb-pet-svg .far {
+  opacity: 0.55;
+}
+.cyb-pet-svg .ey {
+  fill: var(--pe);
+}
+.cyb-pet-svg .fl {
+  fill: var(--pl);
+}
+.cyb-pet-svg .thin {
+  stroke-width: 1.1;
+  opacity: 0.8;
+}
+.cyb-pet-svg .ck {
+  fill: var(--cyb-cheek);
+}
+.cyb-pet-svg .shadow {
+  fill: var(--pshadow);
+}
+.cyb-pet-svg .tln {
+  fill: none;
+  stroke: var(--tl);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cyb-pet-svg .tgl {
+  fill: var(--tf);
+}
+.cyb-pet-svg .tfl {
+  fill: var(--tl);
+}
+.cyb-pet-svg .thread {
+  fill: none;
+  stroke: var(--tl);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+.cyb-pet-svg .grey {
+  fill: var(--pgrey);
+}
+.cyb-pet-svg .arc-1 { stroke: var(--cyb-arc-1); }
+.cyb-pet-svg .arc-2 { stroke: var(--cyb-arc-2); }
+.cyb-pet-svg .arc-3 { stroke: var(--cyb-arc-3); }
+.cyb-pet-svg .arc-4 { stroke: var(--cyb-arc-4); }
+.cyb-pet-svg text {
+  font: 800 9px Inter, system-ui, sans-serif;
+  fill: var(--pl);
+}
+.cyb-pet-svg .bd {
+  fill: var(--pd);
+}
+.cyb-pet-bit {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--pl);
+  text-shadow: 0 0 6px var(--pg);
+}

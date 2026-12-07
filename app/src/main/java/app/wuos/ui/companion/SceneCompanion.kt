@@ -16,13 +16,16 @@ import java.util.Locale
  * Anything that fails here is dropped: the home never pays for a companion.
  */
 object SceneCompanion {
-    /** The scene with its companion (its id in index.html), per scene that has one. */
+    /** The scene with its companion: its id in index.html, and the MemoChat companion its page starts (?c=), if any. */
     private val VARIANTS = mapOf(
-        Prefs.LiveScene.MEDUSES to "meduses-compagnon", // the jellyfish
-        Prefs.LiveScene.VORTEX to "vortex-compagnon",   // Pip, the shooting star
+        Prefs.LiveScene.MEDUSES to ("meduses-compagnon" to null), // the jellyfish (in the scene itself)
+        Prefs.LiveScene.VORTEX to ("vortex-compagnon" to null),   // Pip, the shooting star (in the scene itself)
+        Prefs.LiveScene.TOPO to ("topo" to "nuage"),              // MemoChat's Nuage (cybwuji-host.js)
+        Prefs.LiveScene.SOLAIRE to ("solaire" to "luna"),         // MemoChat's Luna
     )
 
-    fun variant(scene: Prefs.LiveScene): String? = VARIANTS[scene]
+    /** The page's address end for [scene] with its companion (« ?c=nuage » part and « #id »), or null if it has none. */
+    fun variant(scene: Prefs.LiveScene): Pair<String, String?>? = VARIANTS[scene]
 
     /** He replaces Miko: companion on, a scene that has one, and no passwords waiting (Miko asks for those). */
     fun wanted(prefs: Prefs, context: Context): Boolean =
