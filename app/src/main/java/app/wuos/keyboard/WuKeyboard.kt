@@ -327,22 +327,30 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The person's words and pairs (Learned), read with the dictionary; written when the keyboard closes. */
     private val learned = Learned()
-    /** Where this person really touches the letters: read once (off the main thread), kept when a field is left. */
+    /**
+     * Where this person really touches the letters: read off the main thread, again only when its
+     * file changed (« Réapprendre ma frappe » in Réglages deletes it), kept when a field is left.
+     */
     private val touch = TouchModel()
-    private var touchRead = false
+    @Volatile private var touchAt = -1L
     private fun touchFile() = java.io.File(filesDir, TouchModel.FILE)
 
     private fun readTouch() {
-        if (touchRead) return
-        touchRead = true
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) { touch.replaceWith(TouchModel.load(touchFile())) }
+        val file = touchFile()
+        val at = if (file.exists()) file.lastModified() else 0L
+        if (at == touchAt) return
+        touchAt = at
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { touch.replaceWith(TouchModel.load(file)) }
     }
 
     private fun saveTouch() {
         touch.settle()
         if (!touch.dirty) return
         val file = touchFile()
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) { touch.save(file) }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            touch.save(file)
+            touchAt = file.lastModified()
+        }
     }
     @Volatile private var learnedAt = -1L
     private fun learnedFile() = java.io.File(filesDir, Learned.FILE)

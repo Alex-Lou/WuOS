@@ -327,7 +327,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         if (habit != null && k != null) {
             if (key.kind == Kind.CHAR && state.page == Page.LETTERS && !t.long && key.text.length == 1) {
                 val unit = Keys.unitOf(placed.filter { it.key.kind == Kind.CHAR })
-                habit.touched(key.text[0], (t.x - k.centerX) / unit, (t.y - liftPx - k.centerY) / k.height)
+                habit.touched(key.text[0], (t.x - k.centerX) / unit, (t.y - liftPx - k.centerY) / k.height, left = t.x < size.width / 2f)
             } else habit.settle()
         }
         when (key.kind) {
@@ -402,8 +402,10 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     val hit = if (state.page != Page.LETTERS) Keys.under(placed, pos.x, pos.y, lift) else {
                                         val so = typist.wordSoFar()
                                         val habit = typist.touchModel
+                                        // Each thumb has its own habit: the left half of the keyboard, the right.
+                                        val left = pos.x < size.width / 2f
                                         Keys.aim(placed, pos.x, pos.y, lift, likely = { c -> typist.likely(so + c.lowercaseChar()) },
-                                            offset = { c -> habit?.offset(c) ?: Keys.NO_OFFSET })
+                                            offset = { c -> habit?.offset(c, left) ?: Keys.NO_OFFSET }, spread = { c -> habit?.spread(c, left) })
                                     }
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t

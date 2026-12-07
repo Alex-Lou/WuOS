@@ -155,6 +155,7 @@ object Keys {
     fun aim(
         placed: List<Placed>, x: Float, y: Float, lift: Float, likely: (Char) -> Int?,
         offset: (Char) -> Pair<Float, Float> = { NO_OFFSET },
+        spread: (Char) -> Pair<Float, Float>? = { null },
     ): Placed? {
         val drawn = under(placed, x, y, lift) ?: return null
         if (drawn.key.kind != Kind.CHAR) return drawn
@@ -171,8 +172,10 @@ object Keys {
         val habit = near.any { k -> k.key.text.firstOrNull()?.let(offset)?.let { it != NO_OFFSET } == true }
         if (weights.values.distinct().size <= 1 && !habit) return drawn // nothing tells them apart: the key drawn
         fun score(k: Placed): Double {
-            val dx = (Math.abs(x - cx(k)) - (k.width - unit) / 2).coerceAtLeast(0f) / (unit * 0.5f)
-            val dy = Math.abs(ay - cy(k)) / (k.height * 0.5f)
+            // How spread this person's touches on it are (half a key while unknown).
+            val (sx, sy) = k.key.text.firstOrNull()?.let(spread) ?: Pair(0.5f, 0.5f)
+            val dx = (Math.abs(x - cx(k)) - (k.width - unit) / 2).coerceAtLeast(0f) / (unit * sx)
+            val dy = Math.abs(ay - cy(k)) / (k.height * sy)
             val near1 = Math.exp(-0.5 * (dx * dx + dy * dy))
             val word = when (val w = weights[k]) { null -> 1.0; -1 -> 0.3; else -> 1.0 + w / 10.0 }
             return near1 * word

@@ -401,6 +401,7 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
             Toggle("Kaomoji de MemoChat", model.prefs.keyboardKaomoji) { model.updatePrefs(model.prefs.copy(keyboardKaomoji = it)) }
             Note("Tape « câlin » : (づ｡◕‿‿◕｡)づ est proposé au-dessus des touches ; « ( » propose des visages. Dans MemoChat et MemoCat, les Cybwuji aussi. Un toucher l'écrit. Tout reste sur le téléphone. Liste : kaomoji-collection, licence MIT.")
             LearnedWords()
+            TouchReset()
         }
         // Diagnostic: what Android says, and the keyboard's last error. A tap copies it, to send it.
         val report = Device.keyboardReport(context) + (Device.keyboardCrash(context)?.let { "\n\nDernière erreur :\n$it" } ?: "")
@@ -546,7 +547,7 @@ private fun LearnedWords() {
         scope.launch(Dispatchers.IO) { l.save(file) }
     }
     Line("Mots appris : ${words.size}", color = Wu.text2) { sure = false; open = true }
-    Note("Tes mots hors dictionnaire (gardés avec ⌫ ou tapés 2 fois) ne sont plus corrigés, et les mots que tu mets à la suite aident à choisir (comme cz → comme ça). Sur le téléphone seulement.")
+    Note("Tes mots hors dictionnaire (tapés 3 fois sans correction, ou remis 2 fois avec ⌫) ne sont plus corrigés, et les mots que tu mets à la suite aident à choisir (comme cz → comme ça). Sur le téléphone seulement.")
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         containerColor = Wu.elev1,
@@ -569,6 +570,34 @@ private fun LearnedWords() {
                 Text(if (sure) "Sûr ? Tout oublier" else "Tout oublier", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold)
             }
         },
+    )
+}
+
+/**
+ * « Réapprendre ma frappe »: forgets where this person touches the keys (its file deleted;
+ * the keyboard starts learning again the next time it opens). Asked once more before.
+ */
+@Composable
+private fun TouchReset() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ask by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    Line(if (done) "Frappe oubliée : le clavier réapprend" else "Réapprendre ma frappe", color = Wu.text2) { if (!done) ask = true }
+    Note("Le clavier apprend où chaque pouce touche les lettres, pour viser juste. Si un autre a beaucoup tapé, ou si tu changes de prise : il repart de zéro. Les mots appris restent.")
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        containerColor = Wu.elev1,
+        title = { Text("Réapprendre ma frappe ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = { Text("Le clavier oublie où tu touches les touches et réapprend en quelques phrases.", color = Wu.text2, fontFamily = Fonts.body) },
+        confirmButton = {
+            TextButton(onClick = {
+                ask = false
+                scope.launch(Dispatchers.IO) { runCatching { java.io.File(context.filesDir, app.wuos.keyboard.TouchModel.FILE).delete() } }
+                done = true
+            }) { Text("Réapprendre", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
     )
 }
 
