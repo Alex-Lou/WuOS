@@ -4,6 +4,8 @@
 
     <!-- To check for newer versions and download our apps. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Jobs waiting for a network (new mail, WuOS updates, the Bouclier's list): Android requires it for them (granted at install, nothing asked) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Install and update our own apps from their GitHub releases. Android still
          asks first (and asks once to allow WuOS to install apps). -->

@@ -41,12 +41,13 @@ object MailWatch {
         val jobs = context.getSystemService(JobScheduler::class.java) ?: return
         if (MailAccount(context).emails.isEmpty()) { jobs.cancel(JOB); return }
         if (jobs.getPendingJob(JOB) != null) return
-        jobs.schedule(
+        // Refused by Android (a permission, a limit): no look-ups, never a crash.
+        runCatching { jobs.schedule(
             JobInfo.Builder(JOB, ComponentName(context, MailJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(15 * 60 * 1000L)
                 .build(),
-        )
+        ) }
     }
 
     /** [email] logged out: what was known of it is forgotten; no more looks once no account is left. */

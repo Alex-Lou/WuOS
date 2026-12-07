@@ -42,12 +42,13 @@ object UpdateWatch {
             if (told in 1..BuildConfig.BUILD_NUMBER) runCatching { m.cancel(NOTE) }
         }
         if (jobs.getPendingJob(JOB) != null) return
-        jobs.schedule(
+        // Refused by Android (a permission, a limit): no look-ups, never a crash.
+        runCatching { jobs.schedule(
             JobInfo.Builder(JOB, ComponentName(context, UpdateJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(15 * 60 * 1000L)
                 .build(),
-        )
+        ) }
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("update", Context.MODE_PRIVATE)
