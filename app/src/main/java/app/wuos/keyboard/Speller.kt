@@ -20,6 +20,14 @@ class Speller private constructor(private val words: Array<String>, private val 
 
     private fun index(w: String) = words.binarySearch(w)
 
+    /**
+     * The plain forms of the accented words (the keys of [folded], no new strings), sorted, each with
+     * its most used word's frequency: a word typed without its accents (« ecri » for écrire) can still be
+     * seen going on ([goesOn]), at each touch, without a second copy of the whole list.
+     */
+    private val foldedKeys: Array<String> = folded.keys.sorted().toTypedArray()
+    private val foldedFreq: ByteArray = ByteArray(foldedKeys.size) { k -> folded.getValue(foldedKeys[k]).maxOf { freq[it] } }
+
     /** How often the word is used (0 to 20), or -1 if it is not a word. */
     fun frequency(word: String): Int = index(norm(word)).let { if (it >= 0) freq[it].toInt() else -1 }
 
@@ -42,6 +50,43 @@ class Speller private constructor(private val words: Array<String>, private val 
             at++; seen++
         }
         return best
+    }
+
+    /**
+     * Like [prefixWeight], but accents not needed: « ecri » goes on (écrire), as most people type without
+     * them. And a letter that loses its vowel then an apostrophe (« l' », « qu' », « jusqu' ») always
+     * goes on. Used to decide whether a key just above the space bar was meant as a space ([Keys.spaceRather]).
+     */
+    fun goesOn(start: String): Int {
+        val s = norm(start)
+        if (s.isEmpty()) return -1
+        if (s.last() == '\'' && s.dropLast(1) in ELIDED) return 20
+        var best = prefixWeight(s)
+        val f = fold(s)
+        val i = foldedKeys.binarySearch(f)
+        var at = if (i >= 0) i else -i - 1
+        var seen = 0
+        while (at < foldedKeys.size && seen < 400 && foldedKeys[at].startsWith(f)) {
+            if (foldedFreq[at] > best) best = foldedFreq[at].toInt()
+            if (best >= 20) break
+            at++; seen++
+        }
+        return best
+    }
+
+    /**
+     * How common [word] is as a finished word (0 to 20), -1 if it is not one: a word of the list, or one
+     * the keyboard would finish itself at the space (the hand list's « jai » → j'ai, « ecris » → écris,
+     * whose accents have only one way). One letter alone only when common (a, à, y): « j » or « n » are
+     * in the list, but a word of one letter that rare is almost always the start of a longer one.
+     */
+    fun complete(word: String): Int {
+        if (!plain(word)) return -1
+        val f = frequency(word).takeIf { it >= 0 }
+            ?: Corrector.hand(word)?.let { frequency(it).coerceAtLeast(10) }
+            ?: accents(word)?.let { frequency(it) }
+            ?: return -1
+        return if (word.length == 1 && f < ONE_LETTER) -1 else f
     }
 
     /** Some word starts with [start]: it may still be being typed. */
@@ -99,8 +144,95 @@ class Speller private constructor(private val words: Array<String>, private val 
         val ranked = scored(typed, prev, learned, alive).entries.sortedByDescending { it.value }
         val sure = sureOf(ranked, typed)
         val margin = (ranked.firstOrNull()?.value ?: 0.0) - (ranked.getOrNull(1)?.value ?: 0.0)
-        return if (sure != null) Guess(sure, emptyList(), margin)
-        else Guess(null, ranked.filter { it.value >= MIN_SCORE }.take(most).map { shaped(it.key, typed) }, margin)
+        if (sure != null) return Guess(sure, emptyList(), margin)
+        // Two (or three) words glued by a key just above the space bar: written at once when clearly
+        // the best reading (see [splitOf]); the gap kept is the one over the best single word.
+        splitOf(ranked, typed, learned)?.let { (split, gap) -> return Guess(split, emptyList(), gap) }
+        return Guess(null, ranked.filter { it.value >= MIN_SCORE }.take(most).map { shaped(it.key, typed) }, margin)
+    }
+
+    /**
+     * The glued words [glued] finds in [typed], when sure enough to be written without asking: common
+     * words (score at least [SPLIT_SURE]), still the best reading once the word before had its say
+     * (first of [ranked]), and well ahead ([SPLIT_GAP]) of the best single word the letters could
+     * also be (« sion »: son, not « si on »). With that gap, or null.
+     */
+    private fun splitOf(ranked: List<Map.Entry<String, Double>>, typed: String, learned: Learned?): Pair<String, Double>? {
+        val (split, score) = glued(typed, learned) ?: return null
+        if (score < SPLIT_SURE) return null
+        val top = ranked.firstOrNull() ?: return null
+        if (top.key != split) return null
+        // No single word at all: the gap is the split's whole score.
+        val gap = top.value - (ranked.firstOrNull { ' ' !in it.key }?.value ?: 0.0)
+        if (gap < SPLIT_GAP) return null
+        return shaped(split, typed) to gap
+    }
+
+    /**
+     * [typed] (not a word, nor one of hers) read as words glued together, as a fast typist's thumb
+     * leaves them: one of the keys just above the space bar (n, b, v, the apostrophe) touched instead
+     * of the space (« bienndes » → bien des, « on'mange » → on mange), the space missed altogether
+     * (« jesuis » → je suis), « n » meant as « n' » after a subject (« ilny » → il n'y), up to three
+     * words (« ilnyben » → il n'y en), or such a key at the very end (« rentrern » → rentrer: then a
+     * single word, its cost low, in [scored]). Each part must be a word of the list, put back with its
+     * accents (« ecris » → écris), the hand list's (« jai » → j'ai), or one of hers. The best reading
+     * and its score: the least common part's frequency less what the changes cost. Null if none.
+     */
+    fun glued(typed: String, learned: Learned? = null): Pair<String, Double>? {
+        if (!plain(typed) || typed.length < 3) return null
+        val w = norm(typed)
+        if (isWord(w) || learned?.knows(w) == true || Corrector.hand(w) != null) return null
+        return gluedParts(w, learned, 3)
+    }
+
+    /** A part of a glued run as a word ([glued]): the word written and its score, or null. */
+    private fun part(x: String, learned: Learned?): Pair<String, Double>? {
+        // A part starts and ends with a letter: « l' » alone is half of « l'heure », never a word of its own here.
+        if (x.isEmpty() || !x.first().isLetter() || !x.last().isLetter()) return null
+        val f = frequency(x)
+        val found = when {
+            f >= 0 -> x to f.toDouble()
+            else -> Corrector.hand(x)?.let { it to frequency(it).coerceAtLeast(10) - 0.5 }
+                ?: accents(x)?.let { it to frequency(it) - 0.5 }
+                ?: learned?.form(x)?.let { it to LEARNED_FREQ }
+        } ?: return null
+        // One letter alone: only the common ones (a, à, y); two letters: not the list's rarities (« da »).
+        val least = when (x.length) { 1 -> ONE_LETTER.toDouble(); 2 -> 10.0; else -> 6.0 }
+        return found.takeIf { it.second >= least }
+    }
+
+    /** [w] as up to [most] words glued (see [glued]): the best reading and its score. */
+    private fun gluedParts(w: String, learned: Learned?, most: Int): Pair<String, Double>? {
+        if (most < 2) return null
+        var best: Pair<String, Double>? = null
+        fun offer(text: String, score: Double) { if (score > (best?.second ?: Double.NEGATIVE_INFINITY)) best = text to score }
+        // The rest is a word, or (one more time) words glued themselves.
+        fun rest(b: String): Pair<String, Double>? {
+            val whole = part(b, learned)
+            val more = gluedParts(b, learned, most - 1)
+            return if (more != null && (whole == null || more.second > whole.second)) more else whole
+        }
+        for (i in 1 until w.length - 1) {
+            val c = w[i]
+            if (c !in GLUE) continue
+            val (a, sa) = part(w.substring(0, i), learned) ?: continue
+            val b = w.substring(i + 1)
+            // An apostrophe after « l », « qu », « jusqu »…: a real elision (l'heure), never a space.
+            if (c == '\'' && w.substring(0, i) in ELIDED) continue
+            rest(b)?.let { (rb, sb) -> offer("$a $rb", minOf(sa, sb) - GLUE_COST) }
+            // « il ny » is « il n'y »: the « n » was meant, the space and apostrophe forgotten (after a subject only:
+            // « mercina » is not « merci n'a »). Keeping every letter typed, a little likelier than a space.
+            if (c == 'n' && a in SUBJECTS && b.first() in "aeiouyhàâéèêîôû") {
+                rest(b)?.let { (rb, sb) -> offer("$a n'$rb", minOf(sa, sb) - ELISION_COST) }
+            }
+        }
+        // No key at all for the space: only common words (any two rarer ones can be found in a long word).
+        for (i in 2..w.length - 2) {
+            val (a, sa) = part(w.substring(0, i), learned) ?: continue
+            val (b, sb) = part(w.substring(i), learned) ?: continue
+            if (minOf(sa, sb) >= 12) offer("$a $b", minOf(sa, sb) - MISSED_COST)
+        }
+        return best
     }
 
     /**
@@ -170,6 +302,15 @@ class Speller private constructor(private val words: Array<String>, private val 
             val b = w.substring(i + 1)
             if (w[i] in NEAR_SPACE && b.isNotEmpty()) pair(w.substring(0, i), b)?.let { best.merge(it.first, it.second - 2.0, ::maxOf) }
             pair(w.substring(0, i), w.substring(i))?.let { (s, f) -> if (f >= 12) best.merge(s, f - 3.0, ::maxOf) }
+        }
+        // Words glued by a key above the space bar, read whole (accents put back, « n' », three words): see [glued].
+        glued(typed, learned)?.let { (g, score) -> best.merge(g, score, ::maxOf) }
+        // A key above the space bar at the very end (« rentrern? »): the space before the mark, missed. Cheaper than
+        // any other letter too many (« rentrer » rather than « rentrera »); a word or one of hers, never a single letter
+        // too rare.
+        if (w.length >= 2 && w.last() in GLUE && w.last() != '\'') {
+            val cut = w.dropLast(1)
+            if (frequency(cut) >= 0 && (cut.length > 1 || frequency(cut) >= ONE_LETTER)) offer(cut, GLUE_COST)
         }
         if (!alive()) return emptyMap()
         // The costlier searches only when nothing good is found yet (they are many times dearer):
@@ -321,6 +462,27 @@ class Speller private constructor(private val words: Array<String>, private val 
 
         /** Rewritten behind the finger (letters of the next word already typed): this far ahead of the next word at least. */
         private const val BEHIND_GAP = 8.0
+
+        /** Two words glued ([glued]): written at once from this score, and this far ahead of any single word. */
+        private const val SPLIT_SURE = 9.0
+        private const val SPLIT_GAP = 3.0
+
+        /** What each way of gluing words costs ([glued]): a key above the space bar, « n » for « n' », no key at all. */
+        private const val GLUE_COST = 1.0
+        private const val ELISION_COST = 0.5
+        private const val MISSED_COST = 2.5
+
+        /** The keys just above the space bar on AZERTY, touched by a thumb aiming at it. */
+        private const val GLUE = "nbv'"
+
+        /** A word of one letter, on its own: only one this common (a, à, y). */
+        private const val ONE_LETTER = 15
+
+        /** What comes before an apostrophe that stands for a lost vowel (l'heure, qu'il, jusqu'à). */
+        private val ELIDED = setOf("c", "d", "j", "l", "m", "n", "s", "t", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu", "quelqu", "presqu", "aujourd")
+
+        /** The words « n' » follows (il n'y a, on n'a, je n'ai): only after them is « ilny » read as il n'y. */
+        private val SUBJECTS = setOf("je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ce", "ça", "cela", "qui", "rien", "personne")
 
         /** A word the person uses counts as a common one. */
         private const val LEARNED_FREQ = 14.0

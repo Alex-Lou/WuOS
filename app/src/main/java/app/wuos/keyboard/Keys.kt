@@ -183,6 +183,56 @@ object Keys {
         return near.maxByOrNull(::score) ?: drawn
     }
 
+    /**
+     * A thumb aiming at the space bar and landing a little high, on the row just above it (w x c v b n '):
+     * the space bar, not that letter, when the words say so ([spaceRather]). [placed]: the letters page;
+     * [word]: the word typed so far ("" at a word's start, or without the dictionary: never a space then);
+     * [complete]: how common a finished word is (-1: not one; null: not known); [goesOn]: how much some
+     * word starts so, accents not needed (-1: none); [offset]: where this person really touches each
+     * letter (TouchModel), so « low on the key » means lower than they usually touch it.
+     * The space bar's key when the space is meant, else null (the letter is read as always, by [aim]).
+     */
+    fun spaceInstead(
+        placed: List<Placed>, x: Float, y: Float, lift: Float, word: String,
+        complete: (String) -> Int?, goesOn: (String) -> Int?,
+        offset: (Char) -> Pair<Float, Float> = { NO_OFFSET },
+    ): Placed? {
+        if (word.isEmpty()) return null
+        val space = placed.firstOrNull { it.key.kind == Kind.SPACE } ?: return null
+        val drawn = under(placed, x, y, lift) ?: return null
+        val c = drawn.key.text.singleOrNull()
+        if (drawn.key.kind != Kind.CHAR || c == null) return null
+        // Only the row that touches the space bar's row from above.
+        if (Math.abs(drawn.bottom - space.top) > 0.5f) return null
+        val depth = spaceDepth(drawn, y - lift, offset(c).second)
+        return space.takeIf { spaceRather(depth, complete(word), goesOn(word + c.lowercaseChar())) }
+    }
+
+    /** How far below where this person touches [key] (its centre moved by their habit [offsetY]) [ay] is, in key heights. */
+    fun spaceDepth(key: Placed, ay: Float, offsetY: Float = 0f): Float =
+        (ay - (key.centerY + offsetY * key.height)) / key.height
+
+    /**
+     * Letter or space, for a finger landing [depth] key heights below the middle of a letter just above the space bar:
+     * - only in that letter's lower part ([SPACE_BAND] below its middle: its lower 45 %); higher, always the letter;
+     * - the word so far is finished ([word]: its frequency, -1 if not a word) and that letter would start no word at
+     *   all after it ([goesOn] -1): « vite » + n, « on » + ', « rentrer » + n: the space;
+     * - or, lower still ([SPACE_DEEP]: the key's lowest quarter), a common word that the letter makes only a rare
+     *   start of ([SPACE_ODDS] apart: « bien » 18, « bienn… » 3): the space;
+     * - anything else (not a word yet, « bie » + n: bien; a word that often goes on, « bon » + n: bonne): the letter.
+     * Nothing known (null): the letter.
+     */
+    fun spaceRather(depth: Float, word: Int?, goesOn: Int?): Boolean {
+        if (word == null || goesOn == null || word < 0 || depth < SPACE_BAND) return false
+        if (goesOn < 0) return true
+        return depth >= SPACE_DEEP && word - goesOn >= SPACE_ODDS
+    }
+
+    /** See [spaceRather]: from this far below a letter's middle (in key heights), the space may be meant; from [SPACE_DEEP] on, more readily. */
+    const val SPACE_BAND = 0.05f
+    const val SPACE_DEEP = 0.25f
+    const val SPACE_ODDS = 10
+
     /** Within this share of a key's size from its middle, the key touched is never second-guessed. */
     const val SURE = 0.3f
 

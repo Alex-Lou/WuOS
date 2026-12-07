@@ -114,6 +114,14 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
                 if (spaced != null) { state.proposal = Proposal(run.trimStart('.'), listOf(spaced), text); return }
                 // Not a word (and, while typed, no word starts so): a proposal, not written.
+                // « on'mange »: the apostrophe (just above the space bar) touched for the space. Only « mange » is the
+                // word read here (after « l' », « qu' »… that is right), so the whole run is looked at instead when it
+                // reads as words glued that way (Speller.glued: never after a real elision, l'heure, qu'il).
+                val glued = if (ends && word != null) apostropheGlued(before, word) else null
+                if (glued != null && glued.lowercase() != wasKept) {
+                    propose(glued, text, Learned.wordBefore(before, glued), before.dropLast(glued.length).toString())
+                    return
+                }
                 if (word != null && word.lowercase() != wasKept) propose(word, if (ends) text else null, prev, if (ends) before.dropLast(word.length).toString() else null)
                 return
             }
@@ -281,6 +289,20 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val dictionary = s.prefixWeight(start)
             // The person's own words count as common ones (as in Speller's proposals), not as the commonest:
             // a slip learned by mistake no longer pulls every touch near it towards itself.
+            return if (learned.starts(start)) maxOf(dictionary, LEARNED_WEIGHT) else dictionary
+        }
+
+        // For the space bar touched a little high (Keys.spaceRather): a word of hers is a finished word, and goes on
+        // as her words do, as common ones (as in likely).
+        override fun wordWeight(word: String): Int? {
+            val s = speller ?: return null
+            val f = s.complete(word)
+            return if (learned.knows(word)) maxOf(f, LEARNED_WEIGHT) else f
+        }
+
+        override fun goesOn(start: String): Int? {
+            val s = speller ?: return null
+            val dictionary = s.goesOn(start)
             return if (learned.starts(start)) maxOf(dictionary, LEARNED_WEIGHT) else dictionary
         }
 
@@ -596,6 +618,18 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             if (found.isEmpty() || state.proposal != null) return@launch
             state.proposal = Proposal(head, found, null, tail, touched = true)
         }
+    }
+
+    /**
+     * The run of letters and apostrophes just before the cursor when it is words glued by an apostrophe
+     * touched for the space (« on'mange »), [word] being only its end (as [lastWord] reads it); else null.
+     */
+    private fun apostropheGlued(before: CharSequence, word: String): String? {
+        val s = speller ?: return null
+        val run = before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '’' || it == '-' }.trimStart('\'', '’', '-')
+        if (run == word || !run.endsWith(word) || run.none { it == '\'' || it == '’' }) return null
+        if (learned.knows(run)) return null
+        return run.takeIf { s.glued(it, learned) != null }
     }
 
     /** The word just before the cursor (after « l' », « qu' »… if those make no word with it). */

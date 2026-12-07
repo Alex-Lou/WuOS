@@ -107,6 +107,10 @@ interface Typist {
     fun wordSoFar(): String = ""
     /** How much a word goes on as [start] (0 to 20; -1: none does); null when the keyboard can't tell (no dictionary, other language). */
     fun likely(start: String): Int? = null
+    /** How common [word] is as a finished word (0 to 20; -1: not one); null when the keyboard can't tell. */
+    fun wordWeight(word: String): Int? = null
+    /** As [likely], accents not needed (« ecri » goes on: écrire); null when the keyboard can't tell. */
+    fun goesOn(start: String): Int? = null
     /** Writes [choice] (a kaomoji or a Cybwuji code of the bar) instead of what it answers to. */
     fun pickKaomoji(choice: String) {}
     /** Where this person really touches the letters (learned as they type); null: not learned here (a preview). */
@@ -563,16 +567,35 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                     }.forEach { release(it, rolled = true) }
                                     // The letter meant, on the letters: where this person really touches each one (TouchModel),
                                     // and near a border the one that goes on with a word (or starts one).
+                                    // Low on a letter just above the space bar, right after a finished word that letter cannot go on
+                                    // (« vite » + n): the thumb was aiming at the space bar (Keys.spaceRather). Letters page only, and
+                                    // only with the corrector on for this field (wordSoFar is "" otherwise: passwords, addresses…).
+                                    var spaceInstead: Keys.Placed? = null
                                     val hit = if (state.page != Page.LETTERS) Keys.under(placed, pos.x, pos.y, lift) else {
                                         val so = typist.wordSoFar()
                                         val habit = typist.touchModel
                                         // Each thumb has its own habit: the left half of the keyboard, the right.
                                         val left = pos.x < size.width / 2f
-                                        Keys.aim(placed, pos.x, pos.y, lift, likely = { ch -> typist.likely(so + ch.lowercaseChar()) },
-                                            offset = { ch -> habit?.offset(ch, left) ?: Keys.NO_OFFSET }, spread = { ch -> habit?.spread(ch, left) })
+                                        val offset = { ch: Char -> habit?.offset(ch, left) ?: Keys.NO_OFFSET }
+                                        spaceInstead = if (only == null) Keys.spaceInstead(placed, pos.x, pos.y, lift, so,
+                                            complete = { typist.wordWeight(it) }, goesOn = { typist.goesOn(it) }, offset = offset) else null
+                                        spaceInstead ?: Keys.aim(placed, pos.x, pos.y, lift, likely = { ch -> typist.likely(so + ch.lowercaseChar()) },
+                                            offset = offset, spread = { ch -> habit?.spread(ch, left) })
                                     }
                                     val t = Touch(hit, pos.x, pos.y)
                                     touches[c.id] = t
+                                    // That space is written now, as the finger comes down, exactly as a tap on the space bar writes it
+                                    // (the word's correction at its end, the capitals after it), so the order of the text is always
+                                    // the order of the fingers, as for the letters. The touch is finished at once: it never slides the
+                                    // cursor nor opens the settings as a finger held on the space bar would, nor offers accents; and
+                                    // where it landed is not learned for that letter (it was not aimed at it). Two such spaces in a
+                                    // row stay two spaces, as on the space bar (no full stop by itself).
+                                    if (spaceInstead != null) {
+                                        typist.touchModel?.settle() // the letter before is confirmed, as any other key does
+                                        typist.type(" ")
+                                        state.refreshCaps(typist)
+                                        t.done = true
+                                    }
                                     if (hit?.key?.kind == Kind.CHAR) { lastDown.at = at; lastDown.x = pos.x; lastDown.y = pos.y; lastDown.id = c.id }
                                     // A letter is written as its finger comes down (the feel of an instant keyboard): the accent held
                                     // for, or the letter slid to, takes its place afterwards. The shift is read before it goes off.
@@ -637,7 +660,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                         }
                                         // Space held 3 s without sliding: the keyboard's settings. The bar fills from half a second;
                                         // sliding before is the cursor, as always.
-                                        Kind.SPACE -> if (state.canTune) t.job = scope.launch {
+                                        Kind.SPACE -> if (state.canTune && !t.done) t.job = scope.launch {
                                             delay(500)
                                             t.long = true
                                             val start = withFrameMillis { it }
