@@ -50,13 +50,15 @@ private enum class Tool(val icon: String, val label: String) { TORCH("🔦", "La
  * The panel's « Outils »: one small chip per tool (lit when it is on); a touch
  * opens its settings just under, one at a time, so the panel stays short.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ToolsSection() {
     val context = LocalContext.current
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val tools = Tool.entries.filter { it != Tool.TORCH || Torch.available }
     Text("Outils", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // All in sight, wrapping to a second line when they don't fit (a row sliding sideways hid the last ones).
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tools.forEach { t ->
             val on = when (t) { Tool.TORCH -> Torch.lit; Tool.NIGHT -> ToolsState.night; Tool.SOUND -> ToolsState.boost; Tool.SHIELD -> ShieldState.running }
             ToolChip("${t.icon}  ${t.label}", lit = on, open = open == t.name) { open = if (open == t.name) null else t.name }
