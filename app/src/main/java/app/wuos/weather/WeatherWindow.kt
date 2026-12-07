@@ -74,7 +74,10 @@ fun WeatherWindow(prefs: WeatherPrefs, size: app.wuos.home.HomeFlow.Size = app.w
     if (!prefs.on || town == null) return
     val context = LocalContext.current
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = resumed.isAtLeast(Lifecycle.State.RESUMED) && !app.wuos.ui.rememberSparing(context)
+    val active = resumed.isAtLeast(Lifecycle.State.RESUMED)
+    // Power saving: the window stays drawn, once a second (paused before its first image, it stayed empty)
+    val sparing = app.wuos.ui.rememberSparing(context)
+    var trouble by remember { mutableStateOf<String?>(null) }
     var forecast by remember(town) { mutableStateOf(Forecasts.cached(context)?.takeIf { it.lat == Math.round(town.lat * 100) / 100.0 }) }
     var tick by remember { mutableIntStateOf(0) }
     // Fresh weather at most once an hour, only while the home is seen; the hour moves on every minute.
@@ -89,7 +92,8 @@ fun WeatherWindow(prefs: WeatherPrefs, size: app.wuos.home.HomeFlow.Size = app.w
     val night = hour < 6.5 || hour > 19.5
     Column(modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         Frame(when (size) { app.wuos.home.HomeFlow.Size.SMALL -> 120.dp; app.wuos.home.HomeFlow.Size.BIG -> 290.dp; else -> 190.dp }, Modifier.semantics { contentDescription = "La fenêtre météo de ${town.name} : touche pour la voir en grand" }.clickable(role = Role.Button) { big = true }) {
-            Scene(big = false, active = active && !big, look = Look(hour, kind, island, prefs.pixel), Modifier.fillMaxSize())
+            Scene(big = false, active = active && !big, look = Look(hour, kind, island, prefs.pixel, sparing), Modifier.fillMaxSize()) { trouble = it }
+            trouble?.let { Text("La fenêtre ne s'affiche pas sur ce téléphone : $it", color = Color.White, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center).padding(16.dp)) }
         }
         Text(f?.let { Weather.line(it.hours, now, night) } ?: "La météo arrive…", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 2.dp, top = 10.dp))
         Text(town.name + (h?.let { " · " + Weather.degrees(it.temp) } ?: ""), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(start = 2.dp))
@@ -98,13 +102,13 @@ fun WeatherWindow(prefs: WeatherPrefs, size: app.wuos.home.HomeFlow.Size = app.w
 }
 
 /** What the scene is told: the town's hour (14.5 = 14:30), its weather, the landscape, pixel art. */
-private data class Look(val hour: Double, val kind: Kind, val island: Boolean, val pixel: Boolean) {
-    fun js() = String.format(Locale.US, "window.meteoSet && meteoSet({hour:%.3f,kind:'%s',island:%b,pixel:%b})", hour, kind.id, island, pixel)
+private data class Look(val hour: Double, val kind: Kind, val island: Boolean, val pixel: Boolean, val slow: Boolean = false) {
+    fun js() = String.format(Locale.US, "window.meteoSet && meteoSet({hour:%.3f,kind:'%s',island:%b,pixel:%b,slow:%b})", hour, kind.id, island, pixel, slow)
 }
 
 /** The window: a wooden frame, two glazing bars, a sill; the world behind. */
 @Composable
-private fun Frame(height: androidx.compose.ui.unit.Dp, modifier: Modifier, content: @Composable () -> Unit) {
+private fun Frame(height: androidx.compose.ui.unit.Dp, modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val wood = Brush.verticalGradient(listOf(Color(0xFF6B4A31), Color(0xFF45301F)))
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(wood).border(1.dp, Color(0x33000000), RoundedCornerShape(22.dp)).padding(10.dp)) {
@@ -123,9 +127,10 @@ private fun Frame(height: androidx.compose.ui.unit.Dp, modifier: Modifier, conte
 
 /** The 3D world: its page in a WebView that loads nothing but assets/meteo/; [big]: the one turned with a finger. */
 @Composable
-private fun Scene(big: Boolean, active: Boolean, look: Look, modifier: Modifier) {
+private fun Scene(big: Boolean, active: Boolean, look: Look, modifier: Modifier, onTrouble: (String?) -> Unit = {}) {
+    val trouble by androidx.compose.runtime.rememberUpdatedState(onTrouble)
     AndroidView(
-        factory = { MeteoView(it, big).apply { open(); shown = look.js(); evaluateWhenReady(shown) } },
+        factory = { MeteoView(it, big).apply { open(); shown = look.js(); evaluateWhenReady(shown); onStatus = { st -> trouble(st.takeUnless { it == "ok" }) } } },
         update = { v -> val js = look.js(); if (js != v.shown) { v.shown = js; v.evaluateWhenReady(js) }; v.run(active) },
         onRelease = { it.destroy() },
         modifier = modifier,
@@ -198,7 +203,16 @@ private fun glyph(k: Kind, night: Boolean) = when (k) {
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 private class MeteoView(context: Context, private val big: Boolean) : WebView(context), android.content.ComponentCallbacks2 {
     var shown = ""
+    /** What the page says once loaded (ok, or why it shows nothing): checked a few seconds after it loads. */
+    var onStatus: (String) -> Unit = {}
     private var ready = false
+    private val check = Runnable {
+        if (ready) evaluateJavascript("window.meteoStatus || 'nopage'") { r ->
+            val st = r.trim('"')
+            if (st != "ok") app.wuos.dash.Journal.error(context, "Météo", "Fenêtre vide : $st")
+            onStatus(if (st == "loading") "la 3D ne démarre pas" else st)
+        }
+    }
     private var released = false
     private var running = true
     private val release = Runnable { empty() }
@@ -218,7 +232,14 @@ private class MeteoView(context: Context, private val big: Boolean) : WebView(co
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 if (request.url.toString().startsWith("file:///android_asset/meteo/")) null
                 else WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-            override fun onPageFinished(view: WebView, url: String) { ready = url.startsWith("file:///android_asset/meteo/"); if (ready && shown.isNotEmpty()) evaluateJavascript(shown, null) }
+            override fun onPageFinished(view: WebView, url: String) { ready = url.startsWith("file:///android_asset/meteo/"); if (ready && shown.isNotEmpty()) evaluateJavascript(shown, null); if (ready) { removeCallbacks(check); postDelayed(check, 4000) } }
+        }
+        // The page's errors go to WuOS's journal (Dash), to know why a window stays empty.
+        webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) app.wuos.dash.Journal.error(context, "Météo", m.message().take(300))
+                return true
+            }
         }
     }
 
@@ -236,7 +257,7 @@ private class MeteoView(context: Context, private val big: Boolean) : WebView(co
     override fun onTrimMemory(level: Int) { if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !running) empty() }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig) }
     @Deprecated("Deprecated in Java") override fun onLowMemory() { if (!running) empty() }
-    override fun destroy() { removeCallbacks(release); runCatching { context.unregisterComponentCallbacks(this) }; super.destroy() }
+    override fun destroy() { removeCallbacks(release); removeCallbacks(check); runCatching { context.unregisterComponentCallbacks(this) }; super.destroy() }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent?) = if (big) super.onTouchEvent(event) else false

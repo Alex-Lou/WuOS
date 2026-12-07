@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -31,11 +32,15 @@ import app.wuos.ui.Wu
  * answers: only its name leaves the phone, to find it), land or island (guessed from the town, or
  * chosen), pixel art.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun WeatherSettings(prefs: WeatherPrefs, onChange: (WeatherPrefs) -> Unit) {
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Town>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    // The towns found: brought into sight above the keyboard
+    val list = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(found) { if (found.isNotEmpty()) { kotlinx.coroutines.delay(120); runCatching { list.bringIntoView() } } }
     LaunchedEffect(query) {
         if (query.trim().length < 2) { found = emptyList(); return@LaunchedEffect }
         kotlinx.coroutines.delay(450) // she's still typing
@@ -50,7 +55,7 @@ fun WeatherSettings(prefs: WeatherPrefs, onChange: (WeatherPrefs) -> Unit) {
             searching -> Note("Je cherche…")
             query.trim().length >= 2 && found.isEmpty() -> Note("Aucune ville trouvée (ou pas de réseau).")
         }
-        for (t in found) {
+        Column(Modifier.fillMaxWidth().bringIntoViewRequester(list)) { for (t in found) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(Wu.surface).border(1.dp, Wu.line, RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button) { onChange(prefs.copy(town = t)); query = ""; found = emptyList() }.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -58,7 +63,7 @@ fun WeatherSettings(prefs: WeatherPrefs, onChange: (WeatherPrefs) -> Unit) {
                 Text(t.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text(listOf(t.region, t.country).filter { it.isNotEmpty() }.joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
             }
-        }
+        } }
         Text("Paysage", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp))
         val guess = if (Weather.isIsland(town, Landscape.AUTO)) "une île" else "une terre"
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -256,17 +256,23 @@ void main(){vec3 V=normalize(uCam-vW);vec3 N=normalize(vN+vec3(noise(vW.xz*3.+uT
 }
 
 
+// What WuOS can read back (a window that stays empty says why): loading, ok, or the error.
+window.meteoStatus = 'loading';
+window.addEventListener('error', e => { window.meteoStatus = 'error: ' + (e.message || 'script'); });
 const BIG = new URLSearchParams(location.search).get('big') === '1';
 const view = document.getElementById('c');
 let world = null;
-try { world = makeWorld(view, BIG ? { glass: false, free: true, near: 12, look: -.4, yaw: .3 } : { glass: true, near: 12.5, look: -.35 }); } catch (e) { document.body.style.background = '#1b2140'; }
+try { world = makeWorld(view, BIG ? { glass: false, free: true, near: 12, look: -.4, yaw: .3 } : { glass: true, near: 12.5, look: -.35 }); } catch (e) { document.body.style.background = '#1b2140'; window.meteoStatus = 'nowebgl: ' + (e && e.message || e); }
 // What WuOS tells: { hour (the place's, 14.5 = 14:30), kind ('rain'…), island, pixel }
 window.meteoSet = function (o) {
   if (!world || !o) return;
   if (typeof o.hour === 'number') world.S.h = Math.max(0, Math.min(23.99, o.hour));
   if (KIND[o.kind]) world.S.want = KIND[o.kind];
   world.S.island = !!o.island; world.S.pixel = !!o.pixel;
+  slow = !!o.slow;
 };
+// Power saving: still drawn, but once a second (never a blank window)
+let slow = false, drawn = 0;
 // In the big view: turned with a finger, with a little momentum
 if (BIG && world) {
   let lx = 0;
@@ -275,6 +281,11 @@ if (BIG && world) {
   const up = () => { world.S.drag = false; }; view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
 }
 let last = performance.now();
-function loop(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; if (world) world.frame(still ? 0 : dt); requestAnimationFrame(loop); }
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!world || (slow && now - drawn < 1000)) return;
+  const dt = Math.min(slow ? 1 : .05, (now - last) / 1000); last = now; drawn = now;
+  try { world.frame(still ? 0 : dt); if (window.meteoStatus === 'loading') window.meteoStatus = 'ok'; } catch (e) { window.meteoStatus = 'error: ' + (e && e.message || e); }
+}
 requestAnimationFrame(loop);
 })();
