@@ -661,6 +661,9 @@ private fun Widgets(model: WuModel, resumed: Int, onSecurity: () -> Unit) {
     val used = remember(resumed) { Device.storageUsed() }
     val h24 = is24h()
 
+    // The weather window (off: nothing composed, nothing runs).
+    app.wuos.weather.WeatherWindow(prefs.weather)
+
     // The word of the day: read again each time the home comes back (it changes with the moment of the day).
     if (prefs.showWord) {
         val word = remember(resumed) { Words.of(LocalDateTime.now()) }

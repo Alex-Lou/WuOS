@@ -170,7 +170,7 @@ private fun jsString(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\
 
 /** True while the phone saves its battery: power-save mode, or 20 % or less and not charging. */
 @Composable
-private fun rememberSparing(context: Context): Boolean {
+internal fun rememberSparing(context: Context): Boolean {
     var sparing by remember { mutableStateOf(false) }
     DisposableEffect(context) {
         val power = context.getSystemService(PowerManager::class.java)

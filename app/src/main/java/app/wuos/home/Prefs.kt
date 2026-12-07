@@ -29,6 +29,8 @@ data class Prefs(
     val folded: Set<String> = emptySet(),
     /** The companion living on the home, behind the apps (« miko »), or none. Off until she says yes. */
     val companion: String? = null,
+    /** The weather window on the home (Personnaliser › Widgets › Météo): off until switched on and a town chosen. */
+    val weather: app.wuos.weather.WeatherPrefs = app.wuos.weather.WeatherPrefs(),
     /** Hands instead of digits (the ⇄ button on the home). */
     val analogClock: Boolean = false,
     val bigIcons: Boolean = false,
