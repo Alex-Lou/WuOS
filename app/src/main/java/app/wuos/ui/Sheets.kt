@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -124,6 +125,7 @@ fun StoreSheet(model: WuModel, pkg: String, onDismiss: () -> Unit) {
 }
 
 /** Long-press on an app: put it in a drawer, in the dock, or see its page (« Applications »). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -134,9 +136,23 @@ fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> U
     }
     val layout = model.layout
     WuSheet(onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
+        val current = drawerOf(layout, pkg)
+        val inDock = pkg in layout.dock
+        val favorite = pkg in layout.favorites
+        val free = pkg in layout.free
+        val hidden = pkg in layout.hidden
+        val ours = pkg in model.ourPackages
+        // Who it is, and where it is at a glance.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 16.dp)) {
             AppIcon(pkg)
-            Text(app.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(app.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                val where = listOfNotNull(
+                    if (ours) "Nos applis" else current?.name ?: "Tout le reste",
+                    "dans le dock".takeIf { inDock }, "favori".takeIf { favorite }, "zone libre".takeIf { free }, "masquée".takeIf { hidden },
+                ).joinToString(" · ")
+                Text(where, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+            }
         }
         var customizing by remember(pkg) { mutableStateOf(false) }
         var brightness by remember(pkg) { mutableStateOf(false) }
@@ -147,60 +163,92 @@ fun AppSheet(model: WuModel, pkg: String, onInfo: () -> Unit, onDismiss: () -> U
             AppBrightnessEditor(pkg)
             Action("Terminé", color = Wu.teal) { brightness = false }
         } else {
-        Action("Personnaliser cette app", color = Wu.teal) { customizing = true }
-        if (pkg !in Family.ownScreens && pkg != context.packageName) Action("Luminosité pour cette appli") { brightness = true }
-        if (pkg !in model.ourPackages) {
-            MonoLabel("Ranger dans", Modifier.padding(start = 8.dp, bottom = 4.dp))
-            val current = drawerOf(layout, pkg)?.id
-            layout.drawers.forEach { d ->
-                Action(d.name, selected = d.id == current, color = Wu.drawerColor(d.color)) { model.update(moveApp(layout, pkg, d.id)); onDismiss() }
+            // 1. On the home: four switches, lit when on (the sheet stays, the change is seen).
+            Group("Sur l'accueil")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val dockFull = !inDock && layout.dock.size >= DOCK_MAX
+                val favFull = !favorite && layout.favorites.size >= FAVORITES_MAX
+                PlaceTile(WuIcons.home, "Dock", inDock, if (dockFull) "plein" else null, Modifier.weight(1f)) { model.update(toggleDock(model.layout, pkg, DOCK_MAX)) }
+                PlaceTile(WuIcons.heart, "Favoris", favorite, if (favFull) "plein" else null, Modifier.weight(1f)) { model.update(toggleFavorite(model.layout, pkg)) }
+                PlaceTile(WuIcons.sparkle, "Zone libre", free, null, Modifier.weight(1f)) { model.update(toggleFree(model.layout, pkg)) }
+                PlaceTile(WuIcons.hidden, "Masquer", hidden, null, Modifier.weight(1f)) { model.update(toggleHidden(model.layout, pkg)); if (!hidden) onDismiss() }
             }
-            Action("Tout le reste", selected = current == null, color = Wu.text2) { model.update(moveApp(layout, pkg, null)); onDismiss() }
-            Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().size(1.dp).background(Wu.elev3))
+            if (hidden) Text("Masquée : elle reste trouvable par la recherche.", color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+            // 2. Its category: one pill each, in its colour; the one it is in, filled.
+            if (!ours) {
+                Group("Ranger dans")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    layout.drawers.forEach { d ->
+                        DrawerPill(d.name, Wu.drawerColor(d.color), d.id == current?.id) { model.update(moveApp(model.layout, pkg, d.id)) }
+                    }
+                    DrawerPill("Tout le reste", Wu.text2, current == null) { model.update(moveApp(model.layout, pkg, null)) }
+                }
+            }
+            // 3. The app itself.
+            Group("Cette appli")
+            if (pkg in model.updates) {
+                val progress = model.installing[pkg]
+                Action(
+                    when {
+                        progress == null -> "Mettre à jour"
+                        progress >= 100 -> "Installation…"
+                        else -> "Téléchargement… ${progress.coerceAtLeast(0)} %"
+                    },
+                    enabled = progress == null || progress >= 100,
+                    color = Wu.teal,
+                ) { model.install(context, pkg); onDismiss() }
+            }
+            Action("Personnaliser (bulle, icône)") { customizing = true }
+            if (pkg !in Family.ownScreens && pkg != context.packageName) Action("Luminosité pour cette appli") { brightness = true }
+            // Its page in WuOS (size, use, permissions…); Android's own is one touch further.
+            Action("Infos de l'app") { onInfo(); onDismiss() }
+            if (pkg !in Family.ownScreens && pkg != context.packageName) {
+                Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().size(1.dp).background(Wu.elev3))
+                Action("Désinstaller", color = Wu.danger) { Installed.uninstall(context, pkg); onDismiss() }
+            }
         }
-        if (pkg in model.updates) {
-            val progress = model.installing[pkg]
-            Action(
-                when {
-                    progress == null -> "Mettre à jour"
-                    progress >= 100 -> "Installation…"
-                    else -> "Téléchargement… ${progress.coerceAtLeast(0)} %"
-                },
-                enabled = progress == null || progress >= 100,
-                color = Wu.teal,
-            ) { model.install(context, pkg); onDismiss() }
-        }
-        val inDock = pkg in layout.dock
-        val dockSize = DOCK_MAX
-        Action(
-            when {
-                inDock -> "Retirer du dock"
-                layout.dock.size >= dockSize -> "Dock plein ($dockSize apps) : retires-en une d'abord"
-                else -> "Mettre dans le dock"
-            },
-            enabled = inDock || layout.dock.size < dockSize,
-        ) { model.update(toggleDock(layout, pkg, dockSize)); onDismiss() }
-        val favorite = pkg in layout.favorites
-        Action(
-            when {
-                favorite -> "Retirer des favoris"
-                layout.favorites.size >= FAVORITES_MAX -> "Favoris pleins ($FAVORITES_MAX apps) : retires-en une d'abord"
-                else -> "Ajouter aux favoris"
-            },
-            enabled = favorite || layout.favorites.size < FAVORITES_MAX,
-        ) { model.update(toggleFavorite(layout, pkg)); onDismiss() }
-        Action(if (pkg in layout.free) "Retirer de la zone libre" else "Mettre dans la zone libre") {
-            model.update(toggleFree(layout, pkg)); onDismiss()
-        }
-        Action(if (pkg in layout.hidden) "Ne plus masquer" else "Masquer (reste trouvable par la recherche)") {
-            model.update(toggleHidden(layout, pkg)); onDismiss()
-        }
-        // Its page in WuOS (size, use, permissions…); Android's own is one touch further.
-        Action("Infos de l'app") { onInfo(); onDismiss() }
-        if (pkg !in Family.ownScreens && pkg != context.packageName) {
-            Action("Désinstaller", color = Wu.danger) { Installed.uninstall(context, pkg); onDismiss() }
-        }
-        }
+    }
+}
+
+/** A group's title in a sheet: small capitals, with room above. */
+@Composable
+private fun Group(text: String) = MonoLabel(text, Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp))
+
+/** One place on the home (dock, favourites…): lit when the app is there; [full] says why it can't go. */
+@Composable
+private fun PlaceTile(icon: WuIcon, label: String, on: Boolean, full: String?, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.clip(shape)
+            .background(if (on) Wu.teal.copy(alpha = 0.16f) else Wu.surface)
+            .border(1.dp, if (on) Wu.teal else Wu.line, shape)
+            .clickable(enabled = full == null, role = Role.Switch, onClickLabel = label) { onClick() }
+            .semantics { selected = on }
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        WuIconImage(icon, 22.dp, line = if (on) Wu.teal else if (full != null) Wu.muted else Wu.text2, fill = if (on) Wu.teal.copy(alpha = 0.25f) else Color.Transparent)
+        Text(label, color = if (on) Wu.teal else if (full != null) Wu.muted else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
+        Text(if (on) "✓" else full ?: " ", color = if (on) Wu.teal else Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** A category to put the app in: its colour's dot and name; the one it is in, filled and ticked. */
+@Composable
+private fun DrawerPill(name: String, color: Color, on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.clip(shape)
+            .background(if (on) color.copy(alpha = 0.18f) else Wu.surface)
+            .border(if (on) 1.5.dp else 1.dp, if (on) color else Wu.line, shape)
+            .clickable(role = Role.RadioButton, onClickLabel = name) { onClick() }
+            .semantics { selected = on }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(name, color = if (on) color else Wu.text, fontFamily = Fonts.body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp, modifier = Modifier.padding(start = 7.dp))
+        if (on) Text(" ✓", color = color, fontFamily = Fonts.body, fontSize = 13.sp)
     }
 }
 
