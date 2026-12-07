@@ -23,6 +23,9 @@ object SceneCompanion {
         Prefs.LiveScene.TOPO to ("topo" to "nuage"),              // MemoChat's Nuage (cybwuji-host.js)
         Prefs.LiveScene.SOLAIRE to ("solaire" to "luna"),         // MemoChat's Luna
         Prefs.LiveScene.SPHERE to ("sphere" to "mochi"),          // MemoChat's Mochi
+        Prefs.LiveScene.GEODE to ("geode" to "quartz"),           // Quartz, WuOS's own in MemoChat's way (cybwuji-wuos.js)
+        Prefs.LiveScene.TESS to ("tess" to "cubo"),               // Cubo
+        Prefs.LiveScene.FLUX to ("flux" to "ruban"),              // Ruban
     )
 
     /** « Selon la scène »: the scene's own companion (Miko when it has none, or with no scene). */
@@ -39,10 +42,14 @@ object SceneCompanion {
         Pick("nuage", "Nuage", "Un petit nuage timide, sa météo c'est son humeur"),
         Pick("luna", "Luna", "Un croissant de lune rêveur, son étoile au bout d'un fil"),
         Pick("mochi", "Mochi", "Une petite gelée gourmande et toute molle"),
+        Pick("bulle", "Bulle", "Une bulle de dialogue bavarde, sur deux petites pattes"),
+        Pick("quartz", "Quartz", "Un petit cristal d'améthyste, timide, qui brille"),
+        Pick("cubo", "Cubo", "Un petit cube qui roule, un tesseract dedans"),
+        Pick("ruban", "Ruban", "Un ruban de lumière qui danse"),
     )
 
     /** MemoChat's companions (cybwuji-host.js): they go on any animated scene. */
-    private val CYBWUJI = setOf("nuage", "luna", "mochi")
+    private val CYBWUJI = setOf("nuage", "luna", "mochi", "bulle", "quartz", "cubo", "ruban")
 
     /**
      * The page's address end for the companion [choice] with [scene]: « #id » and the MemoChat companion
@@ -69,7 +76,15 @@ object SceneCompanion {
     /** Where the companion was last seen, window px (null: unknown, or one that can't be taken). */
     @Volatile private var seen: Offset? = null
 
-    fun attach(v: WebView) { view = WeakReference(v); sent = ""; seen = null }
+    fun attach(v: WebView) { view = WeakReference(v); sent = ""; sentPower = ""; seen = null }
+
+    /** The battery, as the scene's companion may feel it (Mochi): sent with the next news to the scene. */
+    @Volatile private var power = ""
+    private var sentPower = ""
+    fun battery(pct: Int, plugged: Boolean) { power = "window.companionBattery && companionBattery($pct,$plugged)" }
+
+    /** A new message came to the app at [at] (window px, its icon): the companion goes to it. */
+    fun news(at: Offset) = js(at, "companionNews")
     fun detach(v: WebView) { if (view?.get() === v) { view = null; seen = null } }
 
     /** The home's apps and the dock's top, in window px; sent only when they changed. Also asks where he is. */
@@ -83,6 +98,7 @@ object SceneCompanion {
             }
             val js = "window.companionHome && companionHome($list," + (dockTop?.let { n((it - oy) / d) } ?: "0") + ")"
             if (js != sent) { sent = js; v.evaluateJavascript(js, null) }
+            if (power.isNotEmpty() && power != sentPower) { sentPower = power; v.evaluateJavascript(power, null) }
             v.evaluateJavascript("window.companionWhere ? JSON.stringify(companionWhere()) : null") { r ->
                 seen = runCatching {
                     val xy = r.trim('"').removePrefix("[").removeSuffix("]").split(",")

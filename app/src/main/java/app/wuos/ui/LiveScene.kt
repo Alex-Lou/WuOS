@@ -179,6 +179,7 @@ private fun rememberSparing(context: Context): Boolean {
             val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
             val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
             val low = level >= 0 && scale > 0 && level * 100 / scale <= 20 && !plugged
+            if (level >= 0 && scale > 0) SceneCompanion.battery(level * 100 / scale, plugged) // (Mochi feels it)
             sparing = power?.isPowerSaveMode == true || low
         }
         val receiver = object : BroadcastReceiver() {

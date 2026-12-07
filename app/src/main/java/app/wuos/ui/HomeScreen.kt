@@ -155,6 +155,10 @@ fun HomeScreen(
     // Only while the home is really seen (the app in front): nothing runs for him elsewhere.
     val homeLife = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     if (sceneOn) LaunchedEffect(Unit) {
+        // A new SMS (its notification, by the SMS app): the companion goes to the Messages app's row, as in MemoChat.
+        val smsApp = app.wuos.system.Device.defaultSms(context)
+        val newsSeen = HashSet<String>()
+        var newsReady = false
         homeLife.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { while (true) {
             val c = where[1]
             if (c != null && c.isAttached) {
@@ -163,6 +167,12 @@ fun HomeScreen(
                 val d = homeCarry.zones[Zone.DOCK]
                 val dock = if (d != null && d.isAttached) c.localBoundingBoxOf(d, false).top + o.y else null
                 app.wuos.ui.companion.SceneCompanion.home(apps, dock)
+                val fresh = app.wuos.panel.NotificationStore.items.filter { it.pkg == smsApp && it.clearable && "${it.key}@${it.whenMs}" !in newsSeen }
+                if (fresh.isNotEmpty()) {
+                    fresh.forEach { newsSeen += "${it.key}@${it.whenMs}" }
+                    if (newsReady) apps.firstOrNull { it.key == smsApp }?.let { a -> app.wuos.ui.companion.SceneCompanion.news(androidx.compose.ui.geometry.Offset(a.centerX, (a.top + a.bottom) / 2)) }
+                }
+                newsReady = true
             }
             kotlinx.coroutines.delay(100)
         } }

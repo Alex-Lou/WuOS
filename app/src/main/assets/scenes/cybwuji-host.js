@@ -13,9 +13,12 @@
   window.companionGrab = (x, y, sure) => { const C = window.companionNow; return !!(C && C.grab && C.grab(x, y, sure)); };
   window.companionDrag = (x, y) => { const C = window.companionNow; if (C && C.drag) C.drag(x, y); };
   window.companionDrop = () => { const C = window.companionNow; if (C && C.drop) C.drop(); };
+  // News from WuOS: the battery (Mochi feels it), a new message (it goes to the Messages app's row).
+  window.companionBattery = (pct, plugged) => { const C = window.companionNow; if (C && C.battery) C.battery(pct, plugged); };
+  window.companionNews = (x, y) => { const C = window.companionNow; if (C && C.news) C.news(x, y); };
   window.companionWhere = () => { const C = window.companionNow; return C && C.grab ? [Math.round(C.x), Math.round(C.y)] : null; };
 
-  const HUE = { nuage: 195, luna: 265, mochi: 38 };   // their own colours (MemoChat's draw.ts)
+  const HUE = { nuage: 195, luna: 265, mochi: 38, bulle: 155, quartz: 285, cubo: 150, ruban: 15 };   // (the last three: WuOS's own, cybwuji-wuos.js)   // their own colours (MemoChat's draw.ts)
   const STEP = 1 / 30, SVGNS = 'http://www.w3.org/2000/svg';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, rnd = (a, b) => a + Math.random() * (b - a), n = v => v.toFixed(1);
   class Spring { constructor(v, k = 90, d = 16) { this.v = v; this.t = v; this.vel = 0; this.k = k; this.d = d; } step(dt) { const a = this.k * (this.t - this.v) - this.d * this.vel; this.vel += a * dt; this.v += this.vel * dt; return this.v; } kick(v) { this.vel += v; } }
@@ -38,7 +41,7 @@
     const me = { x: 200, y: 300, vx: 0, vy: 0, face: 1, fv: new Spring(1, 200, 24), look: { x: 200, y: 300 }, eyes: 'open', mouth: 'smile',
       blinkAt: 2, blinking: 0, blinkOpen: 1, held: false, blush: new Spring(0, 60, 12), sleepy: 0 };
     const hold = { x: 0, y: 0 }, fxs = [];
-    let current = null, last = '', grab = null;
+    let current = null, last = '', grab = null, power = null;
 
     // The world: the screen, the dock's top as the ground, each row of apps as one perch (like a bubble's top).
     const rows = new Map();   // a row's identity (its first app), so that a perch stays the same thing from one image to the next
@@ -133,6 +136,7 @@
     }
     function interrupt(gen) { C.calm(); current = gen; me.sleepy = 0; }
     function render() { const r = C.draw(g.T); gs.shadow.innerHTML = r.shadow; gs.back.innerHTML = r.back; gs.rig.innerHTML = r.rig; gs.front.innerHTML = r.front; gs.fx.innerHTML = drawFx(); }
+    function where() { try { const b = gs.rig.getBBox(); if (b.width > 0) return [b.x + b.width / 2, b.y + b.height / 2]; } catch (e) { /* not drawn yet */ } return [me.x, me.y]; }
     let acc = 0, lastT = performance.now();
     function frame(now) {
       requestAnimationFrame(frame);
@@ -154,7 +158,8 @@
     requestAnimationFrame(frame);
     // Touch, from WuOS: taken (a finger down on it), carried, let go; a touch without moving: petted.
     const host = {
-      get x() { return me.x; }, get y() { return me.y; },
+      // where it is, as drawn (Mochi, a jelly of points, keeps his own place: the drawing tells it for all of them)
+      get x() { return where()[0]; }, get y() { return where()[1]; },
       poke(x, y) { if (!still && C.hit(x, y)) interrupt(C.petted(x, y)); },
       grab(x, y, sure) { if (!sure && !C.hit(x, y)) return false; grab = { x, y, lx: x, ly: y, lt: performance.now(), vx: 0, vy: 0, moved: false }; return true; },
       drag(x, y) {
@@ -166,10 +171,21 @@
       },
       drop() { const gr = grab; grab = null; if (!gr || !gr.moved || still) return; me.held = false; current = C.drop(gr.vx, gr.vy); },
       play(k) { if (C.B[k]) interrupt(C.B[k]()); },   // (the preview page's buttons)
+      // a new message: off to the row of the app it came to, as in MemoChat when one arrives
+      news(x, y) { if (still || me.held) return; const p = g.PR.find(q => x >= q.left - 6 && x <= q.right + 6 && y >= q.y - 6 && y <= q.bottom + 6); if (p && C.message) interrupt(C.message(p.el)); },
+      // the battery, felt by Mochi (decided with Alex): plugged in, a happy wobble; low, he yawns and naps sooner
+      battery(pct, plugged) {
+        if (who !== 'mochi' || still) return;
+        const was = power; power = { pct, plugged };
+        if (was && plugged && !was.plugged && !me.held) { interrupt(C.B.jiggle ? C.B.jiggle() : C.petted(me.x, me.y)); bit('⚡', me.x, me.y - 40); }
+        if (!plugged && pct <= 35 && (!was || was.plugged || was.pct > 35)) { bit('aaah…', me.x, me.y - 40); me.sleepy = 10; }
+      },
     };
     window.companionNow = host;
   }
 
   const who = window.companionWho || new URLSearchParams(location.search).get('c');
-  if (who) { if (document.readyState === 'loading') addEventListener('DOMContentLoaded', () => start(who)); else start(who); }
+  // Born only once WuOS has told where the dock and the apps are (a body born on the wrong ground is thrown off it), 3 s at most.
+  function whenHome(t0) { if (LINK.dock || performance.now() - t0 > 3000) start(who); else setTimeout(() => whenHome(t0), 100); }
+  if (who) { const go = () => whenHome(performance.now()); if (document.readyState === 'loading') addEventListener('DOMContentLoaded', go); else go(); }
 })();

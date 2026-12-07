@@ -18,6 +18,9 @@ class SceneCompanionTest {
         assertEquals("topo" to "nuage", part(SceneCompanion.AUTO, LiveScene.TOPO))
         assertEquals("solaire" to "luna", part(SceneCompanion.AUTO, LiveScene.SOLAIRE))
         assertEquals("sphere" to "mochi", part(SceneCompanion.AUTO, LiveScene.SPHERE))
+        assertEquals("geode" to "quartz", part(SceneCompanion.AUTO, LiveScene.GEODE))
+        assertEquals("tess" to "cubo", part(SceneCompanion.AUTO, LiveScene.TESS))
+        assertEquals("flux" to "ruban", part(SceneCompanion.AUTO, LiveScene.FLUX))
         assertNull(part(SceneCompanion.AUTO, LiveScene.NONE)) // then Miko
     }
 
@@ -32,6 +35,8 @@ class SceneCompanionTest {
         assertEquals("vortex" to "nuage", part("nuage", LiveScene.VORTEX))
         assertEquals("meduses" to "luna", part("luna", LiveScene.MEDUSES))
         assertEquals("flux" to "mochi", part("mochi", LiveScene.FLUX))
+        assertEquals("geode" to "bulle", part("bulle", LiveScene.GEODE))
+        assertEquals("solaire" to "cubo", part("cubo", LiveScene.SOLAIRE))
         assertNull(part("mochi", LiveScene.NONE)) // no scene: Miko
     }
 
