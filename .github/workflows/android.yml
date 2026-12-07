@@ -44,6 +44,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric's Android jars (android-all, ~200 MB), kept between runs: the tests no longer
+      # depend on downloading them from Maven Central, which sometimes fails (the run then fails).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}-sdk34
+          restore-keys: robolectric-
+
       # The run number is the build number: versionCode, and what the app
       # compares with the latest release to offer updates.
       - name: Test and build the release APK
