@@ -112,6 +112,7 @@ import app.wuos.mail.MailLine
 import app.wuos.mail.MailLook
 import app.wuos.mail.MailStore
 import app.wuos.mail.MailThread
+import app.wuos.mail.Sensitive
 import app.wuos.mail.Mailbox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -870,6 +871,10 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
     var openId by remember(mail.id) { mutableStateOf<String?>(mail.id) }
     // The data blocks shown open (folded at first).
     var unfolded by remember(mail.id) { mutableStateOf<Set<String>>(emptySet()) }
+    // Sensitive data (codes, passwords…): the ones the reader agreed to see, and the one being asked. Memory only: gone on leaving the mail.
+    var shownSens by remember(mail.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var askingSens by remember(mail.id) { mutableStateOf<String?>(null) }
+    var askingAll by remember(mail.id) { mutableStateOf(false) }
     // The conversation, and a mail kept whole to open elsewhere: each one load at a time, stopped on leaving.
     val threading = remember { Flight(scope) }
     val exporting = remember { Flight(scope) }
@@ -907,6 +912,15 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
             }
         }
     }
+    // The sensitive parts of each text piece of the open letters, by row key (empty when the setting is off).
+    val hideSens = store.look.hideSensitive
+    val sens = remember(rows, hideSens) {
+        if (!hideSens) emptyMap() else runCatching {
+            rows.filterIsInstance<Bit.Body>().mapNotNull { b ->
+                (b.piece as? MailBody.Words)?.let { w -> Sensitive.find(w.text).takeIf { it.isNotEmpty() }?.let { b.key to it } }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     fun rowOf(i: Int) = rows.indexOfFirst { it.i == i && (it is Bit.Folded || it is Bit.Head) }.coerceAtLeast(0)
     fun go(i: Int) {
@@ -918,12 +932,16 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
         to ?: return
         scope.launch { if (store.move(listOf(mail.id), to)) onNote(Note("1 mail $said", undo = true)) }
     }
-    fun copy(text: String) {
+    fun copy(text: String, sensitive: Boolean = false) {
         // The clipboard goes through Android in one message: a huge block would not pass (and could crash).
         if (text.length > COPY_MAX) { onNote(Note("Trop long pour copier : « Ouvrir en entier » le garde dans un fichier")); return }
         val ok = runCatching {
             context.getSystemService(android.content.ClipboardManager::class.java)
-                ?.setPrimaryClip(android.content.ClipData.newPlainText("WuMail", text)) ?: error("no clipboard")
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("WuMail", text).also { clip ->
+                    // A secret: keep it out of the clipboard previews (Android 13+).
+                    if (sensitive && android.os.Build.VERSION.SDK_INT >= 33) clip.description.extras =
+                        android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                }) ?: error("no clipboard")
         }.isSuccess
         onNote(Note(if (ok) "Copié" else "Pas pu copier"))
     }
@@ -991,10 +1009,24 @@ private fun ColumnScope.Reading(store: MailStore, mail: Mail, onWrite: (Draft) -
                                     if (m.cc.isNotEmpty()) Text("Cc " + m.cc.joinToString(", ") { it.shown }, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                                     store.ownFolders.firstOrNull { it.id in m.mailboxIds }?.let { FolderTag(it) }
                                 }
+                                run {
+                                    val here = sens.filterKeys { it.startsWith("${m.id}:") }
+                                    val total = here.values.sumOf { it.size }
+                                    val keys = here.flatMap { (rk, hs) -> hs.map { sensitiveKey(rk, it) } }
+                                    SensitiveBar(keys.count { it !in shownSens }, total, askingAll,
+                                        onAsk = { askingAll = it; askingSens = null },
+                                        onShowAll = { shownSens = shownSens + keys },
+                                        onHideAll = { shownSens = shownSens - keys.toSet() })
+                                }
                             }
                             is Bit.Body -> Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (row.first) 2.dp else 0.dp, bottom = if (row.end) 12.dp else 0.dp)) {
                                 when (val p = row.piece) {
-                                    is MailBody.Words -> SelectionContainer { Text(p.text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp) }
+                                    is MailBody.Words -> if (sens[row.key] != null) SensitiveText(p.text, sens.getValue(row.key), row.key, shownSens, askingSens,
+                                        onAsk = { askingSens = it; askingAll = false },
+                                        onShow = { shownSens = shownSens + it },
+                                        onHide = { shownSens = shownSens - it },
+                                        onCopy = { copy(it, sensitive = true) })
+                                    else SelectionContainer { Text(p.text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp) }
                                     is MailBody.Data -> DataBlock(p, p.key in unfolded,
                                         onShow = { unfolded = if (p.key in unfolded) unfolded - p.key else unfolded + p.key }, onCopy = { copy(p.text) })
                                     is MailBody.Rest -> RestBlock(p.left, exporting.key != null) { export(m, own[i]) }
@@ -1220,6 +1252,9 @@ private fun ColumnScope.MailSettings(store: MailStore, onBack: () -> Unit, onLog
         Card("Apparence") {
             Text("Suivre WuOS reprend le thème choisi dans Personnaliser.", color = Wu.muted, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
             Choice(listOf(MailLook.Mode.OS to "Suivre WuOS", MailLook.Mode.DARK to "Sombre", MailLook.Mode.LIGHT to "Clair"), look.mode, Modifier.fillMaxWidth()) { look.mode(it) }
+        }
+        Card("Confidentialité") {
+            Toggle("Masquer les données sensibles", "Codes, mots de passe, IBAN, cartes, clés : floutés jusqu'à ton accord", look.hideSensitive) { look.hideSensitive(it) }
         }
         Card("Rangement automatique") {
             Toggle("Vider la corbeille seule", "Après ${look.days} jours", look.cleanTrash) { look.cleanTrash(it) }

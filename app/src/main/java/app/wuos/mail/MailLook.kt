@@ -20,6 +20,8 @@ class MailLook(context: Context) {
     var mode by mutableStateOf(enumOr(prefs.getString("mode", null), Mode.OS)); private set
     var cleanTrash by mutableStateOf(prefs.getBoolean("cleanTrash", true)); private set
     var cleanJunk by mutableStateOf(prefs.getBoolean("cleanJunk", true)); private set
+    /** Hide codes, passwords, IBANs, cards and keys in a mail until the reader agrees. On by default. */
+    var hideSensitive by mutableStateOf(prefs.getBoolean("hideSensitive", true)); private set
     var days by mutableStateOf(prefs.getInt("days", 30).takeIf { it in DAYS } ?: 30); private set
     var right by mutableStateOf(enumOr(prefs.getString("right", null), Right.ARCHIVE)); private set
     var left by mutableStateOf(enumOr(prefs.getString("left", null), Left.TRASH)); private set
@@ -27,6 +29,7 @@ class MailLook(context: Context) {
     fun mode(v: Mode) { mode = v; prefs.edit().putString("mode", v.name).apply() }
     fun cleanTrash(v: Boolean) { cleanTrash = v; prefs.edit().putBoolean("cleanTrash", v).apply() }
     fun cleanJunk(v: Boolean) { cleanJunk = v; prefs.edit().putBoolean("cleanJunk", v).apply() }
+    fun hideSensitive(v: Boolean) { hideSensitive = v; prefs.edit().putBoolean("hideSensitive", v).apply() }
     fun days(v: Int) { days = v; prefs.edit().putInt("days", v).apply() }
     fun right(v: Right) { right = v; prefs.edit().putString("right", v.name).apply() }
     fun left(v: Left) { left = v; prefs.edit().putString("left", v.name).apply() }
