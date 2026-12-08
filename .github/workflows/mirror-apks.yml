@@ -54,7 +54,10 @@ jobs:
           gh_get() { curl -fsSL -H "Authorization: Bearer $TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
           # The latest release (drafts and pre-releases never are); 404 if there is none.
           if ! gh_get -H "Accept: application/vnd.github+json" "$api/releases/latest" > release.json; then
-            echo "::warning::$APP has no release (or it cannot be read): nothing to mirror"
+            # Say why (HTTP code: 404 = no release or the token can't see the repo, 401 = bad token).
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$api/releases/latest" || true)
+            repo_code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$api" || true)
+            echo "::warning::$APP has no release (or it cannot be read): nothing to mirror (release HTTP $code, repo HTTP $repo_code)"
             exit 0
           fi
           tag=$(jq -r '.tag_name' release.json)
