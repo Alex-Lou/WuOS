@@ -311,7 +311,9 @@ private sealed interface Ours {
 @Composable
 internal fun OurApps(model: WuModel, onAppMenu: (String) -> Unit) {
     val context = LocalContext.current
-    val tiles = model.ours.map { Ours.App(it) } + Family.own.map { (pkg, name) -> Ours.Own(pkg, name) }
+    // Anya's standalone Wu Store: shown only once installed (WuOS has its own Store; a grey tile for it is useless here).
+    val tiles = model.ours.filter { it.pkg != Family.WUSTORE || model.isInstalled(it.pkg) }.map { Ours.App(it) } +
+        Family.own.map { (pkg, name) -> Ours.Own(pkg, name) }
     val hand = carryFrom(null)
     fun installed(t: Ours) = t is Ours.App && model.isInstalled(t.app.pkg)
     fun name(t: Ours) = when (t) {
