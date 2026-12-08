@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -64,6 +67,7 @@ import app.wuos.tower.TowerModel
 import app.wuos.tower.TowerWatch
 import app.wuos.update.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -167,39 +171,133 @@ fun TowerScreen(onBack: () -> Unit) {
         }
     }
 
+    // What is folded or not (remembered), and where each group sits, for the top chips.
+    val fold = remember { FoldState.of(context) }
+    val scroll = rememberScrollState()
+    val tops = remember { HashMap<String, Int>() }
+    val placed: (String, Int) -> Unit = { key, y -> tops[key] = y }
+    var menu by remember { mutableStateOf(false) }
+
+    // Sort everything into its group.
+    val pending = TowerWatch.pending
+    val failed = pending.filter { it.stage == Progress.Stage.FAILED }
+    val calm = pending.filter { it.stage != Progress.Stage.FAILED }
+    val shown = Tower.shown(model.runs, System.currentTimeMillis()).take(6)
+    val activeCount = pending.count { !it.finished }
+    val runningCount = activeCount + shown.count { !it.done }
+    val hasRunning = calm.isNotEmpty() || shown.isNotEmpty()
+    val toFix = model.marks.map { it.app to it.build }.distinct()
+    val alertCount = failed.size + toFix.size + (if (model.error != null) 1 else 0)
+    val phoneApps = Tower.App.entries.filter { !it.pc }
+    val pcApps = Tower.App.entries.filter { it.pc }
+    val controlledApps = phoneApps.filter { model.servers[it]?.controlled == true }
+    val freeApps = phoneApps - controlledApps.toSet()
+    fun fixOf(app: Tower.App) = toFix.count { it.first == app }
+    fun open(group: TowerFold.Group) = TowerFold.defaultOpen(group, runningCount, alertCount, model.hasToken)
+    val goTo: (TowerFold.Group) -> Unit = { group ->
+        fold.set(group.key, true)
+        scope.launch { runCatching { delay(80); tops[group.key]?.let { scroll.animateScrollTo(it) } } }
+    }
+
+    val appCard: @Composable (Tower.App) -> Unit = { app ->
+        AppCard(model, fold, app, fixOf(app), onOpen = { sheet = TowerSheet.Build(app, it) }, onControl = { control = app to it })
+    }
+    val tokenGroup: @Composable () -> Unit = {
+        FoldSection(fold, TowerFold.Group.TOKEN, if (model.hasToken) "Jeton gardé, chiffré sur ce téléphone" else "À coller une fois pour agir", 0, open(TowerFold.Group.TOKEN), placed) {
+            if (!model.hasToken) TokenCard(model)
+            else Column(Modifier.padding(horizontal = 4.dp)) {
+                Small("Le jeton GitHub est gardé chiffré sur ce téléphone, jamais affiché.")
+                Line("Oublier le jeton", color = Wu.danger) { model.forgetToken() }
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Retour aux réglages", onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Wu.text)
             }
             Text("Tour de contrôle", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
-        }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            model.error?.let { Banner(it, Wu.danger) }
-            model.notice?.let { Banner(it, Wu.teal) }
-            if (!model.hasToken) TokenCard(model)
-            TowerWatch.pending.asReversed().forEach { ProgressCard(model, it) }
-            Runs(model.runs)
-            for (app in Tower.App.entries) AppCard(model, app, onOpen = { sheet = TowerSheet.Build(app, it) }, onControl = { control = app to it })
-            WuCard(Modifier.fillMaxWidth()) {
-                Column {
-                    Title("Urgence")
-                    Small("Contrôle d'urgence des appareils inscrits, et que faire si un jeton GitHub fuit.")
-                    Line("Ouvrir ›", color = Wu.teal) { urgence = true }
+            Box {
+                Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Plus d'actions") { menu = true }, contentAlignment = Alignment.Center) {
+                    Text("⋯", color = Wu.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                }
+                DropdownMenu(menu, { menu = false }, containerColor = Wu.elev2) {
+                    val keys = TowerFold.allKeys(Tower.App.entries.map { it.key })
+                    DropdownMenuItem(
+                        text = { Text("Tout plier", color = Wu.text, fontFamily = Fonts.body) },
+                        onClick = { menu = false; fold.setAll(keys, false) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Tout déplier", color = Wu.text, fontFamily = Fonts.body) },
+                        onClick = { menu = false; fold.setAll(keys, true) },
+                    )
                 }
             }
-            if (model.hasToken) {
-                Mirrors(model)
-                Box(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 4.dp)) {
-                        Small("Le jeton GitHub est gardé chiffré sur ce téléphone, jamais affiché.")
-                        Line("Oublier le jeton", color = Wu.danger) { model.forgetToken() }
+        }
+        // Sticky quick chips: tapping one unfolds its group and scrolls to it.
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("En cours ($runningCount)", false) { goTo(TowerFold.Group.RUNNING) }
+            Chip("Alertes ($alertCount)", false) { goTo(TowerFold.Group.ALERTS) }
+            Chip("Apps", false) { goTo(TowerFold.Group.APPS) }
+            Chip("PC", false) { goTo(TowerFold.Group.PC) }
+            Chip("Urgence", false) { goTo(TowerFold.Group.URGENCE) }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            model.notice?.let { Banner(it, Wu.teal) }
+            if (!model.hasToken) tokenGroup()
+            if (hasRunning) FoldSection(
+                fold, TowerFold.Group.RUNNING, TowerFold.runningSummary(activeCount, calm.count { it.finished }, shown.size), runningCount,
+                open(TowerFold.Group.RUNNING), placed,
+            ) {
+                calm.asReversed().forEach { ProgressCard(model, it) }
+                Runs(model.runs)
+            }
+            if (alertCount > 0) FoldSection(
+                fold, TowerFold.Group.ALERTS, TowerFold.alertsSummary(failed.size, toFix.size, model.error != null), alertCount,
+                open(TowerFold.Group.ALERTS), placed,
+            ) {
+                model.error?.let { Banner(it, Wu.danger) }
+                failed.asReversed().forEach { ProgressCard(model, it) }
+                toFix.forEach { (app, build) ->
+                    val info = model.servers[app]?.builds?.firstOrNull { it.build == build }
+                    val why = model.marksOf(app, build).joinToString(" · ") { it.title }
+                    Banner("À réparer : ${app.label} $build" + if (why.isNotBlank()) " — $why" else "", Wu.danger, onClick = info?.let { i -> { sheet = TowerSheet.Build(app, i) } })
+                }
+            }
+            FoldSection(
+                fold, TowerFold.Group.APPS, TowerFold.appsSummary(controlledApps.size, freeApps.size, phoneApps.sumOf { fixOf(it) }), 0,
+                open(TowerFold.Group.APPS), placed,
+            ) {
+                if (controlledApps.isNotEmpty()) {
+                    SubLabel("Sous contrôle (${controlledApps.size})")
+                    controlledApps.forEach { appCard(it) }
+                }
+                if (freeApps.isNotEmpty()) {
+                    SubLabel("Libres (${freeApps.size})")
+                    freeApps.forEach { appCard(it) }
+                }
+            }
+            FoldSection(
+                fold, TowerFold.Group.PC,
+                pcApps.joinToString(" · ") { TowerFold.pcSummary(it.label, model.servers[it]?.controlled, fixOf(it)) }, 0,
+                open(TowerFold.Group.PC), placed,
+            ) {
+                pcApps.forEach { appCard(it) }
+                if (model.hasToken) Mirrors(model, fold)
+            }
+            FoldSection(fold, TowerFold.Group.URGENCE, TowerFold.URGENCE_SUMMARY, 0, open(TowerFold.Group.URGENCE), placed) {
+                WuCard(Modifier.fillMaxWidth()) {
+                    Column {
+                        Small("Contrôle d'urgence des appareils inscrits, et que faire si un jeton GitHub fuit.")
+                        Line("Ouvrir ›", color = Wu.teal) { urgence = true }
                     }
                 }
             }
+            if (model.hasToken) tokenGroup()
         }
     }
 
@@ -421,10 +519,13 @@ private fun Runs(runs: List<Tower.Run>) {
  * what its two channels hold and its recent builds (their actions only under control).
  */
 @Composable
-private fun AppCard(model: TowerModel, app: Tower.App, onOpen: (Channel.Info) -> Unit, onControl: (Boolean) -> Unit) {
+private fun AppCard(model: TowerModel, fold: FoldState, app: Tower.App, toFix: Int, onOpen: (Channel.Info) -> Unit, onControl: (Boolean) -> Unit) {
     val server = model.servers[app]
-    WuCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val who = if (app == Tower.App.WUPAD) "chez Anya" else if (app.pc) "PC" else "famille"
+    FoldCard(
+        fold, TowerFold.appKey(app.key), TowerFold.appDefaultOpen(toFix),
+        foldedLine = TowerFold.appLine(app.label, who, server != null, server?.family?.build, server?.test?.build) + if (toFix > 0) " · à réparer" else "",
+        header = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Title(app.label)
@@ -434,27 +535,28 @@ private fun AppCard(model: TowerModel, app: Tower.App, onOpen: (Channel.Info) ->
                     Badge(if (server.controlled) "Sous contrôle" else "Libre", if (server.controlled) Wu.teal else Wu.text2)
                 }
             }
-            if (server == null) {
-                Small(if (model.servers.isEmpty()) "Lecture du serveur…" else "Le serveur ne répond pas pour ${app.label}.")
-                return@Column
-            }
-            when {
-                app.always -> Small("Toujours sous contrôle : rien ne part ${toWhom(app)} sans toi.")
-                !model.hasToken -> {}
-                server.controlled -> Line("Rendre la main…", enabled = !model.busy, color = Wu.text2) { onControl(false) }
-                else -> Line("Prendre le contrôle…", enabled = !model.busy, color = Wu.teal) { onControl(true) }
-            }
-            val nameIn = { info: Channel.Info? -> info?.let { i -> server.builds.firstOrNull { it.build == i.build } ?: i } }
-            ChannelLine(if (app == Tower.App.WUPAD) "Chez Anya" else if (app.pc) "Les PC" else "Famille", app, nameIn(server.family))
-            ChannelLine("Test", app, nameIn(server.test))
-            if (!server.controlled) {
-                Small("Libre : chaque nouvelle version part d'elle-même ${toWhom(app)}, comme toujours.")
-                return@Column
-            }
-            if (server.builds.isNotEmpty()) {
-                Small("Versions récentes")
-                server.builds.forEach { info -> BuildLine(model, app, info, server.family?.build, server.test?.build) { onOpen(info) } }
-            }
+        },
+    ) {
+        if (server == null) {
+            Small(if (model.servers.isEmpty()) "Lecture du serveur…" else "Le serveur ne répond pas pour ${app.label}.")
+            return@FoldCard
+        }
+        when {
+            app.always -> Small("Toujours sous contrôle : rien ne part ${toWhom(app)} sans toi.")
+            !model.hasToken -> {}
+            server.controlled -> Line("Rendre la main…", enabled = !model.busy, color = Wu.text2) { onControl(false) }
+            else -> Line("Prendre le contrôle…", enabled = !model.busy, color = Wu.teal) { onControl(true) }
+        }
+        val nameIn = { info: Channel.Info? -> info?.let { i -> server.builds.firstOrNull { it.build == i.build } ?: i } }
+        ChannelLine(if (app == Tower.App.WUPAD) "Chez Anya" else if (app.pc) "Les PC" else "Famille", app, nameIn(server.family))
+        ChannelLine("Test", app, nameIn(server.test))
+        if (!server.controlled) {
+            Small("Libre : chaque nouvelle version part d'elle-même ${toWhom(app)}, comme toujours.")
+            return@FoldCard
+        }
+        if (server.builds.isNotEmpty()) {
+            Small("Versions récentes")
+            server.builds.forEach { info -> BuildLine(model, app, info, server.family?.build, server.test?.build) { onOpen(info) } }
         }
     }
 }
@@ -502,14 +604,11 @@ private fun BuildLine(model: TowerModel, app: Tower.App, info: Channel.Info, fam
 
 /** « Copier vers le serveur maintenant »: the mirrors, without waiting for their quarter of an hour. */
 @Composable
-private fun Mirrors(model: TowerModel) {
-    WuCard(Modifier.fillMaxWidth()) {
-        Column {
-            Title("Copier vers le serveur maintenant")
-            Small("Les copies passent d'elles-mêmes tous les quarts d'heure, souvent en retard.")
-            Line("WuLink", enabled = !model.busy) { model.act("Copie de WuLink demandée.") { it.dispatch("mirror-wulink.yml") } }
-            Line("WuTorrent, WuCiné et Fold-Up", enabled = !model.busy) { model.act("Copie de WuTorrent, WuCiné et Fold-Up demandée.") { it.dispatch("mirror-apks.yml") } }
-        }
+private fun Mirrors(model: TowerModel, fold: FoldState) {
+    FoldCard(fold, TowerFold.MIRRORS, false, "Copier vers le serveur maintenant", gap = 0.dp, header = { Title("Copier vers le serveur maintenant") }) {
+        Small("Les copies passent d'elles-mêmes tous les quarts d'heure, souvent en retard.")
+        Line("WuLink", enabled = !model.busy) { model.act("Copie de WuLink demandée.") { it.dispatch("mirror-wulink.yml") } }
+        Line("WuTorrent, WuCiné et Fold-Up", enabled = !model.busy) { model.act("Copie de WuTorrent, WuCiné et Fold-Up demandée.") { it.dispatch("mirror-apks.yml") } }
     }
 }
 
@@ -655,12 +754,19 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 private fun Title(text: String) = Text(text, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 18.sp)
 
 @Composable
-private fun Banner(text: String, color: Color) {
+private fun Banner(text: String, color: Color, onClick: (() -> Unit)? = null) {
     Text(
         text, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp),
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(12.dp),
     )
+}
+
+/** A small heading inside a group (« Sous contrôle », « Libres »). */
+@Composable
+private fun SubLabel(text: String) {
+    Text(text, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
 }
 
 @Composable

@@ -89,12 +89,9 @@ fun UrgenceScreen(onBack: () -> Unit) {
             Keys(model) { dialog = it }
             FileCard(model) { dialog = it }
             Devices(model) { dialog = it }
-            WuCard(Modifier.fillMaxWidth()) {
-                Column {
-                    UTitle("Urgence GitHub")
-                    USmall("Si un jeton ou un compte est compromis : quoi révoquer, où, et ce que chaque coupure arrête.")
-                    ULine("Ouvrir la liste ›", color = Wu.teal) { page = UPage.GITHUB }
-                }
+            FoldCard(FoldState.of(context), "urg.github", false, "Urgence GitHub · jeton ou compte compromis", gap = 0.dp, header = { UTitle("Urgence GitHub") }) {
+                USmall("Si un jeton ou un compte est compromis : quoi révoquer, où, et ce que chaque coupure arrête.")
+                ULine("Ouvrir la liste ›", color = Wu.teal) { page = UPage.GITHUB }
             }
         }
     }
@@ -136,9 +133,8 @@ private sealed interface UDialog {
 private fun Keys(model: UrgenceModel, open: (UDialog) -> Unit) {
     val context = LocalContext.current
     val published = model.doc != null
-    WuCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            UTitle("Propriétaires")
+    FoldCard(FoldState.of(context), "urg.keys", false, TowerFold.keysLine(model.phonePub != null, model.paperPub != null, model.pcPub != null), gap = 4.dp, header = { UTitle("Propriétaires") }) {
+        run {
             if (model.phonePub == null) ULine("Créer la clé de ce téléphone", color = Wu.teal, enabled = !model.busy) { model.createPhoneKey() }
             else {
                 UKey("Ce téléphone", model.phoneId)
@@ -161,9 +157,14 @@ private fun Keys(model: UrgenceModel, open: (UDialog) -> Unit) {
 
 @Composable
 private fun FileCard(model: UrgenceModel, open: (UDialog) -> Unit) {
-    WuCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            UTitle("Fichier de contrôle")
+    val line = when (val r = model.server) {
+        null -> TowerFold.fileLine(null, "lecture…")
+        is app.wuos.control.ControlDevice.Read.Failed -> TowerFold.fileLine(null, "serveur muet")
+        is app.wuos.control.ControlDevice.Read.None -> TowerFold.fileLine(null, "pas encore publié")
+        is app.wuos.control.ControlDevice.Read.Found -> TowerFold.fileLine(r.doc.seq, "")
+    }
+    FoldCard(FoldState.of(LocalContext.current), "urg.file", false, line, gap = 4.dp, header = { UTitle("Fichier de contrôle") }) {
+        run {
             when (val r = model.server) {
                 null -> USmall("Lecture du serveur…")
                 is app.wuos.control.ControlDevice.Read.Failed -> USmall("Le serveur ne répond pas (${r.why}).")
@@ -187,9 +188,10 @@ private fun FileCard(model: UrgenceModel, open: (UDialog) -> Unit) {
 @Composable
 private fun Devices(model: UrgenceModel, open: (UDialog) -> Unit) {
     val doc = model.doc ?: return
-    WuCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            UTitle("Appareils")
+    val all = doc.devices.values
+    val line = TowerFold.devicesLine(all.size, all.count { it.state == Control.State.RESTRICTED }, all.count { it.state == Control.State.QUARANTINED })
+    FoldCard(FoldState.of(LocalContext.current), "urg.devices", false, line, gap = 4.dp, header = { UTitle("Appareils") }) {
+        run {
             if (doc.devices.isEmpty()) USmall("Aucun pour l'instant. Sur l'appareil : « Rejoindre la Tour » (endroit caché), puis scanne son QR.")
             doc.devices.values.sortedBy { it.name }.forEach { d ->
                 Row(
@@ -363,17 +365,19 @@ private fun GitHubUrgence(onBack: () -> Unit) {
         ) {
             USmall("Dans l'ordre. Chaque lien ouvre la bonne page de GitHub. Les applis installées et le fichier de contrôle déjà publié ne dépendent d'aucun de ces jetons.")
             STEPS.forEachIndexed { i, s ->
-                WuCard(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FoldCard(
+                    FoldState.of(context), TowerFold.ghKey(i), false, (if (i in done) "✓ " else "○ ") + s.title, gap = 4.dp,
+                    header = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(s.title, color = if (i in done) Wu.muted else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                             Text(if (i in done) "✓" else "○", color = Wu.teal, fontSize = 20.sp,
                                 modifier = Modifier.clip(CircleShape).clickable(role = Role.Checkbox) { done = if (i in done) done - i else done + i }.padding(6.dp))
                         }
-                        USmall(s.how)
-                        USmall(s.breaks)
-                        s.url?.let { url -> ULine("Ouvrir ›", color = Wu.teal) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
-                    }
+                    },
+                ) {
+                    USmall(s.how)
+                    USmall(s.breaks)
+                    s.url?.let { url -> ULine("Ouvrir ›", color = Wu.teal) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
                 }
             }
         }
