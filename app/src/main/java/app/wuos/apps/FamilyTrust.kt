@@ -36,8 +36,8 @@ object FamilyTrust {
         "io.patotube.app" to PATO_RPSLS,
         // WuCiné's own key (CN=WuCine, O=CybWu), checked by apksigner on its CI build.
         "app.wucine" to "5F:25:A2:EA:81:C3:50:1B:87:C4:F0:DC:02:E9:AE:77:53:0F:AB:D1:B0:1F:8C:FC:15:40:BC:E7:D9:98:D0:5C",
-        // TODO app.wutorrent: add its release certificate SHA-256 here once its first signed CI build exists
-        // (apksigner prints it in that run's log). Until then it is only known by name (Family / isFamilyOrUnpinned).
+        // WuTorrent's own key (CN=WuTorrent), read by apksigner from its first signed release (build-3).
+        "app.wutorrent" to "55:FC:B7:B3:49:F5:F9:50:EA:92:9B:FD:86:F5:46:94:EF:76:50:44:9A:F8:78:D9:BD:2C:DC:13:BA:0D:43:5D",
         "com.alex.rpsls" to PATO_RPSLS,
     )
 
