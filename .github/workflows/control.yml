@@ -1,0 +1,79 @@
+name: Emergency control file
+
+# Publishes a new emergency control file (docs/controle-urgence.md) on our
+# server: control/control.json, and a copy in control/history/<seq>.json.
+# Started from WuOS's « Tour de contrôle › Urgence » or from WuLink › Tour on
+# the PC, with the signed document in base64 (input « doc »).
+#
+# Nothing is published unless the document passes the same rules as the
+# phones (.github/scripts/control_validate.py) against the file the server
+# has now: seq going up, signed by a current owner (2 distinct ones when the
+# owners change). No file on the server yet (404): the very first one, which
+# needs 2 signatures of its own owners, the paper one among them.
+# Until this runs once, no file exists and no phone changes anything.
+on:
+  workflow_dispatch:
+    inputs:
+      doc:
+        description: 'Signed control file (JSON, base64)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One at a time: each one is checked against the previous one.
+concurrency:
+  group: control
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: The checker's own tests
+        run: |
+          pip install --quiet 'cryptography>=42'
+          python .github/scripts/control_validate_test.py
+
+      - name: Check the document against the server's
+        env:
+          DOC: ${{ inputs.doc }}
+          BASE_URL: https://apps.memocat.fr
+        run: |
+          mkdir -p work
+          printf '%s' "$DOC" | base64 -d > work/new.json 2> /dev/null || { echo "::error::« doc » is not base64"; exit 1; }
+          [ "$(stat -c%s work/new.json)" -le 262144 ] || { echo "::error::« doc » is too big"; exit 1; }
+          code=$(curl -s -o work/current.json -w '%{http_code}' -H 'Cache-Control: no-cache' "$BASE_URL/control/control.json" || true)
+          case "$code" in
+            200) current=work/current.json ;;
+            404) current=""; echo "No control file on the server yet: this is the first one." ;;
+            *) echo "::error::our server answered $code for control/control.json: nothing published"; exit 1 ;;
+          esac
+          seq=$(python .github/scripts/control_validate.py work/new.json $current) || { echo "::error::document refused (see above)"; exit 1; }
+          echo "SEQ=$seq" >> "$GITHUB_ENV"
+
+      - name: Publish
+        env:
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+        run: |
+          source .github/scripts/apps-server.sh
+          server_open || { echo "::error::cannot reach our server without its secrets"; exit 1; }
+          mkdir -p work/up/history work/top
+          cp work/new.json "work/up/history/$SEQ.json"
+          cp work/new.json work/top/control.json
+          # The history first, then the file phones read.
+          put -r work/up/ "$to:control/"
+          put work/top/control.json "$to:control/control.json"
+          server_close
+          echo "Control file n° $SEQ published." >> "$GITHUB_STEP_SUMMARY"

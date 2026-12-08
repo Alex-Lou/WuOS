@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.wuos.update.Channel
+import app.wuos.control.ControlDevice
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -66,6 +67,9 @@ object Updater {
 
     /** The newer WuPad on our server, due now; null if none, no network, or a local build. */
     suspend fun newer(context: Context): Latest? = withContext(Dispatchers.IO) {
+        // The owner's Tower (only once this phone joined it): a look at most once an hour, and no update while restricted.
+        ControlDevice.refresh(context)
+        if (!ControlDevice.updatesAllowed(context) || !ControlDevice.installsAllowed(context)) return@withContext null
         if (!BuildConfig.FROM_CI) return@withContext null
         // « test » when switched on, else (or when it has none yet) the family's.
         val text = (if (followsTest(context)) read(Channel.TEST) else null) ?: read(Channel.FAMILLE) ?: return@withContext null
@@ -99,6 +103,7 @@ object Updater {
      * unless [quiet]: then nothing is shown, and if Android wants a touch the usual notification says so).
      */
     suspend fun install(context: Context, latest: Latest, quiet: Boolean = false, onProgress: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
+        if (!ControlDevice.installsAllowed(context)) return@withContext false
         val file = File(context.cacheDir, "wupad-update.apk")
         val ok = runCatching {
             val c = URL(latest.url).openConnection() as HttpURLConnection

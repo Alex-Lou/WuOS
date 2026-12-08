@@ -1,7 +1,7 @@
 name: Mirror WuTorrent and WuCiné
 
 # WuTorrent and WuCiné are private repositories: a phone cannot read their
-# releases. Every 15 minutes this copies each one's latest release APK to
+# releases (Fold-Up's are copied too, for « Tour de contrôle »). Every 15 minutes this copies each one's latest release APK to
 # our server, apps.memocat.fr/<folder>/, where WuOS looks for it
 # (Catalog.latestFromVps: <folder>/latest.json, then <folder>/<apk>), as
 # mirror-wulink.yml does for WuLink.
@@ -16,6 +16,13 @@ name: Mirror WuTorrent and WuCiné
 # date), and <folder>/versions.json lists the builds kept (the last 3, newest
 # first) for Wu Store's « Versions précédentes » (.github/scripts/versions.sh).
 # latest.json is unchanged.
+#
+# « Tour de contrôle » (see .github/scripts/apps-server.sh): each build is also
+# recorded (builds/<N>.json, channels/test.json, builds/index.json). While the
+# app is « libre » (no channels/controlled), latest.json is written as always;
+# « sous contrôle », only promote.yml writes it, and the old APKs are pruned by
+# the index (never one a channel points to) instead of « the last 3 ». A
+# rebuild asked by rollback.yml (channels/rollback.json) is sent to its channel.
 #
 # Secrets: WULINK_READ_TOKEN (fine-grained token, Contents: read on WuLink,
 # WuTorrent and WuCine), and the same APPS_DEPLOY_KEY / APPS_HOST_KEY as the APK.
@@ -40,6 +47,7 @@ jobs:
         include:
           - { app: WuTorrent, repo: WuTorrent, folder: wutorrent }
           - { app: WuCine, repo: WuCine, folder: wucine }
+          - { app: Fold-Up, repo: Fold-Up, folder: foldup }
     concurrency:
       group: mirror-apks-${{ matrix.folder }}
       cancel-in-progress: false
@@ -84,16 +92,29 @@ jobs:
           case "$n" in
             ''|*[!0-9]*|0*) echo "::error::$APP: no build number at the end of tag « $tag »"; exit 1 ;;
           esac
+          source .github/scripts/apps-server.sh
           # What our server has now (404 the first time: nothing yet).
           code=$(curl -sS -o server.json -w '%{http_code}' "https://apps.memocat.fr/$FOLDER/latest.json" || true)
           have=""
           if [ "$code" = 200 ]; then have=$(jq -r '.build // empty' server.json 2>/dev/null || true); fi
-          echo "GitHub: build $n ($tag), our server: ${have:-none} (HTTP $code)"
+          tested=$(channel_build "$FOLDER/channels/test.json" || true)
+          state=$(control_state "$FOLDER")
+          echo "GitHub: build $n ($tag), our server: ${have:-none} (HTTP $code), test: ${tested:-none}, $state"
           case "$have" in ''|*[!0-9]*) have=0 ;; esac
-          if [ "$have" -ge "$n" ]; then
+          case "$tested" in ''|*[!0-9]*) tested=0 ;; esac
+          plan=$(mirror_plan "$state" "$have" "$tested" "$n")
+          if [ -z "$plan" ]; then
             echo "Already mirrored (or newer)"
             exit 0
           fi
+          # Its commit and title, for « Tour de contrôle ».
+          commit=$(jq -r '.target_commitish // empty' release.json | grep -E '^[0-9a-f]{40}$' || true)
+          notes=$tag
+          if [ -n "$commit" ]; then notes=$(gh_get "$api/commits/$commit" | jq -r '.commit.message | split("\n")[0][:160]' || echo "$tag"); fi
+          # What it brings: the commits since the previous recorded build (none known: its own title).
+          prev=$(fetch "$FOLDER/channels/test.json" 2> /dev/null | jq -r '.commit // empty' 2> /dev/null || true)
+          log=""
+          if [ -n "$commit" ] && [ -n "$prev" ]; then log=$(gh_get "$api/compare/$prev...$commit" | jq -r '[.commits[].commit.message | split("\n")[0]] | reverse | .[]' 2> /dev/null || true); fi
           gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$apk_id" -o "$APP.apk"
           sha=$(sha256sum "$APP.apk" | cut -d' ' -f1)
           size=$(stat -c%s "$APP.apk")
@@ -120,13 +141,27 @@ jobs:
           export ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           to=deploy-apps@memocat.fr
           bash .github/scripts/rsync-retry.sh -r out/apk/ "$to:$FOLDER/"
-          bash .github/scripts/rsync-retry.sh out/latest.json "$to:$FOLDER/latest.json"
-          old=$(bash .github/scripts/rsync-retry.sh --list-only "$to:$FOLDER/" | awk '{print $NF}' | grep -E "^$APP-[0-9]+\.apk\$" | sort -t- -k2 -n | head -n -3 || true)
+          if [[ " $plan " == *" latest "* ]]; then
+            bash .github/scripts/rsync-retry.sh out/latest.json "$to:$FOLDER/latest.json"
+            old=$(bash .github/scripts/rsync-retry.sh --list-only "$to:$FOLDER/" | awk '{print $NF}' | grep -E "^$APP-[0-9]+\.apk\$" | sort -V | head -n -3 || true)
+          else
+            old=""
+          fi
           if [ -n "$old" ]; then
             mkdir -p empty
             args=()
             for f in $old; do args+=(--include="$f" --include="$f.json"); done
             bash .github/scripts/rsync-retry.sh -r --delete "${args[@]}" --exclude='*' empty/ "$to:$FOLDER/" || echo "::warning::old APKs not removed: $old"
+          fi
+          # Recorded for « Tour de contrôle » (a failure here only warns: the APK is there).
+          if [[ " $plan " == *" record "* ]]; then
+            back=$(rollback_wanted "$FOLDER" "$commit")
+            record_build "$FOLDER" "out/apk/$apk" "$n" "0.1.$n" "$commit" "$notes" "${back%% *}" "" "$log" || echo "::warning::$APP build $n not recorded"
+            # A « retour » asked by rollback.yml: its rebuild has arrived, sent where it was asked.
+            if [ -n "$back" ]; then
+              if [ "${back##* }" = famille ]; then promote "$FOLDER" "$n" famille "" "" rollback || echo "::warning::$APP build $n not sent to famille"; fi
+              remove_file "$FOLDER/channels" rollback.json || true
+            fi
           fi
           rm -f ~/.ssh/apps
           echo "mirrored=1" >> "$GITHUB_OUTPUT"

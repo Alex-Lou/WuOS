@@ -1,5 +1,6 @@
 package app.wuos.apps
 
+import app.wuos.control.ControlDevice
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,11 @@ object InstallRun {
         /** A last look at the checked file before Android gets it: a reason not to install, or null. */
         check: (File) -> String? = { null },
     ): Boolean {
+        // The owner's Tower restricted this phone (only once it joined): nothing installed.
+        if (!ControlDevice.installsAllowed(context)) {
+            change { it.fail(ControlDevice.NO_INSTALL) }
+            return false
+        }
         // One install of an app at a time, whoever asks: the other one is told, never doubled.
         if (!Installer.flights.claim(pkg)) {
             change { it.fail("Une installation de cette appli est déjà en cours : patiente un instant.") }

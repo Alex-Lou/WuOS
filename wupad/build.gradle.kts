@@ -27,6 +27,9 @@ val shareKeyboard by tasks.registering(Sync::class) {
             "app/wuos/home/JsonStore.kt",
             // Our server's channel files (which build to take): the same reading as WuOS's « Tour de contrôle ».
             "app/wuos/update/Channel.kt",
+            // The emergency control (docs/controle-urgence.md): off until this phone joins the Tower.
+            "app/wuos/control/**",
+            "app/wuos/ui/JoinTower.kt",
         )
         into("java")
     }
@@ -106,4 +109,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // « Rejoindre la Tour »'s QR code (only ZXing's encoder is kept by R8).
+    implementation("com.google.zxing:core:3.5.4")
 }

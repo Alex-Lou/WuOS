@@ -1,5 +1,6 @@
 package app.wuos.apps
 
+import app.wuos.control.ControlDevice
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -168,6 +169,8 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
         refreshing = true
         scope.launch {
             try {
+                // The owner's Tower: only once this phone joined it (at most once an hour).
+                ControlDevice.refresh(app)
                 val fetched = Catalog.fetchList(app)
                 if (fetched != null) {
                     val merged = Catalog.merge(Family.apps, fetched.apps)

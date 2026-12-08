@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,8 +58,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.passwords.UnlockActivity
+import app.wuos.tower.Progress
 import app.wuos.tower.Tower
 import app.wuos.tower.TowerModel
+import app.wuos.tower.TowerWatch
 import app.wuos.update.Channel
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -80,9 +83,11 @@ internal fun TowerEntry(onOpen: () -> Unit) {
         if (r.resultCode == Activity.RESULT_OK) onOpen() else refused = true
     }
     val shape = RoundedCornerShape(18.dp)
+    // Quarantined by the owner's Tower (only once this phone joined it): the Tower stays closed here.
+    val closed = remember { !app.wuos.control.ControlDevice.towerAllowed(context) }
     Row(
         Modifier.fillMaxWidth().clip(shape).background(Wu.surface).border(1.dp, Wu.line, shape)
-            .clickable(role = Role.Button, onClickLabel = "Ouvrir") {
+            .clickable(enabled = !closed, role = Role.Button, onClickLabel = "Ouvrir") {
                 refused = false
                 runCatching {
                     unlock.launch(
@@ -99,7 +104,11 @@ internal fun TowerEntry(onOpen: () -> Unit) {
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text("Tour de contrôle", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text(
-                if (refused) "Pas déverrouillée (il faut un verrouillage d'écran)" else "Qui reçoit quelle version de WuPad et WuOS",
+                when {
+                    closed -> "Fermée sur ce téléphone par la Tour"
+                    refused -> "Pas déverrouillée (il faut un verrouillage d'écran)"
+                    else -> "Qui reçoit quelle version de WuPad et WuOS"
+                },
                 color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -112,7 +121,12 @@ private sealed interface TowerSheet {
     data class Build(val app: Tower.App, val info: Channel.Info) : TowerSheet
     data class Send(val app: Tower.App, val info: Channel.Info) : TowerSheet
     data class Report(val app: Tower.App, val info: Channel.Info) : TowerSheet
+    data class Rename(val app: Tower.App, val info: Channel.Info) : TowerSheet
 }
+
+/** « à Anya », « aux PC » (WuLink), « à la famille ». */
+private fun toWhom(app: Tower.App) = if (app.pc) "aux PC" else "à ${app.familyName}"
+
 
 /**
  * The owner's control of who gets which build: for each app, what « famille »
@@ -127,6 +141,21 @@ fun TowerScreen(onBack: () -> Unit) {
     val model = remember { TowerModel(context, scope) }
     var sheet by remember { mutableStateOf<TowerSheet?>(null) }
     var rollback by remember { mutableStateOf<Pair<Tower.App, Channel.Info>?>(null) }
+    /** « Prendre le contrôle » (true) or « Rendre la main » (false) of an app, to confirm. */
+    var control by remember { mutableStateOf<Pair<Tower.App, Boolean>?>(null) }
+
+    // The actions under way, kept across visits; no notification while the screen is open.
+    DisposableEffect(Unit) {
+        TowerWatch.screenOpen = true
+        TowerWatch.resume(context)
+        onDispose { TowerWatch.screenOpen = false }
+    }
+    // « Urgence »: the emergency control and the GitHub checklist, a page of its own.
+    var urgence by remember { mutableStateOf(false) }
+    if (urgence) {
+        UrgenceScreen(onBack = { urgence = false })
+        return
+    }
 
     val onScreen = rememberOnScreen()
     LaunchedEffect(onScreen, model.hasToken) {
@@ -152,8 +181,16 @@ fun TowerScreen(onBack: () -> Unit) {
             model.error?.let { Banner(it, Wu.danger) }
             model.notice?.let { Banner(it, Wu.teal) }
             if (!model.hasToken) TokenCard(model)
+            TowerWatch.pending.asReversed().forEach { ProgressCard(model, it) }
             Runs(model.runs)
-            for (app in Tower.App.entries) AppCard(model, app, onOpen = { sheet = TowerSheet.Build(app, it) })
+            for (app in Tower.App.entries) AppCard(model, app, onOpen = { sheet = TowerSheet.Build(app, it) }, onControl = { control = app to it })
+            WuCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Title("Urgence")
+                    Small("Contrôle d'urgence des appareils inscrits, et que faire si un jeton GitHub fuit.")
+                    Line("Ouvrir ›", color = Wu.teal) { urgence = true }
+                }
+            }
             if (model.hasToken) {
                 Mirrors(model)
                 Box(Modifier.fillMaxWidth()) {
@@ -172,10 +209,12 @@ fun TowerScreen(onBack: () -> Unit) {
             onSend = { sheet = TowerSheet.Send(s.app, s.info) },
             onReport = { sheet = TowerSheet.Report(s.app, s.info) },
             onRollBack = { sheet = null; rollback = s.app to s.info },
+            onRename = { sheet = TowerSheet.Rename(s.app, s.info) },
             onDismiss = { sheet = null },
         )
         is TowerSheet.Send -> SendSheet(model, s.app, s.info) { sheet = null }
         is TowerSheet.Report -> ReportSheet(model, s.app, s.info) { sheet = null }
+        is TowerSheet.Rename -> RenameSheet(model, s.app, s.info) { sheet = null }
         null -> {}
     }
 
@@ -185,24 +224,136 @@ fun TowerScreen(onBack: () -> Unit) {
             containerColor = Wu.elev1,
             title = { Text("Revenir à ${app.label} ${info.build} ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    "Le code de la build ${info.build} est reconstruit sous un nouveau numéro, plus grand, puis envoyé à ${app.familyName}. " +
-                        "Rien n'est désinstallé, les réglages restent. Compte 5 à 10 minutes.",
-                    color = Wu.text2, fontFamily = Fonts.body,
-                )
+                val server = model.servers[app]
+                val gone = server?.family?.build?.let { Tower.between(server.builds, info.build, it) }.orEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Le code de « ${Tower.nameOf(app, info)} » est reconstruit sous un nouveau numéro, plus grand" +
+                            (if (app.source != "WuOS CI") " (dans son dépôt, puis copié par le miroir)" else "") +
+                            ", puis envoyé ${toWhom(app)}. Rien n'est désinstallé, les réglages restent. Compte 5 à 20 minutes.",
+                        color = Wu.text2, fontFamily = Fonts.body,
+                    )
+                    if (gone.isNotEmpty()) Changes("Ce qui sera retiré", gone)
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     rollback = null
-                    model.act("Retour à ${app.label} ${info.build} demandé : la reconstruction commence.") { it.dispatch("rollback.yml", Tower.rollbackInputs(app, info.build)) }
+                    model.act("Retour à ${app.label} ${info.build} demandé : la reconstruction commence.", model.track(Progress.Kind.ROLLBACK, app, info.build)) {
+                        it.dispatch("rollback.yml", Tower.rollbackInputs(app, info.build))
+                    }
                 }) { Text("Revenir", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { rollback = null }) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) } },
         )
     }
+
+    control?.let { (app, take) -> ControlDialog(model, app, take) { control = null } }
 }
 
 // ------------------------------------------------------------- Cards --
+
+/** « Prendre le contrôle » / « Rendre la main »: what it changes, said before. */
+@Composable
+private fun ControlDialog(model: TowerModel, app: Tower.App, take: Boolean, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Wu.elev1,
+        title = { Text(if (take) "Mettre ${app.label} sous contrôle ?" else "Rendre ${app.label} libre ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                if (take) "Les nouvelles versions de ${app.label} n'iront plus d'elles-mêmes ${toWhom(app)} : elles s'arrêtent en « test », " +
+                    "et c'est toi qui les envoies d'ici. Ce qu'ils ont aujourd'hui ne change pas." +
+                    (if (app == Tower.App.FOLDUP) " (Le bouton « Nouvelle version » de Fold-Up lit encore GitHub.)" else "")
+                else "Comme avant : chaque nouvelle version de ${app.label} part d'elle-même ${toWhom(app)}. Ce qu'ils ont aujourd'hui ne change pas.",
+                color = Wu.text2, fontFamily = Fonts.body,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                model.act(
+                    if (take) "${app.label} passe sous contrôle." else "${app.label} redevient libre.",
+                    model.track(if (take) Progress.Kind.TAKE else Progress.Kind.GIVE, app),
+                ) { it.dispatch("promote.yml", Tower.controlInputs(app, take)) }
+            }) { Text(if (take) "Prendre le contrôle" else "Rendre la main", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) } },
+    )
+}
+
+/**
+ * An action under way, honestly: each stage with its time, the one in progress
+ * with the paws and « encore ~N min » (the workflow's usual duration); « Vérifié
+ * en ligne » only once our server shows it. A failure: why, GitHub, try again, WuShell.
+ */
+@Composable
+private fun ProgressCard(model: TowerModel, p: Progress.Pending) {
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(p.finished) { while (!p.finished) { now = System.currentTimeMillis(); delay(1000) } }
+    WuCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Title(Progress.what(p))
+            val stages = Progress.stagesOf(p.kind)
+            val at = if (p.stage == Progress.Stage.FAILED) -1 else stages.indexOf(p.stage)
+            stages.forEachIndexed { i, stage ->
+                val current = i == at && !p.finished
+                val passed = i < at || p.stage == Progress.Stage.DONE
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            current -> PawSpinner(14.dp)
+                            passed -> Box(Modifier.size(8.dp).clip(CircleShape).background(Wu.teal))
+                            else -> Box(Modifier.size(8.dp).clip(CircleShape).background(Wu.elev2))
+                        }
+                    }
+                    Text(stage.words, color = if (passed || current) Wu.text else Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    if (current) Text(
+                        listOfNotNull(Progress.elapsed(now - p.stageAt), Progress.eta(TowerWatch.medians[Progress.workflowOf(p.kind)], now - p.askedAt)).joinToString(" · "),
+                        color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp,
+                    )
+                }
+                if (current && p.step != null) Small("Étape : ${p.step}")
+            }
+            if (p.stage == Progress.Stage.FAILED) {
+                Banner(p.failure ?: "Échec.", Wu.danger)
+                p.runUrl?.let { url ->
+                    Line("Voir sur GitHub", color = Wu.teal) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                }
+                Line("Réessayer", enabled = model.hasToken && !model.busy, color = Wu.teal) { model.again(p) }
+                Line("Agir depuis WuShell") { openWuShell(context, Progress.shellBlock(p)) }
+            }
+            if (p.finished) Line("Fermer", color = Wu.text2) { TowerWatch.dismiss(context, p.id) }
+        }
+    }
+}
+
+/**
+ * WuShell (the owner's terminal) with a diagnosis block: put on the clipboard, and
+ * handed to WuShell as text when it takes some, else WuShell simply opened.
+ */
+private fun openWuShell(context: android.content.Context, block: String) {
+    val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+    runCatching { clip?.setPrimaryClip(android.content.ClipData.newPlainText("WuShell", block)) }
+    val send = Intent(Intent.ACTION_SEND).setPackage("app.wushell").setType("text/plain").putExtra(Intent.EXTRA_TEXT, block)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = context.packageManager.resolveActivity(send, 0) != null && app.wuos.apps.Installed.start(context, send)
+    if (!opened && !app.wuos.apps.Installed.launch(context, "app.wushell")) {
+        android.widget.Toast.makeText(context, "WuShell n'est pas installé. Le bloc est copié.", android.widget.Toast.LENGTH_LONG).show()
+    } else if (!opened) {
+        android.widget.Toast.makeText(context, "Bloc copié : colle-le dans WuShell.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** A titled list of plain lines (what a build brings or takes away). */
+@Composable
+private fun Changes(title: String, lines: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Small(title)
+        lines.forEach { Text("• $it", color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp) }
+    }
+}
 
 /** Paste once: checked with GitHub, kept encrypted, never shown again. */
 @Composable
@@ -265,19 +416,41 @@ private fun Runs(runs: List<Tower.Run>) {
     }
 }
 
-/** One app: what its two channels hold, then its recent builds. */
+/**
+ * One app: « Sous contrôle » or « Libre » (the switch), where it is built, then
+ * what its two channels hold and its recent builds (their actions only under control).
+ */
 @Composable
-private fun AppCard(model: TowerModel, app: Tower.App, onOpen: (Channel.Info) -> Unit) {
+private fun AppCard(model: TowerModel, app: Tower.App, onOpen: (Channel.Info) -> Unit, onControl: (Boolean) -> Unit) {
     val server = model.servers[app]
     WuCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Title(app.label)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Title(app.label)
+                    Small(app.source)
+                }
+                if (server != null) {
+                    Badge(if (server.controlled) "Sous contrôle" else "Libre", if (server.controlled) Wu.teal else Wu.text2)
+                }
+            }
             if (server == null) {
                 Small(if (model.servers.isEmpty()) "Lecture du serveur…" else "Le serveur ne répond pas pour ${app.label}.")
                 return@Column
             }
-            ChannelLine(if (app == Tower.App.WUPAD) "Chez Anya" else "Famille", server.family)
-            ChannelLine("Test", server.test)
+            when {
+                app.always -> Small("Toujours sous contrôle : rien ne part ${toWhom(app)} sans toi.")
+                !model.hasToken -> {}
+                server.controlled -> Line("Rendre la main…", enabled = !model.busy, color = Wu.text2) { onControl(false) }
+                else -> Line("Prendre le contrôle…", enabled = !model.busy, color = Wu.teal) { onControl(true) }
+            }
+            val nameIn = { info: Channel.Info? -> info?.let { i -> server.builds.firstOrNull { it.build == i.build } ?: i } }
+            ChannelLine(if (app == Tower.App.WUPAD) "Chez Anya" else if (app.pc) "Les PC" else "Famille", app, nameIn(server.family))
+            ChannelLine("Test", app, nameIn(server.test))
+            if (!server.controlled) {
+                Small("Libre : chaque nouvelle version part d'elle-même ${toWhom(app)}, comme toujours.")
+                return@Column
+            }
             if (server.builds.isNotEmpty()) {
                 Small("Versions récentes")
                 server.builds.forEach { info -> BuildLine(model, app, info, server.family?.build, server.test?.build) { onOpen(info) } }
@@ -287,15 +460,15 @@ private fun AppCard(model: TowerModel, app: Tower.App, onOpen: (Channel.Info) ->
 }
 
 @Composable
-private fun ChannelLine(name: String, info: Channel.Info?) {
+private fun ChannelLine(name: String, app: Tower.App, info: Channel.Info?) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Wu.elev1).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(info?.let { "build ${it.build}" } ?: "rien encore", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
         if (info != null) {
-            Text(listOfNotNull(info.version, whenOf(info.date)).joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
-            info.notes?.let { Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Text(Tower.nameOf(app, info), color = Wu.text, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(info.version, agoOf(info.date)).joinToString(" · "), color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp)
             val how = listOfNotNull(
                 info.notBefore?.takeIf { it > System.currentTimeMillis() }?.let { "pas avant ${hourOf(it)}" },
                 if (info.mode == Channel.Mode.SILENT) "silencieux" else null,
@@ -315,10 +488,10 @@ private fun BuildLine(model: TowerModel, app: Tower.App, info: Channel.Info, fam
     ) {
         Text("${info.build}", color = Wu.text, fontFamily = Fonts.mono, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(end = 12.dp))
         Column(Modifier.weight(1f)) {
-            Text(info.notes ?: info.version ?: "", color = Wu.text, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Tower.nameOf(app, info), color = Wu.text, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                whenOf(info.date)?.let { Text(it, color = Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp) }
-                if (info.build == family) Badge(if (app == Tower.App.WUPAD) "chez Anya" else "famille", Wu.teal)
+                agoOf(info.date)?.let { Text(it, color = Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp) }
+                if (info.build == family) Badge(if (app == Tower.App.WUPAD) "chez Anya" else if (app.pc) "PC" else "famille", Wu.teal)
                 if (info.build == test) Badge("test", Wu.text2)
                 info.rollbackOf?.let { Badge("retour à $it", Wu.text2) }
                 if (model.marksOf(app, info.build).isNotEmpty()) Badge("à réparer", Wu.danger)
@@ -335,7 +508,7 @@ private fun Mirrors(model: TowerModel) {
             Title("Copier vers le serveur maintenant")
             Small("Les copies passent d'elles-mêmes tous les quarts d'heure, souvent en retard.")
             Line("WuLink", enabled = !model.busy) { model.act("Copie de WuLink demandée.") { it.dispatch("mirror-wulink.yml") } }
-            Line("WuTorrent et WuCiné", enabled = !model.busy) { model.act("Copie de WuTorrent et WuCiné demandée.") { it.dispatch("mirror-apks.yml") } }
+            Line("WuTorrent, WuCiné et Fold-Up", enabled = !model.busy) { model.act("Copie de WuTorrent, WuCiné et Fold-Up demandée.") { it.dispatch("mirror-apks.yml") } }
         }
     }
 }
@@ -344,14 +517,14 @@ private fun Mirrors(model: TowerModel) {
 
 /** A build: what it is, and what can be done with it. */
 @Composable
-private fun BuildSheet(model: TowerModel, app: Tower.App, info: Channel.Info, onSend: () -> Unit, onReport: () -> Unit, onRollBack: () -> Unit, onDismiss: () -> Unit) {
+private fun BuildSheet(model: TowerModel, app: Tower.App, info: Channel.Info, onSend: () -> Unit, onReport: () -> Unit, onRollBack: () -> Unit, onRename: () -> Unit, onDismiss: () -> Unit) {
     val server = model.servers[app]
     val family = server?.family?.build
     val marks = model.marksOf(app, info.build)
     Sheet(onDismiss) {
-        Title("${app.label} ${info.build}")
-        Small(listOfNotNull(info.version, whenOf(info.date), info.commit?.take(7)).joinToString(" · "))
-        info.notes?.let { Text(it, color = Wu.text, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp)) }
+        Title(Tower.nameOf(app, info))
+        Small(listOfNotNull("build ${info.build}", info.version, agoOf(info.date)).joinToString(" · "))
+        Changes("Ce qu'elle apporte", Tower.changesOf(info))
         if (marks.isNotEmpty()) {
             Banner("À réparer : " + marks.joinToString(" · ") { it.title }, Wu.danger)
             Line("Marquer réparé", enabled = model.hasToken && !model.busy, color = Wu.teal) {
@@ -361,10 +534,11 @@ private fun BuildSheet(model: TowerModel, app: Tower.App, info: Channel.Info, on
         }
         if (!model.hasToken) { Small("Colle d'abord un jeton GitHub pour agir."); return@Sheet }
         when {
-            Tower.canSend(info.build, family) -> Line("Envoyer à ${app.familyName}…", enabled = !model.busy, onClick = onSend)
+            Tower.canSend(info.build, family) -> Line("Envoyer ${toWhom(app)}…", enabled = !model.busy, onClick = onSend)
             info.build == family -> Small("C'est déjà la version de ${app.familyName}.")
         }
-        if (Tower.canRollBack(info.build, family)) Line("Revenir à cette version…", enabled = !model.busy, onClick = onRollBack)
+        if (Tower.canRollBack(info.build, family)) Line(if (app.pc) "Revenir à cette version sur les PC…" else "Revenir à cette version…", enabled = !model.busy, onClick = onRollBack)
+        Line("Renommer…", enabled = !model.busy, onClick = onRename)
         Line("Signaler un problème…", enabled = !model.busy, color = Wu.danger, onClick = onReport)
     }
 }
@@ -378,7 +552,10 @@ private fun SendSheet(model: TowerModel, app: Tower.App, info: Channel.Info, onD
     var force by remember { mutableStateOf(false) }
     val marked = model.marksOf(app, info.build).isNotEmpty()
     Sheet(onDismiss) {
-        Title("Envoyer ${app.label} ${info.build} à ${app.familyName}")
+        Title("Envoyer « ${Tower.nameOf(app, info)} » ${toWhom(app)}")
+        model.servers[app]?.let { server ->
+            Changes("Ce ${if (app == Tower.App.WUPAD) "qu'Anya va" else "qu'ils vont"} recevoir", Tower.between(server.builds, server.family?.build, info.build).ifEmpty { Tower.changesOf(info) })
+        }
         Small("Quand")
         Chips(listOf<Int?>(null, 19, 20, 21, 22, 23), hour, { if (it == null) "Maintenant" else "Ce soir à $it h" }) { hour = it }
         Small("Comment")
@@ -392,7 +569,7 @@ private fun SendSheet(model: TowerModel, app: Tower.App, info: Channel.Info, onD
             val at = hour?.let { Tower.tonight(ZonedDateTime.now(), it) }
             onDismiss()
             val word = (if (at == null) "dès maintenant" else "à partir de ${at.hour} h") + if (silent) ", sans bruit" else ""
-            model.act("${app.label} ${info.build} part chez ${app.familyName} $word.") {
+            model.act("${app.label} ${info.build} part ${toWhom(app)} $word.", model.track(Progress.Kind.SEND, app, info.build)) {
                 it.dispatch("promote.yml", Tower.promoteInputs(app, info.build, at, silent, force))
             }
         }
@@ -427,6 +604,31 @@ private fun ReportSheet(model: TowerModel, app: Tower.App, info: Channel.Info, o
             val text = note
             onDismiss()
             model.act("${app.label} ${info.build} marquée « à réparer ».") { it.report(app, info.build, info.version, areas, text) }
+        }
+    }
+}
+
+/** « Renommer »: the owner's plain name for a build (it wins over the automatic one). */
+@Composable
+private fun RenameSheet(model: TowerModel, app: Tower.App, info: Channel.Info, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(info.title.orEmpty()) }
+    Sheet(onDismiss) {
+        Title("Renommer ${app.label} ${info.build}")
+        Small("Un nom court, que tu reconnaîtras (« Clavier plus précis »).")
+        BasicTextField(
+            value = name,
+            onValueChange = { name = it.replace("\n", " ").take(60) },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp),
+            cursorBrush = SolidColor(Wu.teal),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Wu.elev2).padding(12.dp),
+        )
+        Button("Renommer", enabled = !model.busy && name.isNotBlank()) {
+            val title = name.trim()
+            onDismiss()
+            model.act("${app.label} ${info.build} s'appellera « $title ».", model.track(Progress.Kind.RENAME, app, info.build, title = title)) {
+                it.dispatch("promote.yml", Tower.renameInputs(app, info.build, title))
+            }
         }
     }
 }
@@ -506,10 +708,10 @@ private fun <T> Chips(items: List<T>, selected: T, label: (T) -> String, onPick:
     }
 }
 
-private val DAY = DateTimeFormatter.ofPattern("d MMM · HH:mm", Locale.FRENCH)
 private val HOUR = DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.FRENCH)
 
-/** A build's date (ISO), in local time: « 8 déc. · 14:02 ». */
-private fun whenOf(iso: String?): String? = Channel.time(iso)?.let { DAY.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
+
+/** « il y a 2 h ». */
+private fun agoOf(iso: String?): String? = Channel.time(iso)?.let { Tower.ago(System.currentTimeMillis(), it) }
 
 private fun hourOf(millis: Long): String = HOUR.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))

@@ -34,6 +34,13 @@ class GitHub(private val token: String) {
 
     suspend fun runs(): List<Tower.Run> = Tower.runs(call("GET", "/actions/runs?per_page=20"))
 
+    /** How long [workflow]'s last successful runs took (millis), for « encore ~12 min ». */
+    suspend fun durations(workflow: String): List<Long> =
+        Tower.runs(call("GET", "/actions/workflows/$workflow/runs?status=success&per_page=10")).map { it.updatedAt - it.startedAt }.filter { it > 0 }
+
+    /** The step a run is at now (its first job's step in progress), or null. */
+    suspend fun stepOf(runId: Long): String? = Progress.currentStep(call("GET", "/actions/runs/$runId/jobs"))
+
     suspend fun marks(): List<Tower.Mark> = Tower.marks(call("GET", "/issues?state=open&labels=${Tower.BAD}&per_page=100"))
 
     /** Starts [workflow] (its file name) on main with [inputs]. */
@@ -84,7 +91,7 @@ class GitHub(private val token: String) {
         private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
 
         /** What one app's channels hold on our server now. */
-        data class Server(val family: Channel.Info?, val test: Channel.Info?, val builds: List<Channel.Info>)
+        data class Server(val family: Channel.Info?, val test: Channel.Info?, val builds: List<Channel.Info>, val controlled: Boolean = false)
 
         /** [app]'s channels and kept builds on our server; null when it does not answer at all. */
         suspend fun server(app: Tower.App): Server? = withContext(Dispatchers.IO) {
@@ -97,7 +104,11 @@ class GitHub(private val token: String) {
             val family = read(Channel.FAMILLE) ?: return@withContext null
             val test = read(Channel.TEST).orEmpty()
             val index = read(Channel.INDEX).orEmpty()
-            Server(Channel.parse(family), Channel.parse(test), Channel.parseList(index))
+            val builds = Channel.parseList(index)
+            // WuLink's latest.json is the PCs' signed file (no APK in it): its build, as recorded.
+            val fam = Channel.parse(family) ?: Tower.buildOf(family)?.let { b -> builds.firstOrNull { it.build == b } }
+            val controlled = app.always || !read("channels/controlled").isNullOrEmpty()
+            Server(fam, Channel.parse(test), builds, controlled)
         }
     }
 }

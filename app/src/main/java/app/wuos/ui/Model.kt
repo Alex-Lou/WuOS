@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import app.wuos.control.ControlDevice
 import app.wuos.dash.Journal
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -581,6 +582,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      */
     fun install(context: Context, pkg: String, url: String? = releases[pkg]?.apkUrl, show: Boolean = true) {
         if (url == null) return
+        // The owner's Tower restricted this phone (only once it joined): nothing installed.
+        if (!ControlDevice.installsAllowed(context)) {
+            Toast.makeText(context, ControlDevice.NO_INSTALL, Toast.LENGTH_LONG).show()
+            return
+        }
         if ((installing[pkg] ?: 100) < 100) return // already downloading
         if (stopped == pkg) stopped = null
         // One of ours (not WuOS itself, whose pill says it): its install screen ([InstallScreen]).

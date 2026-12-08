@@ -1,5 +1,6 @@
 package app.wuos.apps
 
+import app.wuos.control.ControlDevice
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -119,6 +120,9 @@ object AutoUpdateRun {
      * what was done is kept and the rest waits for the next time.
      */
     suspend fun run(context: Context, host: StoreHost, night: Boolean, show: ((InstallFlow, String) -> Unit)? = null): List<AutoUpdate.Line>? {
+        // The owner's Tower (only once this phone joined it): a look, then nothing while it is restricted.
+        ControlDevice.refresh(context)
+        if (!ControlDevice.updatesAllowed(context) || !ControlDevice.installsAllowed(context)) return emptyList()
         if (!running.compareAndSet(false, true)) return null
         val done = mutableListOf<AutoUpdate.Line>()
         try {

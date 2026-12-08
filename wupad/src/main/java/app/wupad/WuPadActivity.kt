@@ -263,6 +263,8 @@ private fun Home(enabled: Boolean, chosen: Boolean, updateAsked: androidx.compos
             enabled -> Status(Color(0xFFFBBF24), "Un autre clavier est choisi.", "Android utilise un autre clavier en ce moment.", "Remettre WuPad") { Setup.openPicker(context) }
             else -> Status(Color(0xFFFBBF24), "WuPad est éteint dans Android.", "Une mise à jour d'Android l'a peut-être éteint.", "Le rallumer") { Setup.openKeyboardList(context) }
         }
+        // Only when the owner's Tower restricted this phone (it never joined: nothing).
+        app.wuos.ui.TowerRestrictedBanner()
         update?.let { latest ->
             when {
                 progress in 0..100 -> Status(Wu.teal, "Téléchargement… $progress %", "Puis Android demande « Installer ». Tes réglages sont gardés.", null, null)
@@ -280,10 +282,13 @@ private fun Home(enabled: Boolean, chosen: Boolean, updateAsked: androidx.compos
         Line("Revenir à mon ancien clavier", Color(0xFFFCA5A5)) { Setup.openPicker(context) }
         Hint("Dans la fenêtre qui s'ouvre, coche ton ancien clavier (Gboard, Clavier Samsung…). WuPad reste installé, tu peux revenir quand tu veux. Pour l'enlever tout à fait : désinstalle WuPad, rien ne reste.")
         Section("À propos")
-        // Hidden: a long press switches between the family's versions and « test » (the owner's newest).
+        // Hidden: a long press switches between the family's versions and « test » (the owner's newest);
+        // a double tap opens « Rejoindre la Tour » (only the owner shows it).
         var test by remember { mutableStateOf(Updater.followsTest(context)) }
+        var join by remember { mutableStateOf(false) }
+        if (join) app.wuos.ui.JoinTowerDialog { join = false }
         Hint("WuPad ${BuildConfig.VERSION_NAME}${if (test) " (versions de test)" else ""} · le clavier de WuOS. Ce que tu tapes ne quitte jamais ton téléphone ; WuPad ne va sur Internet que pour voir s'il y a une nouvelle version et la liste des kaomoji.\nDictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0. Kaomoji : kaomoji-collection, licence MIT.", Modifier.pointerInput(Unit) {
-            detectTapGestures(onLongPress = {
+            detectTapGestures(onDoubleTap = { join = true }, onLongPress = {
                 test = !test
                 Updater.setFollowsTest(context, test)
                 Toast.makeText(context, if (test) "WuPad suit les versions de test" else "WuPad suit les versions de la famille", Toast.LENGTH_SHORT).show()

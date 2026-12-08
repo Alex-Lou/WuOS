@@ -23,16 +23,67 @@ object Tower {
     const val REPO = "Alex-Lou/WuOS"
     const val BRANCH = "main"
 
-    /** Our three apps sent through channels: their folder on our server, their name. */
-    enum class App(val key: String, val label: String) {
-        WUPAD("wupad", "WuPad"),
-        WUOS("wuos", "WuOS"),
-        WUSTORE("wustore", "Wu Store"),
+    /**
+     * Our apps on our server: their folder, their name, where they are built ([source]).
+     * [always]: always « sous contrôle » (its latest.json only ever comes from promote.yml).
+     * [pc]: WuLink, whose « famille » is the PCs' updater (its signed latest.json).
+     */
+    enum class App(val key: String, val label: String, val source: String, val always: Boolean = false, val pc: Boolean = false) {
+        WUPAD("wupad", "WuPad", "WuOS CI", always = true),
+        WUOS("wuos", "WuOS", "WuOS CI"),
+        WUSTORE("wustore", "Wu Store", "WuOS CI", always = true),
+        WUTORRENT("wutorrent", "WuTorrent", "dépôt WuTorrent + miroir"),
+        WUCINE("wucine", "WuCiné", "dépôt WuCine + miroir"),
+        FOLDUP("foldup", "Fold-Up", "dépôt Fold-Up + miroir"),
+        WULINK("wulink", "WuLink", "dépôt WuLink + miroir", pc = true),
         ;
 
         /** Who « famille » is for this app, in a button. */
-        val familyName get() = if (this == WUPAD) "Anya" else "la famille"
+        val familyName get() = when (this) {
+            WUPAD -> "Anya"
+            WULINK -> "les PC"
+            else -> "la famille"
+        }
     }
+
+    /** « WuPad — Clavier plus précis »: a build as the owner reads it (its title, else its version). */
+    fun nameOf(app: App, info: Channel.Info): String =
+        "${app.label} — " + (info.title ?: info.notes?.take(40) ?: info.version ?: "build ${info.build}")
+
+    /** What a build brings, never empty. */
+    fun changesOf(info: Channel.Info): List<String> = info.changes.ifEmpty { listOfNotNull(info.title ?: info.notes).ifEmpty { listOf("Petites corrections") } }
+
+    /**
+     * Everything the builds after [after] up to [upTo] bring, oldest first, each line
+     * once: « Ce qu'Anya va recevoir » (after = her build, upTo = the one sent), and for
+     * a rollback « Ce qui sera retiré » (after = the build brought back, upTo = hers).
+     */
+    fun between(builds: List<Channel.Info>, after: Int?, upTo: Int): List<String> =
+        builds.filter { (after == null || it.build > after) && it.build <= upTo }.sortedBy { it.build }
+            .flatMap(::changesOf).distinctBy { it.lowercase() }
+
+    /** « il y a 2 h », « il y a 5 min », « à l'instant », « il y a 3 j ». */
+    fun ago(now: Long, then: Long): String {
+        val min = (now - then).coerceAtLeast(0) / 60_000
+        return when {
+            min < 1 -> "à l'instant"
+            min < 60 -> "il y a $min min"
+            min < 24 * 60 -> "il y a ${min / 60} h"
+            else -> "il y a ${min / (24 * 60)} j"
+        }
+    }
+
+    /** The build a channel file names, even WuLink's signed one (no APK in it). */
+    fun buildOf(text: String): Int? =
+        runCatching { (json.parseToJsonElement(text) as JsonObject).text("build")?.toIntOrNull() }.getOrNull()
+
+    /** promote.yml's control actions: « prendre le contrôle » ([take]) or « rendre la main ». */
+    fun controlInputs(app: App, take: Boolean): Map<String, String> =
+        mapOf("app" to app.key, "action" to if (take) "prendre le contrôle" else "rendre la main")
+
+    /** promote.yml's « renommer »: the owner's name for a build. */
+    fun renameInputs(app: App, build: Int, title: String): Map<String, String> =
+        mapOf("app" to app.key, "build" to build.toString(), "action" to "renommer", "title" to title.trim().take(60))
 
     /** What can be wrong with a build, as the « Signaler » sheet offers it (also the issue's labels). */
     val AREAS = listOf("Clavier", "Correcteur", "Effets", "Vibrations", "Thème", "Mail", "Télécommande", "Installateur", "Autre")
@@ -171,6 +222,7 @@ object Tower {
         "rollback.yml" -> "Retour à une version"
         "mirror-wulink.yml" -> "Copie de WuLink"
         "mirror-apks.yml" -> "Copie des apps"
+        "control.yml" -> "Contrôle d'urgence"
         else -> workflow.removeSuffix(".yml")
     }
 

@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -95,6 +98,8 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             // One category open at a time, as in Personnaliser: short titles, a summary, plain words.
             var open by rememberSaveable { mutableStateOf<String?>(null) }
             fun at(key: String) = Fold(open == key) { open = if (open == key) null else key }
+            // Only when the owner's Tower restricted this phone (it never joined: nothing).
+            TowerRestrictedBanner(Modifier.padding(bottom = 10.dp))
             // First of all: WuOS's update (checked by itself on opening; one touch when there is one).
             Updates(model, at("update"))
             CustomizeLink(onCustomize)
@@ -136,12 +141,16 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
             }
 
             // The admin's secret way in: 5 taps here open MemoCat's sign-in.
+            // And a long press: « Rejoindre la Tour » (only the owner shows it).
             var taps by remember { mutableStateOf(0) }
+            var join by remember { mutableStateOf(false) }
+            if (join) JoinTowerDialog { join = false }
+            val onSecurityNow by rememberUpdatedState(onSecurity)
             Text(
                 "WuOS ${BuildConfig.VERSION_NAME} by CybWu · build ${BuildConfig.BUILD_NUMBER}",
                 color = Wu.muted, fontFamily = Fonts.mono, fontSize = 11.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
-                    .clickable(interactionSource = null, indication = null) { if (++taps >= 5) { taps = 0; onSecurity() } },
+                    .pointerInput(Unit) { detectTapGestures(onLongPress = { join = true }) { if (++taps >= 5) { taps = 0; onSecurityNow() } } },
             )
         }
     }

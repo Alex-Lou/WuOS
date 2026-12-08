@@ -28,6 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import app.wuos.control.ControlDevice
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -82,6 +86,14 @@ private fun StoreWindow(store: StoreModel, onBack: () -> Unit, standalone: Boole
         if (store.flow?.phase == InstallFlow.Phase.ALLOW && Installer.allowed(context)) store.retry()
         onPauseOrDispose { }
     }
+    // Quarantined by the owner's Tower (only once this phone joined it): the Store stays closed, calmly.
+    if (!remember { ControlDevice.storeAllowed(context) }) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Header("Wu Store", onBack)
+            TowerRestrictedBanner(Modifier.padding(16.dp))
+        }
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         when (val page = shown) {
             null -> StoreHome(store, onBack, standalone, onOpen = { shown = it })
@@ -104,6 +116,9 @@ private fun StoreWindow(store: StoreModel, onBack: () -> Unit, standalone: Boole
 private fun StoreHome(store: StoreModel, onBack: () -> Unit, standalone: Boolean, onOpen: (String) -> Unit) {
     // On its own: the automatic updates' card opens from the ⚙ (kept open while the phone turns).
     var settings by rememberSaveable { mutableStateOf(false) }
+    // Hidden: a long press on the automatic updates' small print opens « Rejoindre la Tour » (only the owner shows it).
+    var join by rememberSaveable { mutableStateOf(false) }
+    if (join) JoinTowerDialog { join = false }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Header("Wu Store", onBack) { if (standalone) Gear(settings) { settings = !settings } else WordMark(16) }
         PullToRefreshBox(isRefreshing = store.refreshing, onRefresh = store::refresh, modifier = Modifier.weight(1f)) {
@@ -113,8 +128,9 @@ private fun StoreHome(store: StoreModel, onBack: () -> Unit, standalone: Boolean
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item(key = "tower") { TowerRestrictedBanner() }
                 if (store.cached || store.offline) item(key = "offline") { OfflineNote(store.cached) }
-                if (!standalone || settings) item(key = "auto") { AutoCard(store) }
+                if (!standalone || settings) item(key = "auto") { AutoCard(store, onJoin = { join = true }) }
                 sections.forEach { (section, list) ->
                     item(key = section.name) { SectionTitle(store, section, list.size) }
                     items(list, key = { it.pkg }) { StoreCard(store, it) { onOpen(it.pkg) } }
@@ -146,7 +162,7 @@ private fun Gear(open: Boolean, onClick: () -> Unit) {
  * notification opens here).
  */
 @Composable
-private fun AutoCard(store: StoreModel) {
+private fun AutoCard(store: StoreModel, onJoin: () -> Unit) {
     WuCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -172,6 +188,7 @@ private fun AutoCard(store: StoreModel) {
             Text(
                 "Seulement en Wi-Fi et en charge, téléphone au repos. Jamais une appli ouverte à ce moment-là.",
                 color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp,
+                modifier = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onJoin() }) },
             )
             WideButton(if (store.autoGoing) "Mise à jour en cours…" else "Mettre à jour maintenant", quiet = true) {
                 if (!store.autoGoing) store.updateNow()

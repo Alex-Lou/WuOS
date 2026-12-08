@@ -7,13 +7,22 @@ name: Roll back to a build
 #
 # Why through android.yml: its run number is the build number every phone
 # compares; this workflow's own run number starts at 1 and would go backwards.
+#
+# The apps built in their own repository (wutorrent, wucine, foldup, wulink):
+# their rebuild.yml is started there with the commit (it runs their usual
+# build, whose run number only grows, and publishes a new release). The « retour »
+# is written in <app>/channels/rollback.json; when the mirror copies that
+# release, it records it (rollbackOf) and sends it to the channel asked.
+# Secret TOWER_DISPATCH_TOKEN: a fine-grained token with Actions read and write
+# on WuTorrent, WuCine, Fold-Up and WuLink (and the same APPS_DEPLOY_KEY /
+# APPS_HOST_KEY as the other workflows).
 on:
   workflow_dispatch:
     inputs:
       app:
         description: 'App'
         type: choice
-        options: [wupad, wuos, wustore]
+        options: [wupad, wuos, wustore, wutorrent, wucine, foldup, wulink]
         required: true
       build:
         description: 'The good build to bring back'
@@ -35,8 +44,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
       - name: Find its commit and rebuild it
         env:
+          DISPATCH_TOKEN: ${{ secrets.TOWER_DISPATCH_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
           APP: ${{ inputs.app }}
           BUILD: ${{ inputs.build }}
           CHANNEL: ${{ inputs.channel }}
@@ -49,10 +65,29 @@ jobs:
           fi
           commit=$(jq -r '.commit // empty' build.json)
           case "$commit" in ''|*[!0-9a-f]*) echo "::error::builds/$BUILD.json has no commit"; exit 1 ;; esac
-          gh api "repos/$GITHUB_REPOSITORY/commits/$commit" --jq .sha > /dev/null || { echo "::error::commit $commit not found"; exit 1; }
           # Never back to a build marked « à réparer ».
           bad=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --label bad-build --label "$APP-$BUILD" --json number --jq '.[].number')
           if [ -n "$bad" ]; then echo "::error::$APP $BUILD is marked « à réparer » (#$bad)"; exit 1; fi
+          # An app of another repository: its own rebuild.yml.
+          case "$APP" in wutorrent) repo=WuTorrent ;; wucine) repo=WuCine ;; foldup) repo=Fold-Up ;; wulink) repo=WuLink ;; *) repo="" ;; esac
+          if [ -n "$repo" ]; then
+            if [ -z "$DISPATCH_TOKEN" ]; then
+              echo "::error::Secret TOWER_DISPATCH_TOKEN missing: a fine-grained token with Actions (read and write) on Alex-Lou/$repo is needed to rebuild it there."; exit 1
+            fi
+            source .github/scripts/apps-server.sh
+            server_open || { echo "::error::cannot reach our server without its secrets"; exit 1; }
+            mkdir -p up/channels
+            jq -n --argjson b "$BUILD" --arg c "$commit" --arg ch "$CHANNEL" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              '{build: $b, commit: $c, channel: $ch, at: $at}' > up/channels/rollback.json
+            put -r up/channels/ "$to:$APP/channels/"
+            server_close
+            if ! GH_TOKEN="$DISPATCH_TOKEN" gh workflow run rebuild.yml -R "Alex-Lou/$repo" -f commit="$commit"; then
+              echo "::error::Alex-Lou/$repo's rebuild.yml could not be started: TOWER_DISPATCH_TOKEN needs Actions (read and write) on it, and rebuild.yml must be on its default branch."; exit 1
+            fi
+            echo "$APP : retour à la build $BUILD ($commit), reconstruite dans Alex-Lou/$repo, puis copiée et envoyée à $CHANNEL par le miroir" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/commits/$commit" --jq .sha > /dev/null || { echo "::error::commit $commit not found"; exit 1; }
           gh workflow run android.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" \
             -f commit="$commit" -f only="$APP" -f rollback_of="$BUILD" -f channel="$CHANNEL"
           echo "$APP : retour à la build $BUILD ($commit), reconstruite par « Android APK » puis envoyée à $CHANNEL" >> "$GITHUB_STEP_SUMMARY"

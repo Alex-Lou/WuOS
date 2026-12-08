@@ -45,10 +45,14 @@ object Channel {
         val mode: Mode = Mode.NOTIFIED,
         /** A rollback: the build it brings back. */
         val rollbackOf: Int? = null,
+        /** « Tour de contrôle »: the build's short plain name (the owner's once renamed), and what it brings. */
+        val title: String? = null,
+        val changes: List<String> = emptyList(),
     )
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val APK = Regex("^[A-Za-z0-9._-]+\\.apk$")
+    /** An APK (WuLink's builds, read by « Tour de contrôle » only: its .exe). */
+    private val APK = Regex("^[A-Za-z0-9._-]+\\.(apk|exe)$")
     private val SHA = Regex("^[0-9a-f]{64}$")
 
     /** A channel or build file, or null when it isn't one (an APK that could not be checked is never taken). */
@@ -70,6 +74,8 @@ object Channel {
             date = text("date"), commit = text("commit"), notes = text("notes"),
             notBefore = time(text("notBefore")), mode = modeOf(text("mode")),
             rollbackOf = text("rollbackOf")?.toIntOrNull(),
+            title = text("title"),
+            changes = runCatching { (o["changes"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) } }.getOrDefault(emptyList()),
         )
     }
 

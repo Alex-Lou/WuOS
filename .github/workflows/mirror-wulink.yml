@@ -13,6 +13,13 @@ name: Mirror WuLink
 # first), shown on Wu Store's WuLink card (.github/scripts/versions.sh).
 # latest.json is unchanged.
 #
+# « Tour de contrôle » (see .github/scripts/apps-server.sh): each build is also
+# recorded (builds/<N>.json with its signed latest.json, channels/test.json,
+# builds/index.json). While WuLink is « libre » (no channels/controlled),
+# latest.json is written as always; « sous contrôle », only promote.yml writes
+# it (the build's signed file), and the old exes are pruned by the index (never
+# one a channel points to). A rebuild asked by rollback.yml is sent to its channel.
+#
 # Secrets: WULINK_READ_TOKEN (fine-grained token, Contents: read on
 # Alex-Lou/WuLink), and the same APPS_DEPLOY_KEY / APPS_HOST_KEY as the APK.
 # Without them, nothing is done (a warning only).
@@ -70,14 +77,20 @@ jobs:
           if [ "$(jq -r '.exe' latest.json)" != "WuLink-$n.exe" ]; then
             echo "::error::latest.json: exe is not WuLink-$n.exe"; exit 1
           fi
+          source .github/scripts/apps-server.sh
           # What our server has now (404 the first time: nothing yet).
           code=$(curl -sS -o server.json -w '%{http_code}' https://apps.memocat.fr/wulink/latest.json || true)
           have=""
           if [ "$code" = 200 ]; then have=$(jq -r '.build // empty' server.json 2>/dev/null || true); fi
-          echo "GitHub: build $n, our server: ${have:-none} (HTTP $code)"
+          tested=$(channel_build wulink/channels/test.json || true)
+          state=$(control_state wulink)
+          echo "GitHub: build $n, our server: ${have:-none} (HTTP $code), test: ${tested:-none}, $state"
+          case "$have" in ''|*[!0-9]*) have=0 ;; esac
+          case "$tested" in ''|*[!0-9]*) tested=0 ;; esac
+          plan=$(mirror_plan "$state" "$have" "$tested" "$n")
           # Already mirrored, but its installer not yet (it was added after): only that is sent.
           setup_only=""
-          if [ "$have" = "$n" ]; then
+          if [ -z "$plan" ]; then
             setup_code=$(curl -sS -o /dev/null -I -w '%{http_code}' https://apps.memocat.fr/wulink/WuLink-Setup.exe || true)
             if [ -z "$setup_id" ] || [ "$setup_code" = 200 ]; then
               echo "Already mirrored"
@@ -120,14 +133,32 @@ jobs:
             echo "WuLink-Setup.exe of build $n mirrored"
             exit 0
           fi
-          bash .github/scripts/rsync-retry.sh latest.json "$to:wulink/latest.json"
-          # Older exes: all but the last 3 go (a failure here only warns).
-          old=$(bash .github/scripts/rsync-retry.sh --list-only "$to:wulink/" | awk '{print $NF}' | grep -E '^WuLink-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -3 || true)
+          old=""
+          if [[ " $plan " == *" latest "* ]]; then
+            bash .github/scripts/rsync-retry.sh latest.json "$to:wulink/latest.json"
+            # Older exes: all but the last 3 go (a failure here only warns).
+            old=$(bash .github/scripts/rsync-retry.sh --list-only "$to:wulink/" | awk '{print $NF}' | grep -E '^WuLink-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -3 || true)
+          fi
           if [ -n "$old" ]; then
             mkdir -p empty
             args=()
             for f in $old; do args+=(--include="$f" --include="$f.json"); done
             bash .github/scripts/rsync-retry.sh -r --delete "${args[@]}" --exclude='*' empty/ "$to:wulink/" || echo "::warning::old WuLink exes not removed: $old"
+          fi
+          # Recorded for « Tour de contrôle », with its signed latest.json (a failure here only warns).
+          if [[ " $plan " == *" record "* ]]; then
+            commit=$(jq -r '.target_commitish // empty' release.json | grep -E '^[0-9a-f]{40}$' || true)
+            back=$(rollback_wanted wulink "$commit")
+            # What it brings: the commits since the previous recorded build (none known: its own title).
+            prev=$(fetch wulink/channels/test.json 2> /dev/null | jq -r '.commit // empty' 2> /dev/null || true)
+            log=""
+            if [ -n "$commit" ] && [ -n "$prev" ]; then log=$(gh_get "$api/compare/$prev...$commit" | jq -r '[.commits[].commit.message | split("\n")[0]] | reverse | .[]' 2> /dev/null || true); fi
+            record_build wulink "out/exe/WuLink-$n.exe" "$n" "0.1.$n" "$commit" "$(jq -r '.notes // empty' latest.json)" "${back%% *}" latest.json "$log" || echo "::warning::WuLink build $n not recorded"
+            # A « retour » asked by rollback.yml: its rebuild has arrived, sent where it was asked.
+            if [ -n "$back" ]; then
+              if [ "${back##* }" = famille ]; then promote wulink "$n" famille "" "" rollback || echo "::warning::WuLink build $n not sent to famille"; fi
+              remove_file wulink/channels rollback.json || true
+            fi
           fi
           rm -f ~/.ssh/apps
           echo "mirrored=1" >> "$GITHUB_OUTPUT"

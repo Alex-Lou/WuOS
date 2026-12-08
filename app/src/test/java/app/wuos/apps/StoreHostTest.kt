@@ -37,7 +37,7 @@ class StoreHostTest {
     fun wuOsKeepsItsOwnWordsAndWuStoreIsInTheFamilyByName() {
         assertEquals(AutoUpdate.WUOS_SELF, WuOsStore.selfNightWhy)
         assertTrue(Family.WUSTORE in Family.packages)
-        assertFalse(Family.WUSTORE in FamilyTrust.CERTS) // not pinned until its first signed build
+        assertTrue(Family.WUSTORE in FamilyTrust.CERTS) // pinned since its first signed build (318)
     }
 
     @Test

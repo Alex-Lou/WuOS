@@ -12,6 +12,17 @@ name: Promote a build
 #   force       send it even if it is marked « à réparer » (an open issue with
 #               the labels bad-build and <app>-<build>)
 #
+#   action      promouvoir (the default): the above.
+#               prendre le contrôle: the app goes « sous contrôle » (its
+#               channels/controlled); its latest.json is then written only
+#               here. Its current latest.json is promoted to famille: the same
+#               build, nothing changes for anyone. build is not used.
+#               rendre la main: back to « libre », as before: each new build
+#               of the app goes to latest.json by itself again.
+#               (WuPad and Wu Store are always under control.)
+#               renommer: the build's plain name becomes title (the owner's
+#               name wins over the automatic one). Nothing is sent.
+#
 # The change is kept in <app>/channels/<channel>-history.json.
 # See .github/scripts/apps-server.sh for the server's files.
 on:
@@ -20,12 +31,13 @@ on:
       app:
         description: 'App'
         type: choice
-        options: [wupad, wuos, wustore]
+        options: [wupad, wuos, wustore, wutorrent, wucine, foldup, wulink]
         required: true
       build:
-        description: 'Build number'
+        description: 'Build number (not for the control actions)'
         type: string
-        required: true
+        required: false
+        default: ''
       channel:
         description: 'Channel'
         type: choice
@@ -45,6 +57,16 @@ on:
         description: 'Even if marked « à réparer »'
         type: boolean
         default: false
+      action:
+        description: 'What to do'
+        type: choice
+        options: [promouvoir, prendre le contrôle, rendre la main, renommer]
+        default: promouvoir
+      title:
+        description: 'renommer: the build''s new name'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -65,6 +87,7 @@ jobs:
 
       - name: Check the build
         id: check
+        if: inputs.action == 'promouvoir' || inputs.action == ''
         env:
           APP: ${{ inputs.app }}
           BUILD: ${{ inputs.build }}
@@ -90,6 +113,7 @@ jobs:
           fi
 
       - name: Send to the channel
+        if: inputs.action == 'promouvoir' || inputs.action == ''
         env:
           DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
           HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
@@ -104,3 +128,35 @@ jobs:
           promote "$APP" "$BUILD" "$CHANNEL" "$NOT_BEFORE" "$MODE" promote
           server_close
           echo "$APP build $BUILD → $CHANNEL${NOT_BEFORE:+, pas avant $NOT_BEFORE}, $MODE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Take control or hand it back
+        if: inputs.action == 'prendre le contrôle' || inputs.action == 'rendre la main'
+        env:
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+          APP: ${{ inputs.app }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          source .github/scripts/apps-server.sh
+          server_open || { echo "::error::cannot reach our server without its secrets"; exit 1; }
+          if [ "$ACTION" = "prendre le contrôle" ]; then take_control "$APP"; else release_control "$APP"; fi
+          server_close
+          echo "$APP : $ACTION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rename the build
+        if: inputs.action == 'renommer'
+        env:
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+          APP: ${{ inputs.app }}
+          BUILD: ${{ inputs.build }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          case "$BUILD" in ''|0*|*[!0-9]*) echo "::error::build « $BUILD » is not a build number"; exit 1 ;; esac
+          title=$(printf '%s' "$TITLE" | tr -d '\r\n' | cut -c1-60)
+          [ -n "$title" ] || { echo "::error::no name given"; exit 1; }
+          source .github/scripts/apps-server.sh
+          server_open || { echo "::error::cannot reach our server without its secrets"; exit 1; }
+          rename_build "$APP" "$BUILD" "$title"
+          server_close
+          echo "$APP build $BUILD : « $title »" >> "$GITHUB_STEP_SUMMARY"

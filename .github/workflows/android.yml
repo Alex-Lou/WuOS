@@ -224,18 +224,23 @@ jobs:
           bash ci/.github/scripts/apps-server-test.sh > /dev/null || { echo "::error::apps-server-test.sh failed: nothing sent"; exit 1; }
           source ci/.github/scripts/apps-server.sh
           server_open || exit 0
+          # Each build's plain name and changes come from the commits since that app's previous build
+          # that touched its files (commits_since, clean_changes in apps-server.sh).
           # The list of our apps (today's, never an older commit's).
           if [ -z "$COMMIT" ]; then put catalog.json "$to:catalog.json"; fi
           if [ -n "$WUOS" ]; then
-            publish_build wuos WuOS.apk "$N" "$VERSION" "$BUILT" "$NOTES" "$ROLLBACK_OF"
-            [ "$CHANNEL" = famille ] && [ "$ONLY" = wuos ] || promote wuos "$N" famille "" "" build
+            publish_build wuos WuOS.apk "$N" "$VERSION" "$BUILT" "$NOTES" "$ROLLBACK_OF" "$(commits_since wuos app/)"
+            # Unless the owner put WuOS « sous contrôle » (promote.yml): then famille only through promote.yml.
+            if [ "$CHANNEL" = famille ] && [ "$ONLY" = wuos ]; then :
+            elif [ "$(control_state wuos || echo unknown)" = free ]; then promote wuos "$N" famille "" "" build
+            else echo "WuOS is under control: build $N stays in « test »"; fi
           fi
           if [ -n "$WUPAD" ]; then
-            publish_build wupad WuPad.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF"
+            publish_build wupad WuPad.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF" "$(commits_since wupad app/src/main/java/app/wuos/keyboard wupad/)"
           fi
           # Test channel only: its latest.json (famille) comes from promote.yml, which creates it.
           if [ -n "$WUSTORE" ]; then
-            publish_build wustore WuStore.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF"
+            publish_build wustore WuStore.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF" "$(commits_since wustore app/src/main/java/app/wuos/apps wustore/)"
           fi
           # A rollback: then sent where it was asked (the build is already « test »).
           if [ -n "$CHANNEL" ] && [ "$CHANNEL" != test ]; then

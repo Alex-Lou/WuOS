@@ -1,5 +1,6 @@
 package app.wuos.update
 
+import app.wuos.control.ControlDevice
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -55,6 +56,9 @@ object UpdateWatch {
 
     /** One look: a newer build than installed, not told yet → the notification. */
     fun check(context: Context) {
+        // The owner's Tower (only once this phone joined it): at most once an hour; no « new version » while restricted.
+        runBlocking { ControlDevice.refresh(context) }
+        if (!ControlDevice.updatesAllowed(context)) return
         if (!BuildConfig.FROM_CI) return
         val release = runBlocking { UpdateCheck.latest(context) } ?: return
         if (!UpdateCheck.isNewer(release)) return

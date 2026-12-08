@@ -33,7 +33,8 @@ publish() {
   local base="https://apps.memocat.fr/$folder" work listing files f n line date version
   work=$(mktemp -d)
   listing=$(send --list-only "$to:$folder/")
-  files=$(printf '%s\n' "$listing" | awk '{print $NF}' | grep -E "^$prefix-[0-9]+\.$ext\$" | sort -t- -k2 -n -r | head -n 3 || true)
+  # sort -V: by build number, even with a dash in the name (Fold-Up-12.apk).
+  files=$(printf '%s\n' "$listing" | awk '{print $NF}' | grep -E "^$prefix-[0-9]+\.$ext\$" | sort -V -r | head -n 3 || true)
   : > "$work/lines"
   for f in $files; do
     n=${f#"$prefix"-}; n=${n%."$ext"}

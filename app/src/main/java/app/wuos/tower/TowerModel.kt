@@ -74,6 +74,26 @@ class TowerModel(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** An action to follow, from now. */
+    fun track(kind: Progress.Kind, app: Tower.App, build: Int = 0, channel: String = "famille", title: String? = null): Progress.Pending {
+        val now = System.currentTimeMillis()
+        return Progress.Pending("${app.key}-${kind.name}-$now", kind, app.key, build, channel, title, now)
+    }
+
+    /** What to ask GitHub again for « Réessayer ». */
+    fun again(p: Progress.Pending) {
+        val app = p.appOf ?: return
+        val (workflow, inputs) = when (p.kind) {
+            Progress.Kind.SEND -> "promote.yml" to Tower.promoteInputs(app, p.build, null, silent = false, force = false, channel = p.channel)
+            Progress.Kind.ROLLBACK -> "rollback.yml" to Tower.rollbackInputs(app, p.build)
+            Progress.Kind.TAKE -> "promote.yml" to Tower.controlInputs(app, take = true)
+            Progress.Kind.GIVE -> "promote.yml" to Tower.controlInputs(app, take = false)
+            Progress.Kind.RENAME -> "promote.yml" to Tower.renameInputs(app, p.build, p.title.orEmpty())
+        }
+        TowerWatch.dismiss(context, p.id)
+        act("Demandé à nouveau.", track(p.kind, app, p.build, p.channel, p.title)) { it.dispatch(workflow, inputs) }
+    }
+
     /** The pasted token: checked with GitHub, then kept encrypted. Said plainly when it can't be. */
     fun saveToken(pasted: String) = scope.launch {
         val clean = Tower.cleanToken(pasted)
@@ -106,8 +126,11 @@ class TowerModel(context: Context, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { TowerToken.forget(context) }
     }
 
-    /** One action on GitHub: [done] said once it is asked; the runs and marks read again. */
-    fun act(done: String, block: suspend (GitHub) -> Unit) = scope.launch {
+    /**
+     * One action on GitHub: [done] said once it is asked; the runs and marks read again.
+     * [track]: followed until our server really shows it ([TowerWatch], the progress card).
+     */
+    fun act(done: String, track: Progress.Pending? = null, block: suspend (GitHub) -> Unit) = scope.launch {
         if (busy) return@launch
         val gh = github() ?: return@launch
         busy = true
@@ -116,6 +139,7 @@ class TowerModel(context: Context, private val scope: CoroutineScope) {
             block(gh)
             error = null
             notice = done
+            track?.let { TowerWatch.add(context, it.copy(askedAt = System.currentTimeMillis(), stageAt = System.currentTimeMillis())) }
             refreshAll()
         } catch (f: GitHub.Failure) {
             error = f.words
