@@ -33,6 +33,8 @@ class MailStore(context: Context) {
     private val otherClients = java.util.concurrent.ConcurrentHashMap<String, MailClient>()
     /** Work runs side by side; a switch of account waits for it all, so nothing of one account lands in the other. */
     private val gate = Semaphore(GATE)
+    /** How much work runs now ([busy] while any does). */
+    private val running = java.util.concurrent.atomic.AtomicInteger(0)
 
     var mailboxes by mutableStateOf<List<Mailbox>>(emptyList())
         private set
@@ -108,8 +110,12 @@ class MailStore(context: Context) {
 
     /** Runs [block] once no other work runs (and none starts meanwhile). */
     private suspend fun all(block: () -> Unit) {
-        repeat(GATE) { gate.acquire() }
-        try { block() } finally { repeat(GATE) { gate.release() } }
+        // Counted: stopped while waiting (another account asked), only what was taken is given back.
+        var taken = 0
+        try {
+            repeat(GATE) { gate.acquire(); taken++ }
+            block()
+        } finally { repeat(taken) { gate.release() } }
     }
 
     fun role(role: String) = mailboxes.firstOrNull { it.role == role }
@@ -151,68 +157,85 @@ class MailStore(context: Context) {
         if (loggedIn) refresh()
     }
 
-    /** The folders and the mails of the one shown (the inbox at first); the bin and junk emptied of what is due (once an hour). */
-    suspend fun refresh() {
-        work {
+    /** The folders and the mails of the one shown (the inbox at first); the bin and junk emptied of what is due (once an hour). True: it worked. */
+    suspend fun refresh(): Boolean {
+        val ok = work {
             loadFolders()
             if (System.currentTimeMillis() - lastSweep > Bin.DAY / 24) { sweep(); lastSweep = System.currentTimeMillis() }
             if (current == null || mailboxes.none { it.id == current?.id }) current = role("inbox") ?: mailboxes.firstOrNull()
             loadLines()
-        }
+        } != null
         countOthers()
+        return ok
     }
 
-    suspend fun show(mailbox: Mailbox) {
+    suspend fun show(mailbox: Mailbox): Boolean {
         current = mailbox; search = ""
         cache?.lines?.get(mailbox.id)?.let { lines = it }
-        work { loadLines() }
+        return work { loadLines() } != null
     }
 
     suspend fun find(text: String) { search = text; work { loadLines() } }
 
-    /** Opens a mail; an unread one becomes read. */
-    suspend fun open(line: MailLine) = work {
-        val c = client!!
-        val s = c.session()
-        val answers = if (line.unread) c.call(Jmap.open(s.accountId, line.id), Jmap.update(s.accountId, mapOf(line.id to Jmap.seen(true))))
-        else c.call(Jmap.open(s.accountId, line.id))
-        opened = Jmap.readMail(answers.getValue("o"))
+    /**
+     * Opens a mail; an unread one becomes read. Shown only once read, and only
+     * if still wanted: a load stopped meanwhile (another mail touched) throws
+     * before, so a slow old answer never replaces the mail asked last.
+     */
+    suspend fun open(line: MailLine): Boolean {
+        val mail = work {
+            val c = client!!
+            val s = c.session()
+            val answers = if (line.unread) c.call(Jmap.open(s.accountId, line.id), Jmap.update(s.accountId, mapOf(line.id to Jmap.seen(true))))
+            else c.call(Jmap.open(s.accountId, line.id))
+            Jmap.readMail(answers.getValue("o")) ?: throw MailError("gone", "Ce mail n'existe plus")
+        } ?: return false
+        opened = mail
         if (line.unread) {
             MailWatch.cancel(app, email.orEmpty(), line.id)
             lines = lines.map { if (it.id == line.id) it.copy(unread = false) else it }
             mailboxes = mailboxes.map { if (it.id in line.mailboxIds) it.copy(unread = maxOf(0, it.unread - 1)) else it }
         }
+        return true
     }
 
     /** Who a mail's conversation is with: its sender, or for one's own, the first it went to. */
     fun personOf(m: Mail): Address? = if (isMe(m.from)) m.to.firstOrNull() else m.from
 
     /** The conversation of [mail] (not what is in the bin or junk); what was unread in it becomes read. */
-    suspend fun loadThread(mail: Mail) = work {
-        val who = personOf(mail) ?: return@work
-        val c = client!!
-        val s = c.session()
+    suspend fun loadThread(mail: Mail): Boolean {
+        val who = personOf(mail) ?: return true
         val out = setOfNotNull(role("trash")?.id, role("junk")?.id)
-        val mails = Jmap.readMails(c.call(*Jmap.conversation(s.accountId, who.email)).getValue("cg"))
-            .filter { m -> m.id == mail.id || m.mailboxIds.none { it in out } }
-        if (opened?.id != mail.id) return@work // Left meanwhile.
+        val mails = work {
+            val c = client!!
+            Jmap.readMails(c.call(*Jmap.conversation(c.session().accountId, who.email)).getValue("cg"))
+                .filter { m -> m.id == mail.id || m.mailboxIds.none { it in out } }
+        } ?: return false
+        if (opened?.id != mail.id) return true // Left meanwhile.
         thread = mails
         val unread = mails.filter { it.unread && it.id != mail.id }.map { it.id }
-        if (unread.isNotEmpty()) {
-            c.call(Jmap.update(s.accountId, unread.associateWith { Jmap.seen(true) }))
+        if (unread.isNotEmpty()) work {
+            val c = client!!
+            c.call(Jmap.update(c.session().accountId, unread.associateWith { Jmap.seen(true) }))
             unread.forEach { MailWatch.cancel(app, email.orEmpty(), it) }
             lines = lines.map { if (it.id in unread) it.copy(unread = false) else it }
             loadFolders()
         }
+        return true
     }
 
     /** A mail by its id (from its notification); it becomes read. */
-    suspend fun openById(id: String) = work {
-        val c = client!!
-        val s = c.session()
-        opened = Jmap.readMail(c.call(Jmap.open(s.accountId, id), Jmap.update(s.accountId, mapOf(id to Jmap.seen(true)))).getValue("o"))
+    suspend fun openById(id: String): Boolean {
+        val mail = work {
+            val c = client!!
+            val s = c.session()
+            Jmap.readMail(c.call(Jmap.open(s.accountId, id), Jmap.update(s.accountId, mapOf(id to Jmap.seen(true)))).getValue("o"))
+                ?: throw MailError("gone", "Ce mail n'existe plus")
+        } ?: return false
+        opened = mail
         lines = lines.map { if (it.id == id) it.copy(unread = false) else it }
         MailWatch.cancel(app, email.orEmpty(), id)
+        return true
     }
 
     /** To the bin; from the bin, gone for good. */
@@ -425,11 +448,16 @@ class MailStore(context: Context) {
 
     private fun loadLines() {
         val c = client!!
-        val fav = current?.id == FAV && search.isBlank()
-        val box = if (search.isBlank() && !fav) current?.id else null
+        val asked = current?.id
+        val words = search
+        val fav = asked == FAV && words.isBlank()
+        val box = if (words.isBlank() && !fav) asked else null
         val out = setOfNotNull(role("trash")?.id, role("junk")?.id)
-        lines = Jmap.readLines(c.call(*Jmap.list(c.session().accountId, box, search, flagged = fav)).getValue("l"))
+        val read = Jmap.readLines(c.call(*Jmap.list(c.session().accountId, box, words, flagged = fav)).getValue("l"))
             .let { l -> if (fav) l.filter { it.mailboxIds.none { b -> b in out } } else l }
+        // Another folder or search asked meanwhile: this late answer is not shown over it.
+        if (current?.id != asked || search != words) return
+        lines = read
         // Seen in the list: no notification for them afterwards.
         email?.let { MailWatch.saw(app, it, lines.filter { l -> l.unread }.map { l -> l.id }) }
         keep()
@@ -466,10 +494,13 @@ class MailStore(context: Context) {
     /** Runs [block] off the main thread; its result, or null with [problem] said in words. */
     private suspend fun <T> work(block: () -> T): T? {
         gate.acquire()
-        busy = true
+        busy = running.incrementAndGet() > 0
         problem = null
         return try {
             withContext(Dispatchers.IO) { block() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Stopped (another mail touched, another account…): not a problem to say, and it goes on stopping.
+            throw e
         } catch (e: MailError) {
             problem = e.message; null
         } catch (e: IOException) {
@@ -478,7 +509,7 @@ class MailStore(context: Context) {
             android.util.Log.w("WuMail", "Unexpected answer", e)
             problem = "Réponse inattendue du serveur mail"; null
         } finally {
-            busy = false
+            busy = running.decrementAndGet() > 0
             gate.release()
         }
     }
