@@ -56,6 +56,8 @@ object Kde {
     const val GAME_RELEASE = "wulink.release"
     /** « Still here, keep holding » (empty body), every second while something is held. */
     const val GAME_HELD = "wulink.held"
+    /** The mousepad's scroll dy for one wheel notch on WuLink (4 × 30 = 120, Windows' notch). */
+    const val WHEEL_NOTCH = 4
 
     /** What we take from the PC, and what we send it. */
     private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO)
@@ -94,8 +96,12 @@ object Kde {
 
     /** Game mode's packet for [input]. */
     fun game(input: GameInput): String = when (input) {
-        is GameInput.Key -> packet(GAME_KEY, "scan" to input.scan, "down" to input.down)
+        // « extended » only when it is one (WuLink takes it as « no » when left out).
+        is GameInput.Key -> if (input.extended) packet(GAME_KEY, "scan" to input.scan, "down" to input.down, "extended" to true)
+            else packet(GAME_KEY, "scan" to input.scan, "down" to input.down)
         is GameInput.Button -> packet(GAME_BUTTON, "button" to input.name, "down" to input.down)
+        // KDE Connect's scroll: WuLink turns dy into -dy × 30 wheel units, so ∓4 is one notch (120).
+        is GameInput.Wheel -> packet(MOUSE, "scroll" to true, "dx" to 0, "dy" to if (input.up) -WHEEL_NOTCH else WHEEL_NOTCH)
         GameInput.Release -> packet(GAME_RELEASE)
     }
 

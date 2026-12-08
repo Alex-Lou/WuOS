@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,16 +74,60 @@ import java.io.DataInputStream
 import kotlin.math.roundToInt
 
 /**
- * The PC's screen, live (WuLink only: KDE Connect does not show it).
- * Touch it as the PC's screen: a touch clicks there, two quick touches
- * double-click, three right-click, a finger that slides drags (the button
- * held). Held still then slid, it holds the button and moves the pointer
- * by how far it slides (for games). Two fingers: pinch to zoom, slide to
- * move the view when zoomed, or to scroll the page when not.
- * 🎮 « Mode jeu » puts a gamepad over it instead (see [GameOverlay]).
+ * The PC's screen in the « Écran » tab: the picture (see [LiveScreen]) and,
+ * under it, the keys most needed. ⛶ and 🎮 go full screen ([RemoteFullScreen]).
  */
 @Composable
-fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, onFull: (Boolean) -> Unit = {}) {
+fun RemoteScreenView(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LiveScreen(remote, link, touch = true, fill = false)
+            if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
+        }
+        ScreenKeys(remote, link, onFull)
+    }
+}
+
+/**
+ * Full screen, the phone on its side, Android's bars hidden: the picture
+ * alone, with a few small buttons on it (⛶), or the gamepad (🎮, see
+ * [GameScreen]). The picture stays the same when going from one to the
+ * other (no new video). Back or ✕ leaves.
+ */
+@Composable
+fun RemoteFullScreen(remote: Remote, link: Remote.Link, onExit: () -> Unit) {
+    Immersive(onExit)
+    var keys by remember { mutableStateOf(false) }
+    val game = remote.game
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LiveScreen(remote, link, touch = !game, fill = game && remote.pad.fill)
+            if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
+            if (game) GameScreen(remote, link, onExit = { remote.game(false) })
+            else Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Floating(gameLabel(false)) { remote.game(true) }
+                Floating(soundLabel(remote.sound)) { remote.sound(!remote.sound) }
+                Floating(if (keys) "⌨✕" else "⌨") { keys = !keys }
+                Floating("✕", onExit)
+            }
+        }
+        if (keys && !game) ScreenKeys(remote, link, onFull = null)
+    }
+}
+
+/**
+ * The PC's screen, live (WuLink only: KDE Connect does not show it): asks
+ * for it while shown, says so when it does not come.
+ * With [touch], touch it as the PC's screen: a touch clicks there, two quick
+ * touches double-click, three right-click, a finger that slides drags (the
+ * button held). Held still then slid, it holds the button and moves the
+ * pointer by how far it slides. Two fingers: pinch to zoom, slide to move
+ * the view when zoomed, or to scroll the page when not. Without [touch]
+ * (game mode), the gamepad over it takes the fingers.
+ * [fill]: the picture covers the whole place (its edges cut) instead of fitting.
+ */
+@Composable
+fun LiveScreen(remote: Remote, link: Remote.Link, touch: Boolean, fill: Boolean) {
     val context = LocalContext.current
     val metrics = context.resources.displayMetrics
     val maxWidth = remember { maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(960, 1920) }
@@ -101,50 +147,48 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, o
         }
     }
     val offer = link.screen
-    if (full) FullScreen(onExit = { onFull(false) })
-    var keys by remember { mutableStateOf(!full) }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-            when {
-                offer != null -> {
-                    Video(remote, link, offer, touch = !remote.game)
-                    if (remote.game) GameOverlay(remote, link)
-                }
-                late -> Text(
-                    "Le PC ne montre pas son écran.\n\nVérifie que WuLink est ouvert et allumé sur le PC. KDE Connect n'est pas utile pour l'écran : il vaut mieux qu'il soit fermé.",
-                    color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
-                )
-                else -> Text("Connexion à l'écran…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
-            }
-            if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
-            // Full screen: two small buttons on the picture, the keys only when asked.
-            if (full) Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Floating(gameLabel(remote.game)) { remote.game(!remote.game) }
-                Floating(soundLabel(remote.sound)) { remote.sound(!remote.sound) }
-                Floating(if (keys) "⌨✕" else "⌨") { keys = !keys }
-                Floating("✕") { onFull(false) }
-            }
+    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds(), contentAlignment = Alignment.Center) {
+        when {
+            offer != null -> Video(remote, link, offer, touch, fill)
+            late -> Text(
+                "Le PC ne montre pas son écran.\n\nVérifie que WuLink est ouvert et allumé sur le PC. KDE Connect n'est pas utile pour l'écran : il vaut mieux qu'il soit fermé.",
+                color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
+            )
+            else -> Text("Connexion à l'écran…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
         }
-        if (keys) ScreenKeys(remote, link, if (full) null else ({ onFull(true) }))
     }
 }
 
-/** Plein écran: the phone on its side, Android's bars hidden (a swipe from the edge shows them a moment). */
+/**
+ * Plein écran: the phone on its side (either way), Android's bars hidden (a
+ * swipe from the edge shows them a moment), the picture under the camera's
+ * notch too, the screen kept on. All put back on leaving.
+ */
 @Composable
-private fun FullScreen(onExit: () -> Unit) {
+private fun Immersive(onExit: () -> Unit) {
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.activity.compose.BackHandler(onBack = onExit)
     DisposableEffect(Unit) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
+        val window = activity?.window
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val bars = activity?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        val notch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window?.attributes?.layoutInDisplayCutoutMode else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window?.let { w ->
+            w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        }
+        view.keepScreenOn = true
         onDispose {
+            view.keepScreenOn = false
             // Turning the phone rebuilds the screen: stay as we are then.
             if (activity?.isChangingConfigurations != true) {
                 bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && notch != null) window?.let { w ->
+                    w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = notch }
+                }
                 // Not « as it was before »: after the turn, that would be the landscape itself.
                 activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
@@ -165,7 +209,7 @@ fun Floating(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, touch: Boolean) {
+private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, touch: Boolean, fill: Boolean) {
     val scope = rememberCoroutineScope()
     var problem by remember(offer) { mutableStateOf<String?>(null) }
     var scale by remember(offer) { mutableFloatStateOf(1f) }
@@ -177,8 +221,8 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, tou
         val cw = constraints.maxWidth.toFloat()
         val ch = constraints.maxHeight.toFloat()
         val ratio = offer.width.toFloat() / offer.height
-        // Where the video lies when not zoomed: centred, as large as fits.
-        val bw = if (cw / ch > ratio) ch * ratio else cw
+        // Where the video lies when not zoomed: centred, as large as fits (or, to [fill], as small as covers).
+        val bw = if ((cw / ch > ratio) != fill) ch * ratio else cw
         val bh = bw / ratio
         val bx = (cw - bw) / 2
         val by = (ch - bh) / 2
@@ -200,7 +244,7 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, tou
         Box(
             // In game mode the gamepad takes the touches: none of these gestures.
             Modifier.fillMaxSize()
-                .then(if (!touch) Modifier else Modifier.pointerInput(offer, cw, ch) {
+                .then(if (!touch) Modifier else Modifier.pointerInput(offer, cw, ch, fill) {
                     awaitEachGesture {
                         var taps = 0 // quick taps made, waiting to see if more come
                         var tapAt = Offset.Zero
@@ -321,7 +365,7 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, tou
                             }
                         }
                     },
-                    modifier = Modifier.aspectRatio(ratio),
+                    modifier = with(LocalDensity.current) { Modifier.requiredSize(bw.toDp(), bh.toDp()) },
                 )
             }
             problem?.let {
@@ -431,7 +475,7 @@ private fun ScreenKeys(remote: Remote, link: Remote.Link, onFull: (() -> Unit)?)
                 Key("Envoyer", Modifier.width(96.dp)) { send() }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Key(gameLabel(remote.game), Modifier.width(68.dp)) { remote.game(!remote.game) }
+                Key(gameLabel(false), Modifier.width(68.dp)) { remote.game(true) }
                 Key("Clic droit", Modifier.width(92.dp)) { remote.click(link, "rightclick") }
                 Key("Échap", Modifier.width(72.dp)) { remote.key(link, Kde.Key.ESCAPE) }
                 Key("Ctrl+C", Modifier.width(76.dp)) { remote.combo(link, text = "c", ctrl = true) }

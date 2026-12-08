@@ -105,29 +105,23 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         prefs.edit().putBoolean("sound", on).apply()
     }
 
-    /** 🎮 « Mode jeu »: the gamepad over the picture (kept). */
-    var game by mutableStateOf(prefs.getBoolean("game", false))
-        private set
-    /** The camera's sensitivity in game mode (0.2× to 3×, kept). */
-    var sensitivity by mutableStateOf(prefs.getFloat("sensitivity", 1f).coerceIn(Camera.SLOWEST, Camera.FASTEST))
-        private set
-    /** Shift held when the joystick is pushed to the edge (kept; on at first). */
-    var sprint by mutableStateOf(prefs.getBoolean("sprint", true))
+    /**
+     * 🎮 « Mode jeu »: the gamepad full screen, the phone on its side. Not
+     * kept: opening the remote again starts on its usual screen.
+     */
+    var game by mutableStateOf(false)
         private set
 
-    fun game(on: Boolean) {
-        game = on
-        prefs.edit().putBoolean("game", on).apply()
-    }
+    fun game(on: Boolean) { game = on }
 
-    fun sensitivity(value: Float) {
-        sensitivity = value.coerceIn(Camera.SLOWEST, Camera.FASTEST)
-        prefs.edit().putFloat("sensitivity", sensitivity).apply()
-    }
+    /** The gamepad as set up (buttons, joystick keys, camera), kept as JSON. */
+    var pad by mutableStateOf(PadStore.decode(prefs.getString("pad", null)))
+        private set
 
-    fun sprint(on: Boolean) {
-        sprint = on
-        prefs.edit().putBoolean("sprint", on).apply()
+    /** A new setup: in use at once ([save] false while a slider moves), kept when [save]. */
+    fun pad(setup: PadSetup, save: Boolean = true) {
+        pad = setup
+        if (save) prefs.edit().putString("pad", runCatching { PadStore.encode(setup) }.getOrNull()).apply()
     }
 
     /** ⏻: on (and linked again), or off for real (nothing left open). */

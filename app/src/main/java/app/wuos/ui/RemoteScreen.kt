@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,8 +92,10 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
         Off(remote, onBack)
         return
     }
-    if (link != null && full) {
-        RemoteScreenView(remote, link, full = true) { full = it }
+    // A PC gone: not stuck in game mode for the next one.
+    if (link == null && remote.game) SideEffect { remote.game(false) }
+    if (link != null && (full || remote.game)) {
+        RemoteFullScreen(remote, link, onExit = { full = false })
         return
     }
 
@@ -272,7 +275,7 @@ private fun Controls(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
         }
     }
     when (tab) {
-        RemoteTab.SCREEN -> RemoteScreenView(remote, link) { if (it) onFull() }
+        RemoteTab.SCREEN -> RemoteScreenView(remote, link, onFull)
         RemoteTab.MOUSE -> Mouse(remote, link)
         RemoteTab.KEYS -> Keyboard(remote, link)
         RemoteTab.MEDIA -> Media(remote, link)

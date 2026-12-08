@@ -7,65 +7,53 @@ import kotlin.math.roundToInt
 
 /**
  * « Mode jeu »: the phone as a gamepad over the PC's picture. The left
- * thumb walks (a joystick held as the W/A/S/D keys), the right thumb turns
- * the camera (the mouse moved, never a button), buttons fire, aim, jump…
- * Keys go as the keyboard's own places (scan codes), so the game reads
- * them whatever the PC's layout (AZERTY too).
+ * thumb walks (a joystick held as keys), the right thumb turns the camera
+ * (the mouse moved, never a button), buttons do what the owner chose
+ * ([PadSetup]). Keys go as the keyboard's own places (scan codes), so the
+ * game reads them whatever the PC's layout (AZERTY too).
  * Without Android: tested on its own (GameTest).
  */
 
 /** What game mode sends the PC (turned into packets by [Kde.game]). */
 sealed interface GameInput {
-    /** A key, by its place on the keyboard (scan code), down or up. */
-    data class Key(val scan: Int, val down: Boolean) : GameInput
+    /** A key, by its place on the keyboard (scan code), down or up; [extended]: an E0 key (arrows, right Ctrl…). */
+    data class Key(val scan: Int, val down: Boolean, val extended: Boolean = false) : GameInput
     /** A mouse button (left, right or middle), down or up. */
     data class Button(val name: String, val down: Boolean) : GameInput
+    /** One notch of the wheel, up or down. */
+    data class Wheel(val up: Boolean) : GameInput
     /** « Let go of everything »: leaving game mode, the screen, or the app. */
     object Release : GameInput
 }
 
-/** The keyboard's places (scan codes, set 1) game mode uses. */
-object Scan {
-    const val ESCAPE = 0x01
-    const val W = 0x11 // Z on an AZERTY keyboard: same place
-    const val E = 0x12
-    const val R = 0x13
-    const val A = 0x1E // Q on AZERTY
-    const val S = 0x1F
-    const val D = 0x20
-    const val SHIFT = 0x2A // the left one
-    const val C = 0x2E
-    const val SPACE = 0x39
-}
-
-/** The joystick: where the thumb is from where it landed → the keys to hold. */
+/** The joystick: where the thumb is from where it landed → what to hold. */
 object Stick {
     /** Below this share of the radius, nothing is held (a thumb resting). */
     const val DEAD = 0.25f
-    /** From this share of the radius (pushed to the edge), Shift is held too: sprint. */
+    /** From this share of the radius (pushed to the edge), the sprint key is held too. */
     const val SPRINT = 0.9f
 
     /**
-     * The keys for a thumb [dx], [dy] away (screen pixels, y down) on a stick of
-     * [radius]. Eight directions: the four keys alone, or two for a diagonal.
+     * What to hold for a thumb [dx], [dy] away (screen pixels, y down) on a
+     * stick of [radius]. Eight directions: one way alone, or two for a diagonal.
      */
-    fun keys(dx: Float, dy: Float, radius: Float, sprint: Boolean): Set<Int> {
+    fun keys(dx: Float, dy: Float, radius: Float, keys: StickKeys): Set<PadAction> {
         if (radius <= 0f) return emptySet()
         val reach = hypot(dx, dy) / radius
         if (reach < DEAD) return emptySet()
-        // 0 is right, then a quarter of a half-turn each, turning up (y is down on screen).
+        // 0 is right, then an eighth of a turn each, turning up (y is down on screen).
         val sector = Math.floorMod((atan2(-dy, dx) / (PI / 4)).roundToInt(), 8)
         val way = when (sector) {
-            0 -> setOf(Scan.D)
-            1 -> setOf(Scan.W, Scan.D)
-            2 -> setOf(Scan.W)
-            3 -> setOf(Scan.W, Scan.A)
-            4 -> setOf(Scan.A)
-            5 -> setOf(Scan.S, Scan.A)
-            6 -> setOf(Scan.S)
-            else -> setOf(Scan.S, Scan.D)
+            0 -> setOf(keys.right)
+            1 -> setOf(keys.up, keys.right)
+            2 -> setOf(keys.up)
+            3 -> setOf(keys.up, keys.left)
+            4 -> setOf(keys.left)
+            5 -> setOf(keys.down, keys.left)
+            6 -> setOf(keys.down)
+            else -> setOf(keys.down, keys.right)
         }
-        return if (sprint && reach >= SPRINT) way + Scan.SHIFT else way
+        return if (keys.sprintOn && reach >= SPRINT) way + keys.sprint else way
     }
 }
 
@@ -73,60 +61,72 @@ object Stick {
  * What is held on the PC now, from the joystick and the buttons. Each change
  * says only what differs (a key held by both the stick and a button goes up
  * once neither holds it), so the PC never gets a stray « up ».
+ *
+ * A button by its mode: « Maintenu » holds while the finger is on it;
+ * « Appui » presses then lets go by itself ([tapEnd], called [TAP_MS] later,
+ * long enough for a game to see it); « Bascule » holds at one touch, lets go
+ * at the next. The wheel turns one notch at each touch, whatever the mode.
  */
 class GamePad {
-    private var stick = emptySet<Int>()
-    private val pressed = mutableSetOf<Int>()
-    var firing = false; private set
-    var aiming = false; private set
+    private var stick = emptySet<PadAction>()
+    /** What each button holds now, by its id. */
+    private val held = mutableMapOf<String, PadAction>()
 
     /** Anything held: then the PC is told « still here » every second. */
-    val holding get() = stick.isNotEmpty() || pressed.isNotEmpty() || firing || aiming
+    val holding get() = stick.isNotEmpty() || held.isNotEmpty()
 
-    fun stick(keys: Set<Int>): List<GameInput> = change { stick = keys }
+    /** The buttons holding their action now, by id (lit on screen). */
+    val on: Set<String> get() = held.keys.toSet()
 
-    /** A key button touched (down) and let go (up): a quick tap is a press. */
-    fun press(scan: Int): List<GameInput> = change { pressed += scan }
-    fun lift(scan: Int): List<GameInput> = change { pressed -= scan }
+    fun stick(actions: Set<PadAction>): List<GameInput> = change { stick = actions.filter { it.holdable }.toSet() }
 
-    /** « Tir »: the left button held as long as the finger is. */
-    fun fire(down: Boolean): List<GameInput> {
-        if (down == firing) return emptyList()
-        firing = down
-        return listOf(GameInput.Button("left", down))
+    /** A finger lands on [b]. */
+    fun touch(b: PadButton): List<GameInput> {
+        if (!b.action.holdable) return b.action.inputs(true)
+        return when (b.padMode) {
+            PadMode.TOGGLE -> change { if (held.remove(b.id) == null) held[b.id] = b.action }
+            PadMode.HOLD, PadMode.TAP -> change { held[b.id] = b.action }
+        }
     }
 
-    /** « Viser »: each tap holds the right button, or lets it go. */
-    fun aim(): List<GameInput> {
-        aiming = !aiming
-        return listOf(GameInput.Button("right", aiming))
-    }
+    /** The finger leaves [b]: only « Maintenu » lets go then. */
+    fun lift(b: PadButton): List<GameInput> =
+        if (b.padMode == PadMode.HOLD) change { held.remove(b.id) } else emptyList()
+
+    /** An « Appui »'s press is over: let go. */
+    fun tapEnd(b: PadButton): List<GameInput> =
+        if (b.padMode == PadMode.TAP) change { held.remove(b.id) } else emptyList()
 
     /** Everything let go at once (the PC lets go of all it holds for us). */
     fun release(): List<GameInput> {
         stick = emptySet()
-        pressed.clear()
-        firing = false
-        aiming = false
+        held.clear()
         return listOf(GameInput.Release)
     }
 
     private fun change(edit: () -> Unit): List<GameInput> {
-        val before = stick + pressed
+        val before = stick + held.values
         edit()
-        val after = stick + pressed
-        return (before - after).map { GameInput.Key(it, false) } + (after - before).map { GameInput.Key(it, true) }
+        val after = stick + held.values
+        return (before - after).flatMap { it.inputs(false) } + (after - before).flatMap { it.inputs(true) }
+    }
+
+    companion object {
+        /** How long an « Appui » holds its key: a game reading once a frame sees it. */
+        const val TAP_MS = 60L
     }
 }
 
 /**
  * The camera: a finger's slide → the mouse moved on the PC (counts), never a
- * button. Gentle: slow slides are precise, fast swipes go further. What is
- * too small to send yet (part of a count) is kept, and the PC is sent at most
- * one move every [EVERY] ms (the moves between add up).
+ * button. Straight by default: counts = dp slid × [BASE] × sensitivity, the
+ * same for a slow or a fast slide (what the hand learns, it keeps).
+ * « Accélération » makes fast swipes go further. What is too small to send
+ * yet (part of a count) is kept, and the PC is sent at most one move every
+ * [EVERY] ms (the moves between add up).
  * Places and slides are in dp (the same on every phone).
  */
-class Camera(var sensitivity: Float = 1f) {
+class Camera(var setup: CameraSetup = CameraSetup()) {
     private var lastX = 0f
     private var lastY = 0f
     private var startX = 0f
@@ -155,9 +155,9 @@ class Camera(var sensitivity: Float = 1f) {
         val dx = x - lastX
         val dy = y - lastY
         lastX = x; lastY = y
-        val g = gain(sensitivity, hypot(dx, dy) / ms.coerceAtLeast(4L)) * COUNTS
+        val g = gain(setup.sensitivity, hypot(dx, dy) / ms.coerceAtLeast(4L), setup.acceleration) * BASE
         restX += dx * g
-        restY += dy * g
+        restY += dy * g * if (setup.invertY) -1f else 1f
     }
 
     /** The whole counts to send now ([now] in ms), or null: nothing, or too soon after the last. */
@@ -173,21 +173,23 @@ class Camera(var sensitivity: Float = 1f) {
     }
 
     companion object {
-        /** Mouse counts per dp slid, at 1× and slowly. */
-        const val COUNTS = 1.5f
-        /** How much faster swipes go further: × (1 + CURVE × dp per ms). */
+        /** Mouse counts per dp slid, at 1×. */
+        const val BASE = 0.8f
+        /** With acceleration: × (1 + CURVE × dp per ms)… */
         const val CURVE = 0.5f
-        /** The most a fast swipe multiplies the sensitivity by. */
+        /** …up to this many times. */
         const val MAX = 3f
         /** The dead-zone (dp) a finger must leave before the camera moves. */
         const val DEAD = 2f
         /** At most one move every this many ms. */
         const val EVERY = 8L
-        const val SLOWEST = 0.2f
+        const val SLOWEST = 0.1f
         const val FASTEST = 3f
 
-        /** The gain at [speed] (dp per ms) for a [sensitivity] (0.2× to 3×). */
-        fun gain(sensitivity: Float, speed: Float): Float =
-            sensitivity.coerceIn(SLOWEST, FASTEST) * (1f + CURVE * speed).coerceAtMost(MAX)
+        /** The gain at [speed] (dp per ms) for a [sensitivity] (0.1× to 3×), sped up only with [acceleration]. */
+        fun gain(sensitivity: Float, speed: Float, acceleration: Boolean): Float {
+            val s = sensitivity.coerceIn(SLOWEST, FASTEST)
+            return if (acceleration) s * (1f + CURVE * speed).coerceAtMost(MAX) else s
+        }
     }
 }
