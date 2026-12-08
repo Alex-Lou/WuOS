@@ -36,3 +36,16 @@ Rien de secret ici : aucun mot de passe, aucune clé.
   `etape2-telephone-messages-contacts-inachevee`. À reprendre seulement si Alex le demande.
 - Clavier : choisir la touche du mot précédent, corriger le mot selon la position du doigt,
   espaces français avant « : ? ! ».
+
+## Mise à jour du 8 décembre
+- **Accès serveur retrouvé :** Alex se connecte depuis WuShell aux deux serveurs (MemoCat UK et l'autre). L'accès n'est plus bloqué par le mode rescue d'OVH.
+- **Prochaine session :**
+  1. Télécommande en 4G : un relais chiffré de bout en bout sur le serveur, qui ne voit ni l'image ni la frappe.
+  2. Notifications sans Google (UnifiedPush/ntfy).
+  3. Gestion d'urgence des comptes mail (Stalwart, à ne JAMAIS réinstaller) et MemoCat/MemoChat (attendre la réponse d'Usy2).
+- **Déjà fait :** WuCiné, WuTorrent, Fold-Up et WuLink sont publiés par la CI de WuOS (miroirs), sans accès SSH.
+- **Restes :**
+  - la case Wu Store des tiroirs ;
+  - le titre « Versions précédentes », qui contient aussi des versions plus récentes ;
+  - les tests sur téléphone de Lumo (Fermer, fenêtre flottante, mise à jour via WuOS) ;
+  - la compilation automatique de PatoTube, à voir avec la session PatoTube.
