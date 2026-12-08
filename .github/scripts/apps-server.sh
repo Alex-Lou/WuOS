@@ -377,8 +377,9 @@ rollback_wanted() {
   fetch "$folder/channels/rollback.json" 2> /dev/null | jq -r --arg c "$commit" 'select(.commit == $c) | "\(.build) \(.channel)"' 2> /dev/null || true
 }
 
-# Points CHANNEL of FOLDER at build N (already on the server). For WuPad's
-# « famille », WuPad.apk (the fixed link people are sent) becomes that build too.
+# Points CHANNEL of FOLDER at build N (already on the server). For WuPad's and
+# Wu Store's « famille », WuPad.apk / WuStore.apk (the fixed links people are
+# sent) become that build too.
 promote() {
   local folder=$1 n=$2 channel=$3 not_before=${4:-} mode=${5:-} by=${6:-promote}
   local prefix work apk
@@ -391,7 +392,7 @@ promote() {
   if ! curl -fsSI "$BASE_URL/$folder/$apk" > /dev/null; then
     echo "::error::$folder/$apk is not on our server"; return 1
   fi
-  if [ "$channel" = famille ] && [ "$folder" = wupad ]; then
+  if [ "$channel" = famille ] && { [ "$folder" = wupad ] || [ "$folder" = wustore ]; }; then
     mkdir -p "$work/fixed"
     curl -fsS "$BASE_URL/$folder/$apk" -o "$work/fixed/$prefix.apk"
     if [ "$(sha256sum "$work/fixed/$prefix.apk" | cut -d' ' -f1)" != "$(jq -r '.sha256' "$work/build.json")" ]; then
