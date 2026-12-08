@@ -280,6 +280,8 @@ fun HomeScreen(
                         Icons.Filled.Settings, contentDescription = null, tint = Wu.text2,
                         modifier = Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Wu.bg).padding(1.dp),
                     )
+                    // A new crash in the health journal (Réglages › Journal de santé): a small red dot.
+                    app.wuos.system.HealthDot(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
                 }
               }
                 if (showQuit) {

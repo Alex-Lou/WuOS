@@ -43,6 +43,8 @@ object Watchdog {
             while (watching === Thread.currentThread()) {
                 try { Thread.sleep(1000) } catch (e: InterruptedException) { return@Thread }
                 if (watching !== Thread.currentThread()) return@Thread
+                // Slow but not frozen yet: noted once in the health journal (Stall).
+                Stall.check(beat, SystemClock.uptimeMillis())
                 if (frozen(beat, SystemClock.uptimeMillis())) {
                     watching = null
                     // Through WuOS's crash handler (WuApp): the report, Android's home, the notification, the end.

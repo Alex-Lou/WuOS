@@ -45,13 +45,16 @@ class CrashActivity : Activity() {
         super.onCreate(savedInstanceState)
         report = runCatching { file(this).readText() }.getOrNull() ?: intent.getStringExtra(EXTRA) ?: "(rapport introuvable)"
         setContentView(screen())
-        // Android's own logs of WuOS's processes (an app may read its own), added once read.
-        Thread {
-            val logs = runCatching {
-                Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-v", "time")).inputStream.bufferedReader().readText()
+        // Android's own logs of the process that crashed (an app may read its own), kept short: its
+        // warnings and errors in the 10 s before, no noise (CrashLogs). Added once read.
+        val crashed = runCatching { meta(this).readText().split('\t').let { it[0].toInt() to it[1].toLong() } }.getOrNull()
+        if (crashed != null) Thread {
+            val lines = runCatching {
+                val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "-v", "epoch", "-t", "3000"))
+                CrashLogs.keep(p.inputStream.bufferedReader().readText(), crashed.first, crashed.second)
             }.getOrNull()
-            if (!logs.isNullOrBlank()) runOnUiThread {
-                report += "\n\n--- Journaux Android (WuOS) ---\n$logs"
+            if (!lines.isNullOrEmpty()) runOnUiThread {
+                report += "\n\n--- Journaux Android (avant le plantage) ---\n" + lines.joinToString("\n")
                 text?.text = report
             }
         }.start()
@@ -189,6 +192,8 @@ class CrashActivity : Activity() {
         private val MUTED = Color.rgb(0xB8, 0xC2, 0xCC)
 
         private fun file(context: Context) = File(context.filesDir, "last_crash.txt")
+        /** Which process crashed, and when: « pid<TAB>ms », to pick its logs. */
+        private fun meta(context: Context) = File(context.filesDir, "last_crash.meta")
 
         /** What happened, readable: when, which WuOS, which phone, where, and the error. */
         fun text(at: Date, build: Int, android: String, phone: String, process: String, thread: String, trace: String): String =
@@ -204,9 +209,10 @@ class CrashActivity : Activity() {
         fun save(context: Context, process: String, thread: Thread, error: Throwable): String {
             val report = text(
                 Date(), BuildConfig.BUILD_NUMBER, "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                "${Build.MANUFACTURER} ${Build.MODEL}", process, thread.name, android.util.Log.getStackTraceString(error),
+                "${Build.MANUFACTURER} ${Build.MODEL}", process, thread.name, CrashJournal.trim(android.util.Log.getStackTraceString(error)),
             )
             runCatching { file(context).writeText(report) }
+            runCatching { meta(context).writeText("${android.os.Process.myPid()}\t${System.currentTimeMillis()}") }
             return report
         }
 

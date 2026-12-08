@@ -130,6 +130,7 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                 at("backup").let { f -> BackupSettings(model, f.open, f.toggle) }
                 HiddenApps(model, at("hidden"))
                 Tidying(model, at("tidy"))
+                at("health").let { f -> app.wuos.system.HealthJournal(f.open, f.toggle) }
             }
 
             // The admin's secret way in: 5 taps here open MemoCat's sign-in.
