@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 
 /**
@@ -394,6 +397,78 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
     fun busy(pkg: String) = going == pkg
 
     // ------------------------------------------------------------ the rest
+
+    // ------------------------------------------------------------ owner's tools (WuOS only)
+
+    /** Show the owner's tools ⋯ (the host says: WuOS only). */
+    val ownerTools: Boolean get() = host.ownerTools
+
+    /** An APK saved to Downloads: its progress, then where it is. */
+    data class Grab(val flow: InstallFlow, val file: String, val uri: Uri? = null)
+
+    var grab by mutableStateOf<Grab?>(null)
+        private set
+    private var grabJob: Job? = null
+
+    /** « Télécharger l'APK »: that exact build into Downloads/WuOS APKs (not installed), checked like an install. */
+    fun saveApk(pkg: String, t: OwnerTools.Target) {
+        val url = t.url?.takeIf { t.canSave }
+        if (!ownerTools || url == null) { say("Cette version n'est pas un APK de notre serveur."); return }
+        if (grabJob?.isActive == true) { say("Un téléchargement est déjà en cours."); return }
+        val start = InstallFlow(pkg, t.app, null, t.version, total = t.size ?: -1)
+        grab = Grab(start, t.fileName)
+        grabJob = scope.launch {
+            fun change(edit: (InstallFlow) -> InstallFlow) { grab = grab?.let { it.copy(flow = edit(it.flow)) } }
+            val cache = File(app.cacheDir, "apk/save-$pkg.apk")
+            val got = Installer.fetch(url, cache, t.size, onBytes = { done, total ->
+                change { it.downloaded(done, if (total > 0) total else (t.size ?: -1), System.currentTimeMillis()) }
+            })
+            when (got) {
+                is Installer.Fetch.NoSpace -> { change { it.finished(false, "Pas assez de place : libère ${InstallFlow.bytes(got.needed)}.") }; return@launch }
+                Installer.Fetch.Failed -> { change { it.finished(false, "Téléchargement impossible : réessaie plus tard.") }; return@launch }
+                Installer.Fetch.Done -> Unit
+            }
+            change { it.verifying() }
+            val good = withContext(Dispatchers.IO) { runCatching { Installer.matches(cache, t.sha256, t.size) }.getOrDefault(false) }
+            change { it.checked(if (!good) InstallFlow.Check.BAD else if (t.sha256 == null) InstallFlow.Check.NONE else InstallFlow.Check.OK, InstallFlow.Check.NONE) }
+            if (!good) { cache.delete(); return@launch }
+            val uri = withContext(Dispatchers.IO) { OwnerFiles.save(app, cache, t.fileName) }
+            cache.delete()
+            if (uri == null) change { it.finished(false, "Impossible d'écrire dans Téléchargements (Android 10 ou plus).") }
+            else { grab = grab?.copy(flow = grab!!.flow.finished(true), uri = uri); Journal.info(app, "Wu Store", "APK enregistré : ${t.fileName}") }
+        }
+    }
+
+    fun closeGrab() {
+        if (grab?.flow?.ended == true) grab = null
+    }
+
+    fun grabOpenInFoldUp(context: Context) {
+        val g = grab ?: return
+        val uri = g.uri ?: return
+        if (!OwnerFiles.openInFoldUp(context, uri, OwnerFiles.pathOf(g.file))) {
+            say("Fold-Up n'est pas installé : je propose de partager le fichier.")
+            OwnerFiles.shareFile(context, uri)
+        }
+    }
+
+    fun grabShareFile(context: Context) {
+        val uri = grab?.uri ?: return
+        if (!OwnerFiles.shareFile(context, uri)) say("Impossible de partager le fichier.")
+    }
+
+    /** « Partager le lien » / « Copier le lien » of [t]. */
+    fun shareLink(context: Context, t: OwnerTools.Target) {
+        if (!ownerTools) return
+        if (!OwnerFiles.share(context, t)) say("Cette version n'est pas sur apps.memocat.fr : pas de lien à partager.")
+    }
+
+    fun copyLink(context: Context, t: OwnerTools.Target) {
+        if (!ownerTools) return
+        val url = t.url
+        if (url == null) say("Cette version n'est pas sur apps.memocat.fr : pas de lien à copier.")
+        else say(if (OwnerFiles.copy(context, t.app, url)) "Lien copié" else "Impossible de copier le lien")
+    }
 
     /** « Désinstaller »: Android asks itself. */
     fun uninstall(context: Context, pkg: String) {

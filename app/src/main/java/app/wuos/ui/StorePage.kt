@@ -39,6 +39,7 @@ import app.wuos.apps.AndroidPage
 import app.wuos.apps.AppStop
 import app.wuos.apps.InstallFlow
 import app.wuos.apps.Installed
+import app.wuos.apps.OwnerTools
 import app.wuos.apps.PastVersion
 import app.wuos.apps.Store
 import app.wuos.apps.StoreModel
@@ -63,13 +64,15 @@ internal fun StorePage(store: StoreModel, pkg: String, onBack: () -> Unit) {
     }
     LaunchedEffect(pkg) { store.loadVersions(pkg) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Header(item.app.name, onBack)
+        val latest = store.releases[pkg]?.let { OwnerTools.forRelease(item.app.name, it) }
+        Header(item.app.name, onBack) { if (latest != null) OwnerMenu(store, pkg, latest) }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             PageTop(store, item)
             VersionsCard(store, item)
+            GrabCard(store)
             Actions(store, item)
             store.rollbackWaiting?.takeIf { it.first == pkg }?.let { (_, v) ->
                 StoreNote("Confirme la désinstallation dans la fenêtre d'Android : ${v.label} s'installera ensuite toute seule.")
@@ -162,7 +165,7 @@ private fun PastVersions(store: StoreModel, item: StoreModel.Item, list: List<Pa
     StoreBox {
         list.forEachIndexed { i, v ->
             if (i > 0) Separator()
-            PastRow(v, Store.rollback(v, store.onPhone[item.pkg]?.code, self = false)) { plan ->
+            PastRow(store, item.pkg, item.app.name, item.folder, v, Store.rollback(v, store.onPhone[item.pkg]?.code, self = false)) { plan ->
                 if (plan == Store.Rollback.UNINSTALL_FIRST) asking = v else store.installPast(context, item.pkg, v)
             }
         }
@@ -190,7 +193,7 @@ private fun PastVersions(store: StoreModel, item: StoreModel.Item, list: List<Pa
 
 /** One build: its version, size and date, and what touching it does. */
 @Composable
-private fun PastRow(v: PastVersion, plan: Store.Rollback, onPick: (Store.Rollback) -> Unit) {
+private fun PastRow(store: StoreModel, pkg: String, app: String, folder: String, v: PastVersion, plan: Store.Rollback, onPick: (Store.Rollback) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(v.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -203,6 +206,7 @@ private fun PastRow(v: PastVersion, plan: Store.Rollback, onPick: (Store.Rollbac
             Store.Rollback.CURRENT -> null
             Store.Rollback.REFUSED -> null
         }
+        if (store.ownerTools) Box(Modifier.padding(end = 8.dp)) { OwnerMenu(store, pkg, OwnerTools.forPast(app, folder, v)) }
         if (label != null) Text(
             label, color = if (plan == Store.Rollback.UNINSTALL_FIRST) Wu.text else Wu.onTeal,
             fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,

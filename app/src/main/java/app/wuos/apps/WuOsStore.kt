@@ -36,6 +36,9 @@ object WuOsStore : StoreHost {
 
     override val selfNightWhy = AutoUpdate.WUOS_SELF
 
+    /** The owner's share and save tools are WuOS's. */
+    override val ownerTools = true
+
     override fun storeIntent(context: Context): Intent = OwnAppActivity.intent(context, OwnApp.STORE)
 
     override val notificationIcon = R.drawable.ic_launcher_monochrome

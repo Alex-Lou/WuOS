@@ -42,6 +42,9 @@ object WuStoreSide : StoreHost {
 
     override val selfNightWhy = "Wu Store ne se remplace jamais tout seul la nuit : sa mise à jour se fait depuis sa page."
 
+    /** No owner's tools in Wu Store on its own. */
+    override val ownerTools = false
+
     override fun storeIntent(context: Context): Intent =
         Intent(context, WuStoreActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 

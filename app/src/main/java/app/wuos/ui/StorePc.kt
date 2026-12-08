@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.apps.Catalog
 import app.wuos.apps.InstallFlow
+import app.wuos.apps.OwnerTools
 import app.wuos.apps.Store
 import app.wuos.apps.StoreModel
 
@@ -64,6 +65,7 @@ internal fun StorePcPage(store: StoreModel, onBack: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Header("WuLink (PC)", onBack)
+        val setup = store.wulinkUrl == Store.WULINK_SETUP
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -75,6 +77,11 @@ internal fun StorePcPage(store: StoreModel, onBack: () -> Unit) {
             StoreBox {
                 Text(store.wulinkUrl, color = Wu.text, fontFamily = Fonts.mono, fontSize = 13.sp)
                 WideButton("Copier le lien") { copy(context, store.wulinkUrl) }
+                // The owner: share or copy each file's link (the installer, and the lone .exe).
+                if (store.ownerTools) {
+                    if (setup) OwnerLinkRow(store, "WuLink-Setup.exe", Store.WULINK_SETUP)
+                    OwnerLinkRow(store, "WuLink.exe", Store.WULINK_EXE)
+                }
             }
             store.wulinkVersions?.takeIf { it.isNotEmpty() }?.let { list ->
                 MonoLabel("Versions précédentes", Modifier.padding(start = 4.dp))
@@ -84,6 +91,9 @@ internal fun StorePcPage(store: StoreModel, onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(v.label, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 Text(listOfNotNull(InstallFlow.bytes(v.size), day(v.date)).joinToString(" · "), color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp)
+                            }
+                            if (store.ownerTools) Box(Modifier.padding(end = 8.dp)) {
+                                OwnerMenu(store, null, OwnerTools.forPast("WuLink", Store.WULINK_FOLDER, v))
                             }
                             Text(
                                 "Copier", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
@@ -95,6 +105,15 @@ internal fun StorePcPage(store: StoreModel, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** One WuLink file: its name, and the owner's « ⋯ » (share or copy its link). */
+@Composable
+private fun OwnerLinkRow(store: StoreModel, file: String, url: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(file, color = Wu.text2, fontFamily = Fonts.mono, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        OwnerMenu(store, null, OwnerTools.Target("WuLink", if ("Setup" in file) "installeur" else "PC", url, null, null))
     }
 }
 

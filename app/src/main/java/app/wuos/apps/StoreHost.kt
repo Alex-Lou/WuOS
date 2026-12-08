@@ -36,6 +36,12 @@ interface StoreHost {
     /** Why this app is never updated at night, as the store's log says it. */
     val selfNightWhy: String
 
+    /**
+     * The owner's tools (share a build's link, save its APK in Downloads):
+     * only in WuOS, never in Wu Store on its own.
+     */
+    val ownerTools: Boolean get() = false
+
     /** What the morning's notification opens: the store. */
     fun storeIntent(context: Context): Intent
 
