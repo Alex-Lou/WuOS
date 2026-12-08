@@ -75,7 +75,7 @@ import app.wuos.apps.OwnApp
  * Dictaphone, Galerie, Dessins and Télécommande are not here: each opens in its own window
  * ([OwnAppActivity], its own entry in Android's recent apps).
  */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Passwords }
+private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Passwords, Tower }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -321,6 +321,7 @@ class MainActivity : ComponentActivity() {
                             screen == Screen.Labyrinth -> screen = Screen.Security
                             screen == Screen.Report -> screen = Screen.Security
                             screen == Screen.Security -> screen = securityFrom
+                            screen == Screen.Tower -> screen = Screen.Settings
                             screen == Screen.Messages && model.phone.threadWith.isNotEmpty() -> model.phone.close()
                             screen != Screen.Home -> screen = Screen.Home
                             // On the home screen of the phone, Back stays here.
@@ -444,7 +445,9 @@ class MainActivity : ComponentActivity() {
                                     onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
                                     onSecurity = { securityFrom = Screen.Settings; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
                                     onApps = { appsStart = null; screen = Screen.Apps },
+                                    onTower = { screen = Screen.Tower },
                                 )
+                                Screen.Tower -> app.wuos.ui.TowerScreen(onBack = { screen = Screen.Settings })
                                 Screen.Customize -> key(customizeStart) { CustomizeScreen(model, start = customizeStart, onBack = { customizeStart = null; screen = customizeFrom }) }
                                 Screen.Security -> DashScreen(
                                     model.security, dashTab, { dashTab = it }, onBack = { screen = securityFrom },

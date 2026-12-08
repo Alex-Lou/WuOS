@@ -78,7 +78,7 @@ import kotlinx.coroutines.withContext
  * the hidden apps, and the tidying up at the bottom.
  */
 @Composable
-fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit, onSecurity: () -> Unit = {}, onApps: () -> Unit = {}) {
+fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit, onCustomize: () -> Unit, onSecurity: () -> Unit = {}, onApps: () -> Unit = {}, onTower: () -> Unit = {}) {
     val prefs = model.prefs
     val set = model::updatePrefs
 
@@ -128,6 +128,8 @@ fun SettingsScreen(model: WuModel, onBack: () -> Unit, onBecomeHome: () -> Unit,
                     }
                 }
                 at("backup").let { f -> BackupSettings(model, f.open, f.toggle) }
+                // Which build of WuPad and WuOS goes to whom (behind the fingerprint).
+                TowerEntry(onTower)
                 HiddenApps(model, at("hidden"))
                 Tidying(model, at("tidy"))
                 at("health").let { f -> app.wuos.system.HealthJournal(f.open, f.toggle) }

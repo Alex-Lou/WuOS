@@ -3,6 +3,7 @@ package app.wupad
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -243,7 +246,7 @@ private fun Home(enabled: Boolean, chosen: Boolean, updateAsked: androidx.compos
     }
     LifecycleResumeEffect(Unit) {
         scope.launch {
-            update = Updater.newer()
+            update = Updater.newer(context)
             val u = update
             // From the notification, or back from Android's « Autoriser » page: carry on by itself.
             if (u != null && (updateAsked.value || (needsAllow && Updater.allowed(context)))) { updateAsked.value = false; go(u) }
@@ -277,7 +280,16 @@ private fun Home(enabled: Boolean, chosen: Boolean, updateAsked: androidx.compos
         Line("Revenir à mon ancien clavier", Color(0xFFFCA5A5)) { Setup.openPicker(context) }
         Hint("Dans la fenêtre qui s'ouvre, coche ton ancien clavier (Gboard, Clavier Samsung…). WuPad reste installé, tu peux revenir quand tu veux. Pour l'enlever tout à fait : désinstalle WuPad, rien ne reste.")
         Section("À propos")
-        Hint("WuPad ${BuildConfig.VERSION_NAME} · le clavier de WuOS. Ce que tu tapes ne quitte jamais ton téléphone ; WuPad ne va sur Internet que pour voir s'il y a une nouvelle version et la liste des kaomoji.\nDictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0. Kaomoji : kaomoji-collection, licence MIT.")
+        // Hidden: a long press switches between the family's versions and « test » (the owner's newest).
+        var test by remember { mutableStateOf(Updater.followsTest(context)) }
+        Hint("WuPad ${BuildConfig.VERSION_NAME}${if (test) " (versions de test)" else ""} · le clavier de WuOS. Ce que tu tapes ne quitte jamais ton téléphone ; WuPad ne va sur Internet que pour voir s'il y a une nouvelle version et la liste des kaomoji.\nDictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0. Kaomoji : kaomoji-collection, licence MIT.", Modifier.pointerInput(Unit) {
+            detectTapGestures(onLongPress = {
+                test = !test
+                Updater.setFollowsTest(context, test)
+                Toast.makeText(context, if (test) "WuPad suit les versions de test" else "WuPad suit les versions de la famille", Toast.LENGTH_SHORT).show()
+                scope.launch { update = Updater.newer(context) }
+            })
+        })
     }
 }
 
@@ -431,7 +443,7 @@ private fun Title(text: String) = Text(text, color = Wu.text, fontFamily = Fonts
 private fun Body(text: String, color: Color = Wu.text2) = Text(text, color = color, fontFamily = Fonts.body, fontSize = 17.sp, lineHeight = 25.sp)
 
 @Composable
-private fun Hint(text: String) = Text(text, color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp)
+private fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, color = Wu.muted, fontFamily = Fonts.body, fontSize = 14.sp, lineHeight = 20.sp, modifier = modifier)
 
 @Composable
 private fun Small(text: String) = Text(text, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))

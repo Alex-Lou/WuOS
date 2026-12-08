@@ -25,6 +25,8 @@ val shareKeyboard by tasks.registering(Sync::class) {
             "app/wuos/system/CrashJournal.kt",
             "app/wuos/home/Prefs.kt",
             "app/wuos/home/JsonStore.kt",
+            // Our server's channel files (which build to take): the same reading as WuOS's « Tour de contrôle ».
+            "app/wuos/update/Channel.kt",
         )
         into("java")
     }

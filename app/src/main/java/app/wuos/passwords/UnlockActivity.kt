@@ -19,7 +19,7 @@ import app.wuos.dash.Journal
 /**
  * Android's fingerprint window (or the phone's code), then:
  *  - from the autofill service: the chosen login handed back to Android, which fills the form;
- *  - from WuOS's « Mots de passe »: just « unlocked » (RESULT_OK).
+ *  - from WuOS's « Mots de passe » (or « Tour de contrôle », [EXTRA_ALWAYS]): just « unlocked » (RESULT_OK).
  * The Keystore itself then opens the passwords for 5 minutes ([Keychain]).
  * In the autofill process: nothing here can stop WuOS's home.
  */
@@ -32,7 +32,8 @@ class UnlockActivity : Activity() {
         if (!keychain.deviceSecure()) { finishWith(RESULT_CANCELED, null); return }
         // The Keystore may take a moment (the first time, it makes the key): never on the main thread.
         background {
-            val already = runCatching { keychain.isUnlocked() }.getOrDefault(false)
+            // [EXTRA_ALWAYS] (« Tour de contrôle »): asked each time, the vault's 5 minutes don't count.
+            val already = !intent.getBooleanExtra(EXTRA_ALWAYS, false) && runCatching { keychain.isUnlocked() }.getOrDefault(false)
             runOnUiThread { if (!isFinishing && !isDestroyed) { if (already) done() else ask() } }
         }
     }
@@ -42,7 +43,7 @@ class UnlockActivity : Activity() {
     private fun ask() {
         val login = intent.getStringExtra(EXTRA_LOGIN)
         val title = "Déverrouiller WuOS"
-        val sub = if (login != null) "Remplir votre mot de passe" else "Ouvrir vos mots de passe"
+        val sub = intent.getStringExtra(EXTRA_WHY) ?: if (login != null) "Remplir votre mot de passe" else "Ouvrir vos mots de passe"
         if (Build.VERSION.SDK_INT >= 29) {
             val prompt = BiometricPrompt.Builder(this).setTitle(title).setSubtitle(sub).apply {
                 if (Build.VERSION.SDK_INT >= 30) setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
@@ -109,6 +110,10 @@ class UnlockActivity : Activity() {
         const val EXTRA_LOGIN = "app.wuos.passwords.LOGIN"
         const val EXTRA_USER = "app.wuos.passwords.USER"
         const val EXTRA_PASS = "app.wuos.passwords.PASS"
+        /** Always ask (not « already unlocked » by the passwords' 5 minutes). */
+        const val EXTRA_ALWAYS = "app.wuos.passwords.ALWAYS"
+        /** The window's second line, when it isn't about the passwords. */
+        const val EXTRA_WHY = "app.wuos.passwords.WHY"
         private const val CONFIRM = 7
         private const val WAIT_MS = 5_000L
     }

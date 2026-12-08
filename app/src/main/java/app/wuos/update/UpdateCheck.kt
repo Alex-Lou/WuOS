@@ -44,7 +44,8 @@ object UpdateCheck {
      * what the home's pill shows.
      */
     suspend fun latest(context: Context): Release? {
-        val release = Catalog.latestRelease(context, "WuOS", "WuOS", "v", """\.apk$""")
+        // The « test » channel: every build of WuOS (its only user is the owner), and the builds brought back.
+        val release = Catalog.latestRelease(context, "WuOS", "WuOS", "v", """\.apk$""", file = Channel.TEST)
         if (release != null) {
             last = release
             if (!release.remembered) lastAt = System.currentTimeMillis()

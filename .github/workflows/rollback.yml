@@ -1,0 +1,58 @@
+name: Roll back to a build
+
+# Brings back an older build without uninstalling anything: its commit
+# (from our server's <app>/builds/<build>.json) is rebuilt by android.yml with
+# a new, higher build number, published as a new build (rollbackOf: <build>),
+# then sent to the channel asked. Started from WuOS's « Tour de contrôle ».
+#
+# Why through android.yml: its run number is the build number every phone
+# compares; this workflow's own run number starts at 1 and would go backwards.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: 'App'
+        type: choice
+        options: [wupad, wuos]
+        required: true
+      build:
+        description: 'The good build to bring back'
+        type: string
+        required: true
+      channel:
+        description: 'Channel'
+        type: choice
+        options: [famille, test]
+        default: famille
+
+permissions:
+  actions: write
+  contents: read
+  issues: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Find its commit and rebuild it
+        env:
+          APP: ${{ inputs.app }}
+          BUILD: ${{ inputs.build }}
+          CHANNEL: ${{ inputs.channel }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$BUILD" in ''|0*|*[!0-9]*) echo "::error::build « $BUILD » is not a build number"; exit 1 ;; esac
+          if ! curl -fsS -H 'Cache-Control: no-cache' "https://apps.memocat.fr/$APP/builds/$BUILD.json" -o build.json; then
+            echo "::error::$APP build $BUILD is not on our server (only builds sent since the channels began can come back)"; exit 1
+          fi
+          commit=$(jq -r '.commit // empty' build.json)
+          case "$commit" in ''|*[!0-9a-f]*) echo "::error::builds/$BUILD.json has no commit"; exit 1 ;; esac
+          gh api "repos/$GITHUB_REPOSITORY/commits/$commit" --jq .sha > /dev/null || { echo "::error::commit $commit not found"; exit 1; }
+          # Never back to a build marked « à réparer ».
+          bad=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --label bad-build --label "$APP-$BUILD" --json number --jq '.[].number')
+          if [ -n "$bad" ]; then echo "::error::$APP $BUILD is marked « à réparer » (#$bad)"; exit 1; fi
+          gh workflow run android.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" \
+            -f commit="$commit" -f only="$APP" -f rollback_of="$BUILD" -f channel="$CHANNEL"
+          echo "$APP : retour à la build $BUILD ($commit), reconstruite par « Android APK » puis envoyée à $CHANNEL" >> "$GITHUB_STEP_SUMMARY"

@@ -217,16 +217,19 @@ object Catalog {
     /**
      * The newest APK of an app, down a ladder, each step only if the one
      * before fails:
-     *  1. our server (latest.json in the app's folder);
+     *  1. our server (latest.json in the app's folder; [file] first when given,
+     *     e.g. WuOS's « test » channel, latest.json if it has none);
      *  2. GitHub's web pages (not counted in the API's 60 an hour);
      *  3. GitHub's API (also when the newest release is of another tag
      *     family: MemoCat and MemoChat share a repository);
      *  4. the last answer kept on the phone ([Release.remembered]).
      * A real answer is kept for step 4. Null if there is none at all.
      */
-    suspend fun latestRelease(context: Context, name: String, repo: String, tag: String, asset: String): Release? {
+    suspend fun latestRelease(context: Context, name: String, repo: String, tag: String, asset: String, file: String = LATEST): Release? {
         val key = "$repo $tag $asset"
-        val found = latestFromVps(folderOf(name))
+        val folder = folderOf(name)
+        val found = latestFromVps(folder, file)
+            ?: (if (file != LATEST) latestFromVps(folder) else null)
             ?: latestFromSite(repo, tag, asset)
             ?: releases(repo)?.let { latest(it, tag, asset) }
         if (found != null) {
@@ -236,10 +239,10 @@ object Catalog {
         return Known.load(context, key)?.copy(remembered = true)
     }
 
-    /** Step 1 alone: [folder]'s latest.json on our server (WuPad is only there). Null if it does not answer. */
-    suspend fun latestFromVps(folder: String): Release? = withContext(Dispatchers.IO) {
+    /** Step 1 alone: [folder]'s latest.json (or another channel [file]) on our server (WuPad is only there). Null if it does not answer. */
+    suspend fun latestFromVps(folder: String, file: String = LATEST): Release? = withContext(Dispatchers.IO) {
         runCatching {
-            val c = URL("$VPS/$folder/latest.json").openConnection() as HttpURLConnection
+            val c = URL("$VPS/$folder/$file").openConnection() as HttpURLConnection
             c.connectTimeout = VPS_TIMEOUT; c.readTimeout = VPS_TIMEOUT
             try {
                 if (c.responseCode != 200) null
@@ -249,6 +252,9 @@ object Catalog {
             }
         }.getOrNull()
     }
+
+    /** An app's file on our server for everyone (« famille », see [app.wuos.update.Channel]). */
+    private const val LATEST = "latest.json"
 
     /** Our server is near: if it does not answer quickly, it is not there (yet). */
     private const val VPS_TIMEOUT = 4000

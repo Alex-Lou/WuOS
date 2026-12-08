@@ -13,6 +13,10 @@
 #       Needs $ssh_cmd and $to (as the workflows set them).
 set -euo pipefail
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# rsync to our server, tried again while another copy runs there.
+send() { bash "$here/rsync-retry.sh" "$@"; }
+
 key_of() { [ "$1" = exe ] && echo exe || echo apk; }
 
 sidecar() {
@@ -28,7 +32,7 @@ publish() {
   local folder=$1 prefix=$2 ext=$3 vfmt=${4:-}
   local base="https://apps.memocat.fr/$folder" work listing files f n line date version
   work=$(mktemp -d)
-  listing=$(rsync -e "$ssh_cmd" --list-only "$to:$folder/")
+  listing=$(send --list-only "$to:$folder/")
   files=$(printf '%s\n' "$listing" | awk '{print $NF}' | grep -E "^$prefix-[0-9]+\.$ext\$" | sort -t- -k2 -n -r | head -n 3 || true)
   : > "$work/lines"
   for f in $files; do
@@ -42,12 +46,12 @@ publish() {
     line=$(printf '%s\n' "$listing" | awk -v f="$f" '$NF == f {print $3 "T" $4 "Z"}' | tr / - | head -n 1)
     version=""; [ -z "$vfmt" ] || version=$(printf "$vfmt" "$n")
     sidecar "$work/file" "$f" "$version" "$n" "$line" > "$work/$f.json"
-    rsync -e "$ssh_cmd" "$work/$f.json" "$to:$folder/$f.json" || echo "::warning::$folder/$f.json not sent"
+    send "$work/$f.json" "$to:$folder/$f.json" || echo "::warning::$folder/$f.json not sent"
     cat "$work/$f.json" >> "$work/lines"
   done
   jq -s 'sort_by(-.build)' "$work/lines" > "$work/versions.json"
   cat "$work/versions.json"
-  rsync -e "$ssh_cmd" "$work/versions.json" "$to:$folder/versions.json"
+  send "$work/versions.json" "$to:$folder/versions.json"
   rm -rf "$work"
 }
 

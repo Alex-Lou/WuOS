@@ -1,0 +1,106 @@
+name: Promote a build
+
+# Sends a build already on our server to a channel: « famille » (the app's
+# latest.json: what Anya's WuPad reads) or « test » (channels/test.json).
+# Started from WuOS's « Tour de contrôle » (or by hand in Actions).
+#
+#   not_before  optional time (ISO, e.g. 2026-12-08T21:00:00+01:00): phones do
+#               not offer or install it before then
+#   mode        notifié: as before (a notification, one touch);
+#               silencieux: installed quietly, screen off, no notification
+#               unless Android insists
+#   force       send it even if it is marked « à réparer » (an open issue with
+#               the labels bad-build and <app>-<build>)
+#
+# The change is kept in <app>/channels/<channel>-history.json.
+# See .github/scripts/apps-server.sh for the server's files.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: 'App'
+        type: choice
+        options: [wupad, wuos]
+        required: true
+      build:
+        description: 'Build number'
+        type: string
+        required: true
+      channel:
+        description: 'Channel'
+        type: choice
+        options: [famille, test]
+        default: famille
+      not_before:
+        description: 'Not before (ISO time, optional)'
+        type: string
+        required: false
+        default: ''
+      mode:
+        description: 'How phones get it'
+        type: choice
+        options: [notifié, silencieux]
+        default: notifié
+      force:
+        description: 'Even if marked « à réparer »'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: promote-${{ inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Check the build
+        id: check
+        env:
+          APP: ${{ inputs.app }}
+          BUILD: ${{ inputs.build }}
+          NOT_BEFORE: ${{ inputs.not_before }}
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$BUILD" in ''|0*|*[!0-9]*) echo "::error::build « $BUILD » is not a build number"; exit 1 ;; esac
+          nb=""
+          if [ -n "$NOT_BEFORE" ]; then
+            nb=$(date -u -d "$NOT_BEFORE" +%Y-%m-%dT%H:%M:%SZ) || { echo "::error::not_before « $NOT_BEFORE » is not a time"; exit 1; }
+          fi
+          echo "not_before=$nb" >> "$GITHUB_OUTPUT"
+          # Marked « à réparer »: an open issue with both labels.
+          bad=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --label bad-build --label "$APP-$BUILD" --json number,title --jq '.[] | "#\(.number) \(.title)"')
+          if [ -n "$bad" ]; then
+            if [ "$FORCE" = true ]; then
+              echo "::warning::$APP $BUILD is marked « à réparer », sent anyway (force): $bad"
+            else
+              echo "::error::$APP $BUILD is marked « à réparer »: $bad. Close the issue, or use force."
+              exit 1
+            fi
+          fi
+
+      - name: Send to the channel
+        env:
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+          APP: ${{ inputs.app }}
+          BUILD: ${{ inputs.build }}
+          CHANNEL: ${{ inputs.channel }}
+          NOT_BEFORE: ${{ steps.check.outputs.not_before }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          source .github/scripts/apps-server.sh
+          server_open || { echo "::error::cannot reach our server without its secrets"; exit 1; }
+          promote "$APP" "$BUILD" "$CHANNEL" "$NOT_BEFORE" "$MODE" promote
+          server_close
+          echo "$APP build $BUILD → $CHANNEL${NOT_BEFORE:+, pas avant $NOT_BEFORE}, $MODE" >> "$GITHUB_STEP_SUMMARY"

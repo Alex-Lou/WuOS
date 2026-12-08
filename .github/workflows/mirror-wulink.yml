@@ -111,23 +111,23 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
           printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          export ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           to=deploy-apps@memocat.fr
           # Sent as a folder: rsync creates wulink/ on the first run.
-          rsync -e "$ssh_cmd" -r out/exe/ "$to:wulink/"
+          bash .github/scripts/rsync-retry.sh -r out/exe/ "$to:wulink/"
           if [ -n "$setup_only" ]; then
             rm -f ~/.ssh/apps
             echo "WuLink-Setup.exe of build $n mirrored"
             exit 0
           fi
-          rsync -e "$ssh_cmd" latest.json "$to:wulink/latest.json"
+          bash .github/scripts/rsync-retry.sh latest.json "$to:wulink/latest.json"
           # Older exes: all but the last 3 go (a failure here only warns).
-          old=$(rsync -e "$ssh_cmd" --list-only "$to:wulink/" | awk '{print $NF}' | grep -E '^WuLink-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -3 || true)
+          old=$(bash .github/scripts/rsync-retry.sh --list-only "$to:wulink/" | awk '{print $NF}' | grep -E '^WuLink-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -3 || true)
           if [ -n "$old" ]; then
             mkdir -p empty
             args=()
             for f in $old; do args+=(--include="$f" --include="$f.json"); done
-            rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wulink/" || echo "::warning::old WuLink exes not removed: $old"
+            bash .github/scripts/rsync-retry.sh -r --delete "${args[@]}" --exclude='*' empty/ "$to:wulink/" || echo "::warning::old WuLink exes not removed: $old"
           fi
           rm -f ~/.ssh/apps
           echo "mirrored=1" >> "$GITHUB_OUTPUT"

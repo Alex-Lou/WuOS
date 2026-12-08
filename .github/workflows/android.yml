@@ -1,9 +1,15 @@
 name: Android APK
 
-# Tests, builds and signs the APK on every push. From the default branch it
-# is published as the latest release (the app's "Nouvelle version" button
-# points there); from another branch, as a
-# pre-release to test.
+# Tests, builds and signs WuOS and WuPad on every push. From the default branch
+# WuOS is published as the latest GitHub release, and both go to our server
+# (apps.memocat.fr) as a new build in the « test » channel
+# (.github/scripts/apps-server.sh). Only promote.yml sends a WuPad to the
+# family (its latest.json): a push never reaches Anya's phone by itself.
+# From another branch, WuOS is a pre-release to test.
+#
+# Also started by rollback.yml (workflow_dispatch): an older commit rebuilt
+# with this run's number, so it installs over what phones have (nothing is
+# uninstalled); then sent to the channel asked.
 #
 # Always signed with the same key (repository secrets), so each APK installs
 # over the previous one and nothing is lost. Without the key, no APK.
@@ -12,13 +18,31 @@ on:
     paths-ignore:
       - 'README.md'
   workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Commit to build (empty: this branch). For rollback.yml.'
+        required: false
+        default: ''
+      only:
+        description: 'Build only this app: wuos or wupad (empty: both)'
+        required: false
+        default: ''
+      rollback_of:
+        description: 'The build this one brings back (rollback.yml)'
+        required: false
+        default: ''
+      channel:
+        description: 'Then send it to this channel: famille or test (empty: test only)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # A rollback never cancels a push's build, nor the other way round.
+  group: android-${{ github.ref }}-${{ inputs.commit || 'latest' }}
+  cancel-in-progress: ${{ !inputs.commit }}
 
 jobs:
   apk:
@@ -35,7 +59,33 @@ jobs:
             exit 1
           fi
 
+      - name: Read what to build
+        id: what
+        env:
+          COMMIT: ${{ inputs.commit }}
+          ONLY: ${{ inputs.only }}
+          ROLLBACK_OF: ${{ inputs.rollback_of }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          case "$COMMIT" in ''|[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;; *) echo "::error::commit « $COMMIT » is not a commit id"; exit 1 ;; esac
+          case "$COMMIT" in *[!0-9a-f]*) echo "::error::commit « $COMMIT » is not a commit id"; exit 1 ;; esac
+          case "$ONLY" in ''|both) wuos=1; wupad=1 ;; wuos) wuos=1; wupad= ;; wupad) wuos=; wupad=1 ;; *) echo "::error::only: wuos or wupad"; exit 1 ;; esac
+          case "$ROLLBACK_OF" in ''|[1-9]*) ;; *) echo "::error::rollback_of: a build number"; exit 1 ;; esac
+          case "$ROLLBACK_OF" in *[!0-9]*) echo "::error::rollback_of: a build number"; exit 1 ;; esac
+          case "$CHANNEL" in ''|famille|test) ;; *) echo "::error::channel: famille or test"; exit 1 ;; esac
+          if [ -n "$CHANNEL" ] && [ "$ONLY" != wuos ] && [ "$ONLY" != wupad ]; then echo "::error::channel needs only=wuos or wupad"; exit 1; fi
+          { echo "wuos=$wuos"; echo "wupad=$wupad"; } >> "$GITHUB_OUTPUT"
+
+      # The code to build (an older commit for a rollback) …
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+
+      # … and always today's scripts (an older commit may not have them).
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+          sparse-checkout: .github/scripts
 
       - uses: actions/setup-java@v4
         with:
@@ -52,19 +102,30 @@ jobs:
           key: robolectric-${{ hashFiles('app/build.gradle.kts') }}-sdk34
           restore-keys: robolectric-
 
-      # The run number is the build number: versionCode, and what the app
-      # compares with the latest release to offer updates.
+      # The run number is the build number: versionCode, and what the apps
+      # compare with our server's to offer updates. A rollback is built the same
+      # way (a new, higher number); its tests already passed when it was new.
       - name: Test and build the release APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           WUOS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           WUOS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          COMMIT: ${{ inputs.commit }}
+          WUOS: ${{ steps.what.outputs.wuos }}
+          WUPAD: ${{ steps.what.outputs.wupad }}
         run: |
           export WUOS_KEYSTORE="$RUNNER_TEMP/release.jks"
           echo "$KEYSTORE_B64" | base64 -d > "$WUOS_KEYSTORE"
+          if [ -n "$COMMIT" ]; then
+            tasks=""
+            [ -n "$WUOS" ] && tasks="$tasks :app:assembleRelease"
+            [ -n "$WUPAD" ] && tasks="$tasks :wupad:assembleRelease"
+          else
+            tasks="testDebugUnitTest assembleRelease"
+          fi
           # Maven Central sometimes answers 429 (too many requests): retry.
           for attempt in 1 2 3; do
-            ./gradlew --no-daemon testDebugUnitTest assembleRelease -PbuildNumber=${{ github.run_number }} && break
+            ./gradlew --no-daemon $tasks -PbuildNumber=${{ github.run_number }} && break
             [ "$attempt" = 3 ] && exit 1
             echo "Attempt $attempt failed, retrying in 30 s"; sleep 30
           done
@@ -72,18 +133,26 @@ jobs:
 
       - name: Check the APK
         id: apk
+        env:
+          WUOS: ${{ steps.what.outputs.wuos }}
+          WUPAD: ${{ steps.what.outputs.wupad }}
+          ROLLBACK_OF: ${{ inputs.rollback_of }}
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
-          test -f "$apk" || { echo "::error::signed release APK not found"; exit 1; }
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          "$tools/apksigner" verify --print-certs "$apk"
-          cp "$apk" WuOS.apk
+          if [ -n "$WUOS" ]; then
+            apk=app/build/outputs/apk/release/app-release.apk
+            test -f "$apk" || { echo "::error::signed release APK not found"; exit 1; }
+            "$tools/apksigner" verify --print-certs "$apk"
+            cp "$apk" WuOS.apk
+          fi
           # WuPad (wupad/: the keyboard on its own), signed with the same key. Never attached to
           # WuOS's GitHub release (WuOS would take any .apk there for itself): our server only.
-          pad=wupad/build/outputs/apk/release/wupad-release.apk
-          test -f "$pad" || { echo "::error::signed WuPad APK not found"; exit 1; }
-          "$tools/apksigner" verify --print-certs "$pad"
-          cp "$pad" WuPad.apk
+          if [ -n "$WUPAD" ]; then
+            pad=wupad/build/outputs/apk/release/wupad-release.apk
+            test -f "$pad" || { echo "::error::signed WuPad APK not found"; exit 1; }
+            "$tools/apksigner" verify --print-certs "$pad"
+            cp "$pad" WuPad.apk
+          fi
           # The version people see (version.properties): MAJOR.MINOR.PATCH, PATCH = builds since this MINOR began.
           # The tag keeps « -build.N »: what every WuOS compares to offer an update.
           n=${{ github.run_number }}
@@ -91,81 +160,63 @@ jobs:
           since=$(grep -E '^since=' version.properties | cut -d= -f2); patch=$(( n > since ? n - since : 0 ))
           echo "version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
           echo "tag=v$major.$minor.$patch-build.$n" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # What the build brings, in one line (its commit's title), for « Tour de contrôle ».
+          title=$(git log -1 --format=%s | tr -d '\r\n' | cut -c1-200)
+          [ -n "$ROLLBACK_OF" ] && title="Retour à la build $ROLLBACK_OF · $title"
+          printf 'notes=%s\n' "$title" >> "$GITHUB_OUTPUT"
 
       - name: Publish the release
+        if: steps.what.outputs.wuos == '1'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
           name: WuOS ${{ steps.apk.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.apk.outputs.commit }}
           prerelease: ${{ github.ref_name != github.event.repository.default_branch }}
           make_latest: ${{ github.ref_name == github.event.repository.default_branch }}
           files: WuOS.apk
           body: |
-            WuOS ${{ steps.apk.outputs.version }} (build ${{ github.run_number }}) depuis `${{ github.ref_name }}` @ `${{ github.sha }}`.
+            WuOS ${{ steps.apk.outputs.version }} (build ${{ github.run_number }}) depuis `${{ github.ref_name }}` @ `${{ steps.apk.outputs.commit }}`.
             S'installe par-dessus la version existante ; tes tiroirs sont gardés.
 
       # Our server (apps.memocat.fr, MemoCat's VPS): phones ask it first.
-      # The deploy key only writes into /srv/apps (rrsync): relative paths.
-      # The APK first, then latest.json (a phone never sees a version whose
-      # file has not arrived), then the list of our apps. The last 3 APKs
-      # are kept, each with a sidecar <apk>.json, listed in versions.json
-      # (Wu Store's history). Without the two secrets, nothing is sent (GitHub still has it).
+      # Each build goes to <app>/builds/ and becomes the « test » channel
+      # (channels/test.json): the owner's WuOS and test WuPad follow it.
+      # « famille » (latest.json) is promote.yml's, except for WuOS, whose only
+      # user is the owner: every build is its latest.json too.
+      # See .github/scripts/apps-server.sh. Without the two secrets, nothing is sent.
       - name: Send to our server
         if: github.ref_name == github.event.repository.default_branch
         env:
           DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
           HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+          WUOS: ${{ steps.what.outputs.wuos }}
+          WUPAD: ${{ steps.what.outputs.wupad }}
+          ONLY: ${{ inputs.only }}
+          COMMIT: ${{ inputs.commit }}
+          ROLLBACK_OF: ${{ inputs.rollback_of }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          BUILT: ${{ steps.apk.outputs.commit }}
+          NOTES: ${{ steps.apk.outputs.notes }}
+          N: ${{ github.run_number }}
         run: |
-          if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ]; then
-            echo "::warning::APPS_DEPLOY_KEY or APPS_HOST_KEY missing: not sent to apps.memocat.fr"
-            exit 0
+          # The scripts' own tests first: a broken script never touches the server.
+          bash ci/.github/scripts/apps-server-test.sh > /dev/null || { echo "::error::apps-server-test.sh failed: nothing sent"; exit 1; }
+          source ci/.github/scripts/apps-server.sh
+          server_open || exit 0
+          # The list of our apps (today's, never an older commit's).
+          if [ -z "$COMMIT" ]; then put catalog.json "$to:catalog.json"; fi
+          if [ -n "$WUOS" ]; then
+            publish_build wuos WuOS.apk "$N" "$VERSION" "$BUILT" "$NOTES" "$ROLLBACK_OF"
+            [ "$CHANNEL" = famille ] && [ "$ONLY" = wuos ] || promote wuos "$N" famille "" "" build
           fi
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
-          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
-          to=deploy-apps@memocat.fr
-          n=${{ github.run_number }}
-          apk="WuOS-$n.apk"
-          mkdir -p out/apk && cp WuOS.apk "out/apk/$apk"
-          sha=$(sha256sum "out/apk/$apk" | cut -d' ' -f1)
-          size=$(stat -c%s "out/apk/$apk")
-          printf '{ "version": "%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "${{ steps.apk.outputs.version }}" "$n" "$apk" "$sha" "$size" > out/latest.json
-          cat out/latest.json
-          # Its line in the history (sent with the APK), for Wu Store's « Versions précédentes ».
-          bash .github/scripts/versions.sh sidecar "out/apk/$apk" "$apk" "${{ steps.apk.outputs.version }}" "$n" > "out/apk/$apk.json"
-          # Sent as a folder: rsync creates wuos/ on the first run.
-          rsync -e "$ssh_cmd" -r out/apk/ "$to:wuos/"
-          rsync -e "$ssh_cmd" out/latest.json "$to:wuos/latest.json"
-          rsync -e "$ssh_cmd" catalog.json "$to:catalog.json"
-          # Older APKs: all but the last 3 go (a failure here only warns).
-          old=$(rsync -e "$ssh_cmd" --list-only "$to:wuos/" | awk '{print $NF}' | grep -E '^WuOS-[0-9]+\.apk$' | sort -t- -k2 -n | head -n -3 || true)
-          if [ -n "$old" ]; then
-            mkdir -p empty
-            args=()
-            for f in $old; do args+=(--include="$f" --include="$f.json"); done
-            rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wuos/" || echo "::warning::old APKs not removed: $old"
+          if [ -n "$WUPAD" ]; then
+            publish_build wupad WuPad.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF"
           fi
-          # The builds kept (versions.json, newest first), for Wu Store; a failure only warns.
-          export ssh_cmd to
-          bash .github/scripts/versions.sh publish wuos WuOS apk || echo "::warning::WuOS: versions.json not written"
-          # WuPad: its APK, a fixed link to send (WuPad.apk, always the newest), then its latest.json.
-          pad="WuPad-$n.apk"
-          rm -rf out-pad && mkdir -p out-pad/apk && cp WuPad.apk "out-pad/apk/$pad" && cp WuPad.apk out-pad/apk/WuPad.apk
-          psha=$(sha256sum "out-pad/apk/$pad" | cut -d' ' -f1)
-          psize=$(stat -c%s "out-pad/apk/$pad")
-          printf '{ "version": "1.0.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$pad" "$psha" "$psize" > out-pad/latest.json
-          cat out-pad/latest.json
-          bash .github/scripts/versions.sh sidecar "out-pad/apk/$pad" "$pad" "1.0.$n" "$n" > "out-pad/apk/$pad.json"
-          rsync -e "$ssh_cmd" -r out-pad/apk/ "$to:wupad/"
-          rsync -e "$ssh_cmd" out-pad/latest.json "$to:wupad/latest.json"
-          old=$(rsync -e "$ssh_cmd" --list-only "$to:wupad/" | awk '{print $NF}' | grep -E '^WuPad-[0-9]+\.apk$' | sort -t- -k2 -n | head -n -3 || true)
-          if [ -n "$old" ]; then
-            mkdir -p empty
-            args=()
-            for f in $old; do args+=(--include="$f" --include="$f.json"); done
-            rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wupad/" || echo "::warning::old WuPad APKs not removed: $old"
+          # A rollback: then sent where it was asked (the build is already « test »).
+          if [ -n "$CHANNEL" ] && [ "$CHANNEL" != test ]; then
+            promote "$ONLY" "$N" "$CHANNEL" "" "" rollback
           fi
-          bash .github/scripts/versions.sh publish wupad WuPad apk "1.0.%s" || echo "::warning::WuPad: versions.json not written"
-          rm -f ~/.ssh/apps
+          server_close
