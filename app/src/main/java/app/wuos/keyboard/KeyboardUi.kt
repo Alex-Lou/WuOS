@@ -198,7 +198,9 @@ class KeyboardState {
 }
 
 /** A row of keys (the band of the words proposed is always above them). */
-private val ROW = 55.5.dp
+private val ROW = Sizing.ROW.dp
+/** The sizes in use (portrait's by default; landscape's inside KeyboardUi, from the window's current configuration). */
+private val LocalDims = androidx.compose.runtime.compositionLocalOf { Sizing.PORTRAIT }
 private val GAP_X = 4.dp
 private val GAP_Y = 5.dp
 /** Round keys (almost pebbles). */
@@ -212,9 +214,9 @@ private const val SLIDE_MS = 60L
  * or pastes a copy. That strip is the keys' own (nothing is drawn in it), the band a little shorter:
  * the keyboard keeps its height.
  */
-private val REACH = 8.dp
-/** The band above the keys (with [REACH], the 48 dp it always had). */
-private val BAND = 40.dp
+private val REACH = Sizing.REACH.dp
+/** The band above the keys in portrait (with [REACH], the 48 dp it always had); landscape shrinks it, see [Sizing]. */
+private val BAND = Sizing.BAND.dp
 
 /** A finger on the keyboard. */
 private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
@@ -257,20 +259,28 @@ private class Drop(val x: Float, val y: Float, val start: Long, val key: Keys.Pl
 @Composable
 fun KeyboardUi(typist: Typist, state: KeyboardState) {
     val look = keyLook(state.style, colours = state.colours, own = state.own)
-    Column(Modifier.fillMaxWidth().drawBehind { keyboardBackground(look) }.navigationBarsPadding().padding(horizontal = 3.dp).padding(top = 6.dp, bottom = 4.dp)) {
-        val proposal = state.proposal
-        val clips = state.clips
+    // The window's current size: turning the phone recomposes with the new one, nothing restarts.
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val rowCount = Keys.rows(state.page, state.layout, state.globe).size
+    val proposal = state.proposal
+    val clips = state.clips
+    val showing = !state.tuning && !state.emojis && (proposal != null || state.kaomoji != null || clips.isNotEmpty())
+    val dims = Sizing.of(cfg.screenWidthDp > cfg.screenHeightDp, cfg.screenHeightDp.toFloat(), rowCount, showing)
+    val band = dims.band.dp
+    androidx.compose.runtime.CompositionLocalProvider(LocalDims provides dims) {
+    Column(Modifier.fillMaxWidth().drawBehind { keyboardBackground(look) }.navigationBarsPadding().padding(horizontal = 3.dp).padding(top = (dims.pad * 0.6f).dp, bottom = (dims.pad * 0.4f).dp)) {
         when {
             // The settings take the band's and the keys' place, at their height: the app never jumps.
-            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(BAND + REACH + ROW * Keys.rows(state.page, state.layout, state.globe).size))
+            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(band + dims.reach.dp + dims.row.dp * rowCount))
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
             state.kaomoji != null -> KaomojiBar(state.kaomoji!!, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
-            // Nothing to show: the band stays (empty), so the keyboard never changes height and the app never jumps.
-            else -> Box(Modifier.fillMaxWidth().height(BAND))
+            // Nothing to show: the band stays (empty; none at all in landscape), so the keyboard never changes height while typing.
+            else -> Box(Modifier.fillMaxWidth().height(band))
         }
-        if (state.tuning) Unit else if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state, reach = REACH)
+        if (state.tuning) Unit else if (state.emojis) EmojiPanel(typist, state) else KeysArea(typist, state, reach = dims.reach.dp)
+    }
     }
 }
 
@@ -285,6 +295,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     val measurer = rememberTextMeasurer(cacheSize = 96)
     var size by remember { mutableStateOf(IntSize.Zero) }
     val rows = only ?: Keys.rows(state.page, state.layout, state.globe)
+    val ROW = LocalDims.current.row.dp
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
@@ -945,8 +956,12 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
     val mine = keyLook(state.style, colours = state.colours, own = state.own).accents
     val lit = mine?.get(0) ?: Wu.teal
     val halo = mine?.get(1) ?: Wu.cyan
+    val dims = LocalDims.current
+    val ROW = dims.row.dp
+    val flat = dims !== Sizing.PORTRAIT
+    val tabs = if (flat) 30.dp else 40.dp
     Column {
-        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(tabs).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             families.forEachIndexed { i, (name, _) ->
                 val on = i == inView
                 Box(
@@ -963,7 +978,8 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
             }
         }
         // Bigger than the letters' rows: 7 by line, large, and a taller panel to look through.
-        LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(ROW * 4.2f - 40.dp), state = grid) {
+        // Landscape: more, smaller cells and a grid sized so the whole panel is as tall as the keys would be.
+        LazyVerticalGrid(GridCells.Fixed(if (flat) 14 else 7), Modifier.fillMaxWidth().height(if (flat) (dims.row * 4 + dims.reach).dp - tabs - ROW else ROW * 4.2f - 40.dp), state = grid) {
             fun header(name: String) = item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(name, color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
             }
@@ -996,6 +1012,7 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
 @Composable
 private fun SmallKey(label: String, modifier: Modifier, onClick: () -> Unit) {
     val view = LocalView.current
+    val ROW = LocalDims.current.row.dp
     Box(
         modifier
             .fillMaxWidth()
@@ -1602,7 +1619,7 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
     val view = LocalView.current
     val typed = p.typed + p.after
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(BAND - 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(LocalDims.current.band.dp - 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1635,7 +1652,7 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
 private fun KaomojiBar(offer: Kaomoji.Offer, typist: Typist) {
     val view = LocalView.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(BAND - 4.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(LocalDims.current.band.dp - 4.dp)
             .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1666,7 +1683,7 @@ data class ClipItem(val id: Long, val preview: String)
 private fun ClipBar(clips: List<ClipItem>, typist: Typist) {
     val view = LocalView.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(BAND - 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp).padding(top = 4.dp).height(LocalDims.current.band.dp - 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         clips.forEachIndexed { i, c ->
