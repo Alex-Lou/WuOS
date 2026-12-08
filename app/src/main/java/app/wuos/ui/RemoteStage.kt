@@ -71,8 +71,8 @@ private fun ScreenStage(remote: Remote, link: Remote.Link, onExit: () -> Unit) {
         if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
         if (game) GameScreen(remote, link, onExit = { remote.game(false) })
         else {
-            // While typing, the strip above the keyboard is all the picture's.
-            if (!WindowInsets.isImeVisible) ScreenOverlay(remote, link, ask, onExit, Modifier.align(Alignment.TopEnd))
+            // While typing, only the small ⋯ stays (the picture keeps all its height); it opens a short row of shortcuts.
+            ScreenOverlay(remote, link, ask, onExit, WindowInsets.isImeVisible, Modifier.align(Alignment.TopEnd))
             PcKeyboard(remote, link, ask)
         }
     }
@@ -85,17 +85,25 @@ private fun ScreenStage(remote: Remote, link: Remote.Link, onExit: () -> Unit) {
  * rest of the picture stays the trackpad.
  */
 @Composable
-private fun ScreenOverlay(remote: Remote, link: Remote.Link, ask: KeyboardAsk, onExit: () -> Unit, modifier: Modifier) {
+private fun ScreenOverlay(remote: Remote, link: Remote.Link, ask: KeyboardAsk, onExit: () -> Unit, typing: Boolean, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     var used by remember { mutableIntStateOf(0) }
     var mouse by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    // The keyboard coming or going starts afresh: folded.
+    LaunchedEffect(typing) { open = false }
     LaunchedEffect(open, used, mouse, editing) { if (open && !mouse && !editing) { delay(BAR_MS); open = false } }
     /** Each touch on the bar keeps it unfolded a while longer. */
     fun tap(action: () -> Unit): () -> Unit = { used++; action() }
     Box(modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(8.dp)) {
         if (!open) Floating("⋯") { open = true }
-        else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        else if (typing) {
+            // Keyboard up: one thin row over the picture; the buttons never take the focus, so the keyboard stays.
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                remote.shortcuts.forEach { s -> Floating(s.label, tap { remote.shortcut(link, s) }) }
+                Floating("⌨", tap { ask.close() })
+            }
+        } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Floating(gameLabel(false), tap { remote.game(true) })
             remote.shortcuts.forEach { s -> Floating(s.label, tap { remote.shortcut(link, s) }) }
             Floating("✎", tap { editing = true })
