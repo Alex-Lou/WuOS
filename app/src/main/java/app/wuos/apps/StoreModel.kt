@@ -158,8 +158,9 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
     // ------------------------------------------------------------ reading
 
     /** Our apps, then this app (WuOS), then those only on our server (WuPad): [StoreHost.cards]. */
+    // In the owner's WuOS, Anya's standalone Wu Store isn't offered (WuOS has its own Store).
     private fun items(ours: List<FamilyApp>): List<Item> =
-        StoreHost.cards(ours, FamilyApp(host.selfName, self, null, "WuOS", desc = host.selfDesc), host.serverOnly).map { (a, k) -> Item(a, k) }
+        StoreHost.cards(if (host.ownerTools) ours.filter { it.pkg != Family.WUSTORE } else ours, FamilyApp(host.selfName, self, null, "WuOS", desc = host.selfDesc), host.serverOnly).map { (a, k) -> Item(a, k) }
 
     fun item(pkg: String): Item? = items.firstOrNull { it.pkg == pkg }
 

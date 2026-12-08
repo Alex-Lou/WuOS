@@ -79,7 +79,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var want by mutableStateOf<Want?>(null)
 
     /** Our apps: those built into WuOS, plus the online list ([Catalog]). */
-    var ours by mutableStateOf(Family.apps)
+    // Anya's standalone Wu Store is not one of the owner's apps here (WuOS has its own Store).
+    var ours by mutableStateOf(Family.apps.filter { it.pkg != Family.WUSTORE })
         private set
 
     /** The newest APK of each of our apps, by package, when GitHub told us. */
@@ -365,7 +366,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             Catalog.fetch(app)?.let { online ->
                 val merged = Catalog.merge(Family.apps, online)
                 merged.filter { it.iconUrl != null }.forEach { Catalog.downloadIcon(app, it) } // before showing them
-                ours = merged
+                ours = merged.filter { it.pkg != Family.WUSTORE }
             }
             val found = mutableMapOf<String, Release>()
             for (a in ours.filter { it.tag != null }) {
