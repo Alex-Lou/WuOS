@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.widget.Toast
+import app.wuos.apps.UpdateQueue
 import app.wuos.apps.InstallFlow
 import app.wuos.apps.InstallSteps
 import app.wuos.apps.Catalog
@@ -204,6 +205,16 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /** « Tout mettre à jour » is going on (a « not installed » then stops it instead of passing). */
     private var inRun = false
+
+    /** The run goes past a failure by itself (the home's pill), keeping [run] for its summary. */
+    private var skipping = false
+    private var run: UpdateQueue.Run? = null
+
+    /** « 1.3.0 → 1.4.2 » for the chooser of the home's pill. */
+    fun updateLine(pkg: String): String {
+        val from = runCatching { getApplication<Application>().packageManager.getPackageInfo(pkg, 0).versionName }.getOrNull()
+        return InstallFlow.versions(from, InstallFlow.version(releases[pkg]?.tag))
+    }
 
     /** When Android last answered about one of ours: the next one waits [MIN_GAP_MS] after it. */
     private var lastResultAt = 0L
@@ -396,14 +407,17 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      * once Android has finished with the one before (installed, refused or
      * cancelled), so its screens never pile up.
      */
-    fun installAll(context: Context, pkgs: List<String>) {
-        val todo = pkgs.filter { it !in installing && it !in waiting }
+    fun installAll(context: Context, pkgs: List<String>, skipFailures: Boolean = false) {
+        val todo = UpdateQueue.order(pkgs, context.packageName).filter { it !in installing && it !in waiting }
         if (todo.isEmpty()) return
         if (!Installer.allowed(context)) {
             install(context, todo.first()) // asks for the permission first
             return
         }
         inRun = true
+        // From the home's pill: a failure is passed over, and a summary closes the run.
+        skipping = skipFailures
+        run = if (skipFailures) UpdateQueue.Run(todo.size) else null
         stopped = null
         waiting = waiting + todo.drop(1)
         install(context, todo.first())
@@ -446,9 +460,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (done) waitForScan(pkg)
             else Journal.info(app, "Mise à jour", "$pkg étapes : ${steps.timeline()}")
         }
+        if (inRun && skipping) run = run?.record(pkg, done)
         if (!done) {
             Journal.warn(app, "Mise à jour", "$pkg : pas installée (${if (ok) "version inchangée" else "annulée ou refusée"})")
-            if (inRun) {
+            if (inRun && !skipping) {
                 stopped = pkg
                 say(pkg, "${nameOf(pkg)} n'est pas installée. Dans Nos apps : Réessayer, ou Passer à la suite.")
                 return
@@ -492,7 +507,13 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      */
     private fun next() {
         if (installing.isNotEmpty() || settling || stopped != null) return
-        if (waiting.isEmpty()) { inRun = false; return }
+        if (waiting.isEmpty()) {
+            inRun = false
+            run?.let { r -> UpdateQueue.summary(r, ::nameOf)?.let { say("", it) } }
+            run = null
+            skipping = false
+            return
+        }
         settling = true
         viewModelScope.launch {
             while (true) {

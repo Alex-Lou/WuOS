@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -394,4 +397,105 @@ val BrushIcon: ImageVector by lazy {
 fun rememberOnScreen(): Boolean {
     val state by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     return state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+}
+
+/**
+ * « Mise à jour de N applications »: touched, it updates them all one after
+ * the other; the « ▸ » at its end (own 40 dp target) opens the chooser. One
+ * update only: no arrow, the pill opens Applications as before.
+ */
+@Composable
+fun UpdatesPill(model: WuModel, going: String?, behind: Int, onOpenDrawers: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var choosing by remember { mutableStateOf(false) }
+    val pending = model.ours.map { it.pkg }.filter { it in model.updates && it !in model.installing && it !in model.waiting }
+    val several = going == null && pending.size > 1
+    val shape = CircleShape
+    Row(
+        modifier
+            .pulse(going != null)
+            .clip(shape)
+            .border(1.dp, Wu.teal.copy(alpha = 0.5f), shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            going ?: ("↓  " + if (behind == 1) "Mise à jour d'une application" else "Mise à jour de $behind applications"),
+            color = Wu.teal,
+            fontFamily = Fonts.body,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            modifier = Modifier
+                .press { if (several) model.installAll(context, pending, skipFailures = true) else onOpenDrawers() }
+                .padding(start = 12.dp, end = if (several) 4.dp else 12.dp, top = 12.dp, bottom = 12.dp),
+        )
+        if (several) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clickable(onClickLabel = "Choisir les applications à mettre à jour", role = Role.Button) { choosing = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("▸", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+        }
+    }
+    if (choosing && several) UpdatesChooser(model, pending, onClose = { choosing = false })
+    else if (choosing) choosing = false
+}
+
+/** The compact chooser: each app with an update, ticked by default; « Mettre à jour la sélection » or one row's « Mettre à jour ». */
+@Composable
+private fun UpdatesChooser(model: WuModel, pending: List<String>, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var off by remember { mutableStateOf(setOf<String>()) }
+    val picked = pending.filter { it !in off }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Wu.elev1)
+                .border(1.dp, Wu.line, RoundedCornerShape(20.dp))
+                .padding(vertical = 12.dp),
+        ) {
+            Text("Mises à jour", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                pending.forEach { pkg ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(
+                            checked = pkg !in off,
+                            onCheckedChange = { off = if (it) off - pkg else off + pkg },
+                            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = Wu.teal, checkmarkColor = Wu.onTeal, uncheckedColor = Wu.text2),
+                        )
+                        model.ours.firstOrNull { it.pkg == pkg }?.let { FamilyIcon(it, 30.dp) }
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(model.nameOf(pkg), color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1)
+                            Text(model.updateLine(pkg), color = Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp, maxLines = 1)
+                        }
+                        Text(
+                            "Mettre à jour", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                            modifier = Modifier
+                                .press { onClose(); model.installAll(context, listOf(pkg), skipFailures = true) }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text("Fermer", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, modifier = Modifier.press(onClick = onClose).padding(horizontal = 12.dp, vertical = 12.dp))
+                Text(
+                    "Mettre à jour la sélection", color = Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                    modifier = Modifier
+                        .alpha(if (picked.isEmpty()) 0.4f else 1f)
+                        .press { if (picked.isNotEmpty()) { onClose(); model.installAll(context, picked, skipFailures = true) } }
+                        .clip(CircleShape).background(Wu.teal)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
 }

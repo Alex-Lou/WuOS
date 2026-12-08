@@ -309,21 +309,7 @@ fun HomeScreen(
         // Updates going on: said here too, breathing, until the last one is in.
         val going = updatesInProgress(model, LocalContext.current.packageName)
         if (behind > 0 || going != null) {
-            val n = behind
-            Text(
-                going ?: ("↓  " + if (n == 1) "Mise à jour d'une application" else "Mise à jour de $n applications"),
-                color = Wu.teal,
-                fontFamily = Fonts.body,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .padding(start = 20.dp, top = 8.dp)
-                    .pulse(going != null)
-                    .press(onClick = onOpenDrawers)
-                    .clip(CircleShape)
-                    .border(1.dp, Wu.teal.copy(alpha = 0.5f), CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            UpdatesPill(model, going, behind, onOpenDrawers, Modifier.padding(start = 20.dp, top = 8.dp))
         }
         SearchButton("Apps, web…", Modifier.padding(horizontal = 16.dp).padding(top = 14.dp), onClick = onSearch)
 
