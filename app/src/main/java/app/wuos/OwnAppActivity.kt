@@ -37,8 +37,10 @@ import app.wuos.ui.GalleryScreen
 import app.wuos.ui.MailScreen
 import app.wuos.ui.ProvideLook
 import app.wuos.ui.RemoteScreen
+import app.wuos.ui.SettingsWindow
 import app.wuos.ui.StoreScreen
 import app.wuos.ui.VoiceScreen
+import app.wuos.ui.WuModel
 import app.wuos.ui.WuWindow
 import app.wuos.ui.applyLook
 
@@ -48,7 +50,9 @@ import app.wuos.ui.applyLook
  * with its name and icon. One window per app, kept: its address (wuos://app/mail)
  * makes Android bring the same one back when it is opened again (a « document »,
  * see the manifest). Same look as the home ([WuWindow], [ProvideLook]), read from
- * Personnaliser's file: nothing of the home's [app.wuos.ui.WuModel] starts here.
+ * Personnaliser's file: nothing of the home's [app.wuos.ui.WuModel] starts here,
+ * except for Réglages ([OwnApp.SETTINGS]), which shows and changes the home's own
+ * settings: it shares the home's model ([WuModel.shared], same process).
  * Back closes it (the home shows again); it stays in the recent apps.
  */
 class OwnAppActivity : ComponentActivity() {
@@ -68,6 +72,9 @@ class OwnAppActivity : ComponentActivity() {
 
     private val keep: Keep by viewModels()
     private lateinit var own: OwnApp
+
+    /** Réglages only: the home's own model (made by the first of the two to ask, never twice). */
+    private val model by lazy { WuModel.shared(application) }
 
     /** Personnaliser's choices (theme, fonts, text size), read again each time the window comes back. */
     private var prefs by mutableStateOf(Prefs())
@@ -92,7 +99,8 @@ class OwnAppActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             WuWindow(window) {
-                ProvideLook(prefs) {
+                // Réglages: the home's settings live, as they change (Personnaliser inside it).
+                ProvideLook(if (own == OwnApp.SETTINGS) model.prefs else prefs) {
                     // Back closes the window, back to the home (the screen's own Back, if any, comes first).
                     val back = { finish() }
                     BackHandler { back() }
@@ -106,6 +114,7 @@ class OwnAppActivity : ComponentActivity() {
                         OwnApp.DRAWINGS -> DrawingsScreen(onBack = back)
                         OwnApp.REMOTE -> RemoteScreen(keep.remote, onBack = back)
                         OwnApp.STORE -> StoreScreen(keep.store, onBack = back, appIcon = { pkg, size -> AppIcon(pkg, size, badge = false) })
+                        OwnApp.SETTINGS -> SettingsWindow(model, onClose = back)
                     }
                 }
             }
@@ -124,7 +133,8 @@ class OwnAppActivity : ComponentActivity() {
         if (!::own.isInitialized) return
         app.wuos.mail.MailPush.start(this, who)
         // Its look, before the first frame; and again back from the recent apps (changed in Personnaliser meanwhile?).
-        look()
+        // Réglages has the home's model instead, whose settings are always the latest.
+        if (own != OwnApp.SETTINGS) look()
     }
 
     override fun onResume() {
@@ -135,10 +145,14 @@ class OwnAppActivity : ComponentActivity() {
         if (::own.isInitialized && own == OwnApp.STORE) keep.store.resumed()
     }
 
-    /** Wu Store: Android's windows over it (install, the phone's scan) are steps of its install card. */
+    /**
+     * Wu Store: Android's windows over it (install, the phone's scan) are steps of its install card.
+     * Réglages: WuOS in front, as the home tells it (an update started here waits for it).
+     */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (::own.isInitialized && own == OwnApp.STORE) keep.store.focus(hasFocus)
+        if (::own.isInitialized && own == OwnApp.SETTINGS) model.setFront(who, hasFocus)
     }
 
     override fun onPause() {
@@ -148,6 +162,8 @@ class OwnAppActivity : ComponentActivity() {
 
     override fun onStop() {
         if (::own.isInitialized) app.wuos.mail.MailPush.stop(who)
+        // Réglages out of sight: surely no longer in front, even if its « focus lost » never came.
+        if (::own.isInitialized && own == OwnApp.SETTINGS) model.setFront(who, false)
         super.onStop()
     }
 

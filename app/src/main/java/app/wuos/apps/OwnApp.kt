@@ -10,10 +10,14 @@ import app.wuos.R
  * (wuos://app/mail), [pkg] is its tile's in the drawers ([Family]), [label] and
  * [icon] what the recent apps show (the same as its tile).
  *
+ * Réglages ([SETTINGS]) is one too: it has no tile ([pkg] null), the home's
+ * gear and the panel's open it. It shares the home's
+ * model ([app.wuos.ui.WuModel.shared]), as both change the same settings.
+ *
  * Téléphone, Messages, Contacts, Mots de passe and Dash still open inside the
  * home (they share its state); each can move here later with an entry of its own.
  */
-enum class OwnApp(val id: String, val pkg: String, val label: String, @DrawableRes val icon: Int) {
+enum class OwnApp(val id: String, val pkg: String?, val label: String, @DrawableRes val icon: Int) {
     MAIL("mail", Family.MAIL, "Mail", R.drawable.ic_mail),
     AGENDA("agenda", Family.AGENDA, "Agenda", R.drawable.ic_agenda),
     CALC("calc", Family.CALC, "Calculatrice", R.drawable.ic_calc),
@@ -22,7 +26,8 @@ enum class OwnApp(val id: String, val pkg: String, val label: String, @DrawableR
     CAMERA("camera", Family.CAMERA, "Appareil photo", R.drawable.ic_camera),
     DRAWINGS("drawings", Family.DRAWINGS, "Dessins", R.drawable.ic_drawings),
     REMOTE("remote", Family.REMOTE, "Télécommande", R.drawable.ic_remote),
-    STORE("store", Family.STORE, "Wu Store", R.drawable.ic_store);
+    STORE("store", Family.STORE, "Wu Store", R.drawable.ic_store),
+    SETTINGS("settings", null, "Réglages", R.drawable.ic_settings);
 
     /** Its window's address: Android keeps one window per address, and brings it back when opened again. */
     val uri: String get() = PREFIX + id
@@ -31,7 +36,7 @@ enum class OwnApp(val id: String, val pkg: String, val label: String, @DrawableR
         const val PREFIX = "wuos://app/"
 
         /** The one whose tile is [pkg], or null (an installed app, or a screen still inside the home). */
-        fun ofPkg(pkg: String?): OwnApp? = entries.firstOrNull { it.pkg == pkg }
+        fun ofPkg(pkg: String?): OwnApp? = if (pkg == null) null else entries.firstOrNull { it.pkg == pkg }
 
         /** The one a window's address names, or null (anything else: that window just closes). */
         fun ofUri(uri: String?): OwnApp? {

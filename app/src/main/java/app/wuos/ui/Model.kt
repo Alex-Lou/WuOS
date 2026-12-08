@@ -153,7 +153,8 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * WuOS's window in front (no screen of Android or of the phone's maker over
-     * it): told by [app.wuos.MainActivity]. The next update waits for it.
+     * it): told by [app.wuos.MainActivity], and by Réglages' window while it is
+     * the one in front ([app.wuos.OwnAppActivity]). The next update waits for it.
      */
     val front = kotlinx.coroutines.flow.MutableStateFlow(false)
 
@@ -161,9 +162,18 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     var inFront by mutableStateOf(false)
         private set
 
-    fun setFront(on: Boolean) {
-        front.value = on
-        inFront = on
+    /** The windows of WuOS that have the focus now (the home, Réglages): in front while one of them has it. */
+    private var focused = emptySet<String>()
+
+    /**
+     * [who] got or lost the focus. Kept per window: going from the home to Réglages, Android
+     * may tell the new one's « focus » before the old one's « lost », which must not win.
+     */
+    fun setFront(who: String, on: Boolean) {
+        focused = if (on) focused + who else focused - who
+        val any = focused.isNotEmpty()
+        front.value = any
+        inFront = any
     }
 
     /** One of ours not installed during « Tout mettre à jour » (cancelled, refused): the queue waits for « Réessayer » or « Passer ». */
@@ -762,4 +772,19 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun isInstalled(pkg: String?) = pkg != null && apps.any { it.pkg == pkg }
+
+    companion object {
+        /** Kept for the whole run of WuOS's process: never cleared, like the home itself. */
+        private val keeper = object : androidx.lifecycle.ViewModelStoreOwner {
+            override val viewModelStore = androidx.lifecycle.ViewModelStore()
+        }
+
+        /**
+         * The one model of WuOS's process, shared by the home ([app.wuos.MainActivity]) and
+         * Réglages' window ([app.wuos.OwnAppActivity]): both show and change the same apps,
+         * layout and settings, saved once. Only on the main thread (as any screen).
+         */
+        fun shared(app: Application): WuModel =
+            androidx.lifecycle.ViewModelProvider(keeper, androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app))[WuModel::class.java]
+    }
 }

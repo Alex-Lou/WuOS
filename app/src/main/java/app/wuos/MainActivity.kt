@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,7 +60,6 @@ import app.wuos.ui.DrawerSheet
 import app.wuos.ui.StoreSheet
 import app.wuos.ui.DrawersScreen
 import app.wuos.ui.HomeScreen
-import app.wuos.ui.SettingsScreen
 import app.wuos.ui.Splash
 import app.wuos.ui.Wu
 import app.wuos.ui.LiveScene
@@ -71,11 +69,12 @@ import app.wuos.ui.ProvideLook
 import app.wuos.apps.OwnApp
 
 /**
- * What is on screen: the home, the drawers, or the settings. Mail, Agenda, Calculatrice,
- * Dictaphone, Galerie, Dessins and Télécommande are not here: each opens in its own window
- * ([OwnAppActivity], its own entry in Android's recent apps).
+ * What is on screen: the home, the drawers, or a screen the home opens. Réglages, Mail, Agenda,
+ * Calculatrice, Dictaphone, Galerie, Dessins and Télécommande are not here: each opens in its
+ * own window ([OwnAppActivity], its own entry in Android's recent apps). Personnaliser, Dash
+ * and Applications are both: here when the home opens them, in Réglages' window from there.
  */
-private enum class Screen { Home, Drawers, Settings, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Passwords, Tower }
+private enum class Screen { Home, Drawers, Customize, Security, Labyrinth, Report, Phone, Messages, Contacts, Apps, Passwords }
 
 /** The sheet open over it, if any. */
 private sealed interface Sheet {
@@ -86,7 +85,8 @@ private sealed interface Sheet {
 }
 
 class MainActivity : ComponentActivity() {
-    private val model: WuModel by viewModels()
+    /** Shared with Réglages' window ([OwnAppActivity]): one model for the whole of WuOS. */
+    private val model: WuModel by lazy { WuModel.shared(application) }
 
     /** Bumped each time the Home button brings WuOS back: the screen goes back to the home. */
     private var homePresses by mutableIntStateOf(0)
@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
     /** In front or not (an installer's or a scan's window over WuOS): the updates wait for it. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!rescue) model.setFront(hasFocus)
+        if (!rescue) model.setFront(WHO, hasFocus)
     }
 
     /** WuOS crashed twice in a few minutes ([Safety]): only the rescue screen, and Home opens Android's. */
@@ -288,12 +288,8 @@ class MainActivity : ComponentActivity() {
                     }
                     // The card "En faire l'accueil" on the home, until "Plus tard" (asked again at the next start).
                     var later by rememberSaveable { mutableStateOf(false) }
-                    // Personnaliser goes back where it was opened from (the home or the settings).
-                    var customizeFrom by rememberSaveable { mutableStateOf(Screen.Home) }
                     // The category Personnaliser opens on (the keyboard's, from the keyboard), then none.
                     var customizeStart by remember { mutableStateOf<String?>(null) }
-                    // The security console too (from its widget on the home, or from the settings).
-                    var securityFrom by rememberSaveable { mutableStateOf(Screen.Home) }
                     // Dash's tab (kept when coming back from the labyrinth or the report).
                     var dashTab by rememberSaveable { mutableStateOf(DashTab.OVERVIEW) }
 
@@ -305,10 +301,10 @@ class MainActivity : ComponentActivity() {
                         when (want) {
                             WuModel.Want.PHONE -> screen = Screen.Phone
                             WuModel.Want.MESSAGES -> { model.phone.close(); screen = Screen.Messages }
-                            WuModel.Want.SECURITY -> { securityFrom = Screen.Home; dashTab = DashTab.OVERVIEW; screen = Screen.Security }
+                            WuModel.Want.SECURITY -> { dashTab = DashTab.OVERVIEW; screen = Screen.Security }
                             WuModel.Want.CONTACTS -> screen = Screen.Contacts
                             WuModel.Want.PASSWORDS -> screen = Screen.Passwords
-                            WuModel.Want.KEYBOARD -> { customizeStart = "keyboard"; customizeFrom = Screen.Home; screen = Screen.Customize }
+                            WuModel.Want.KEYBOARD -> { customizeStart = "keyboard"; screen = Screen.Customize }
                             // A conversation already open in the store (OpenThread): shown as it is.
                             WuModel.Want.CONVERSATION -> screen = Screen.Messages
                         }
@@ -317,11 +313,8 @@ class MainActivity : ComponentActivity() {
                     BackHandler(enabled = !splash && (screen != Screen.Home || query.isNotEmpty() || isHome)) {
                         when {
                             query.isNotEmpty() -> query = ""
-                            screen == Screen.Customize -> screen = customizeFrom
                             screen == Screen.Labyrinth -> screen = Screen.Security
                             screen == Screen.Report -> screen = Screen.Security
-                            screen == Screen.Security -> screen = securityFrom
-                            screen == Screen.Tower -> screen = Screen.Settings
                             screen == Screen.Messages && model.phone.threadWith.isNotEmpty() -> model.phone.close()
                             screen != Screen.Home -> screen = Screen.Home
                             // On the home screen of the phone, Back stays here.
@@ -430,27 +423,20 @@ class MainActivity : ComponentActivity() {
                                     model,
                                     onOpenDrawers = { query = ""; screen = Screen.Drawers },
                                     onSearch = { query = ""; typing = true; screen = Screen.Drawers },
-                                    onSettings = { query = ""; screen = Screen.Settings },
-                                    onCustomize = { query = ""; customizeFrom = Screen.Home; screen = Screen.Customize },
+                                    // Réglages: its own window, kept in the recent apps.
+                                    onSettings = { query = ""; OwnAppActivity.open(context, OwnApp.SETTINGS) },
+                                    onCustomize = { query = ""; screen = Screen.Customize },
                                     onAppMenu = { sheet = Sheet.App(it) },
                                     onBecomeHome = if (isHome || later) null else askBecomeHome,
                                     onLater = { later = true },
-                                    onSecurity = { query = ""; securityFrom = Screen.Home; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
+                                    onSecurity = { query = ""; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
                                     onPullDown = { panelOpen = true },
                                     curtains = homeCurtains,
                                   )
                                 }
-                                Screen.Settings -> SettingsScreen(
-                                    model, onBack = { screen = Screen.Home }, onBecomeHome = askBecomeHome,
-                                    onCustomize = { customizeFrom = Screen.Settings; screen = Screen.Customize },
-                                    onSecurity = { securityFrom = Screen.Settings; dashTab = DashTab.MEMOCAT; screen = Screen.Security },
-                                    onApps = { appsStart = null; screen = Screen.Apps },
-                                    onTower = { screen = Screen.Tower },
-                                )
-                                Screen.Tower -> app.wuos.ui.TowerScreen(onBack = { screen = Screen.Settings })
-                                Screen.Customize -> key(customizeStart) { CustomizeScreen(model, start = customizeStart, onBack = { customizeStart = null; screen = customizeFrom }) }
+                                Screen.Customize -> key(customizeStart) { CustomizeScreen(model, start = customizeStart, onBack = { customizeStart = null; screen = Screen.Home }) }
                                 Screen.Security -> DashScreen(
-                                    model.security, dashTab, { dashTab = it }, onBack = { screen = securityFrom },
+                                    model.security, dashTab, { dashTab = it }, onBack = { screen = Screen.Home },
                                     onOpenLabyrinth = { screen = Screen.Labyrinth }, onOpenReport = { screen = Screen.Report },
                                 )
                                 Screen.Labyrinth -> SecurityLabyrinthScreen(model.security, onBack = { screen = Screen.Security })
@@ -460,7 +446,8 @@ class MainActivity : ComponentActivity() {
                                     screen = Screen.Messages
                                 }
                                 Screen.Messages -> MessagesScreen(model.phone, onBack = { model.phone.close(); screen = Screen.Home })
-                                Screen.Apps -> AppsScreen(model, appsStart, onBack = { screen = if (appsStart != null) Screen.Home else Screen.Settings })
+                                // From an app's menu (« Infos »), on its page: back to the home.
+                                Screen.Apps -> AppsScreen(model, appsStart, onBack = { screen = Screen.Home })
                                 Screen.Passwords -> app.wuos.ui.PasswordsScreen(
                                     // Sent by the guide: back to it (at its step), once the file is in or given up.
                                     onBack = { app.wuos.ui.Guide.comeBack(); screen = Screen.Home },
@@ -511,7 +498,7 @@ class MainActivity : ComponentActivity() {
                         BackHandler(enabled = panelOpen) { panelOpen = false }
                         if (panelOpen || panelShown) QuickPanel(
                             onClose = { panelOpen = false },
-                            onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
+                            onOpenSettings = { panelOpen = false; query = ""; OwnAppActivity.open(context, OwnApp.SETTINGS) },
                             curtain = panel,
                         )
                         // Installing or updating one of our apps: its screen over everything (drawn in WuOS's window,
