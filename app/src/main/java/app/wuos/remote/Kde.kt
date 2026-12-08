@@ -45,6 +45,8 @@ object Kde {
     const val STATE = "wulink.state"
     /** « Send me a whole picture now » (empty body): when the video starts or after an error. */
     const val KEYFRAME = "wulink.keyframe"
+    /** A text field took or lost the focus on the PC { on }: the phone's keyboard shows or hides. */
+    const val TEXT_FOCUS = "wulink.textfocus"
 
     /** The PC's game sound: we ask { on }, it answers { port, rate, channels } (same packet type both ways). */
     const val AUDIO = "wulink.audio"
@@ -60,7 +62,7 @@ object Kde {
     const val WHEEL_NOTCH = 4
 
     /** What we take from the PC, and what we send it. */
-    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO)
+    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO, TEXT_FOCUS)
     private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO, GAME_KEY, GAME_BUTTON, GAME_RELEASE, GAME_HELD)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
@@ -189,6 +191,9 @@ object Kde {
 
     /** WuLink's { on }: true or false; null if not said. */
     fun on(body: JsonObject): Boolean? = (body["on"] as? JsonPrimitive)?.booleanOrNull
+
+    /** WuLink's [TEXT_FOCUS]: is a text field focused on the PC? null if the packet is not that or says nothing. */
+    fun textFocus(p: Packet): Boolean? = if (p.type == TEXT_FOCUS) on(p.body) else null
 
     fun screen(body: JsonObject): ScreenOffer? {
         val port = body.int("port") ?: return null

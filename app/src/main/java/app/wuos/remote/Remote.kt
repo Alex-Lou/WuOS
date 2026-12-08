@@ -70,6 +70,10 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         var audio by mutableStateOf<Kde.AudioOffer?>(null); internal set
         /** WuLink on (true) or off (false); null: not WuLink (KDE Connect), no switch. */
         var on by mutableStateOf<Boolean?>(null); internal set
+        /** A text field is focused on the PC (WuLink says so): the phone's keyboard comes up. */
+        var textFocus by mutableStateOf(false); internal set
+        /** Where the phone keeps the PC's pointer (0 to 1), moved like a trackpad's; kept while linked. */
+        var cursor by mutableStateOf(Trackpad.CENTRE)
 
         internal val out = Channel<String>(Channel.UNLIMITED)
         internal fun send(line: String) { out.trySend(line) }
@@ -113,6 +117,15 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         private set
 
     fun game(on: Boolean) { game = on }
+
+    /** How far the cursor goes for a finger's slide on the picture (× the slide; kept). */
+    var gain by mutableStateOf(Trackpad.clampGain(prefs.getFloat("gain", Trackpad.GAIN)))
+        private set
+
+    fun gain(value: Float) {
+        gain = Trackpad.clampGain(value)
+        prefs.edit().putFloat("gain", gain).apply()
+    }
 
     /** The gamepad as set up (buttons, joystick keys, camera), kept as JSON. */
     var pad by mutableStateOf(PadStore.decode(prefs.getString("pad", null)))
@@ -303,6 +316,9 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     fun pointer(link: Link, x: Float, y: Float, action: String) =
         link.send(Kde.packet(Kde.POINTER, "x" to x, "y" to y, "action" to action))
 
+    /** The pointer to a place of the screen shown (0 to 1), nothing pressed (no action: a move). */
+    fun pointerTo(link: Link, x: Float, y: Float) = link.send(Kde.packet(Kde.POINTER, "x" to x, "y" to y))
+
     /** The video's own link: TLS to the port WuLink gave, only to the PC paired (its certificate). */
     suspend fun openScreen(link: Link, offer: Kde.ScreenOffer): SSLSocket = openPinned(link, offer.port, screens)
 
@@ -442,7 +458,8 @@ class Remote(context: Context, private val scope: CoroutineScope) {
                 Kde.RUN -> Kde.commands(p.body)?.let { link.commands = it }
                 Kde.SCREEN -> Kde.screen(p.body)?.let { link.screen = it }
                 Kde.AUDIO -> Kde.audio(p.body)?.let { link.audio = it }
-                Kde.STATE -> Kde.on(p.body)?.let { link.on = it; if (!it) { link.screen = null; link.audio = null } }
+                Kde.STATE -> Kde.on(p.body)?.let { link.on = it; if (!it) { link.screen = null; link.audio = null; link.textFocus = false } }
+                Kde.TEXT_FOCUS -> Kde.textFocus(p)?.let { link.textFocus = it }
                 Kde.PING -> note = "${link.name} te fait coucou"
             }
         }

@@ -1,5 +1,6 @@
 package app.wuos.ui
 
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -88,14 +90,23 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val link = remote.links.firstOrNull { it.id == chosen && it.paired }
     var full by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(RemoteTab.SCREEN) }
+    // On its side, « Écran » is the picture alone (the bars above would leave it a thumbnail).
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (!remote.wanted) {
         Off(remote, onBack)
         return
     }
     // A PC gone: not stuck in game mode for the next one.
     if (link == null && remote.game) SideEffect { remote.game(false) }
-    if (link != null && (full || remote.game)) {
-        RemoteFullScreen(remote, link, onExit = { full = false })
+    if (link != null && (full || remote.game || (landscape && tab == RemoteTab.SCREEN && link.on != false))) {
+        // ⛶ / 🎮 keep the phone on its side; otherwise ✕ or Back leave the PC, as ← does (the gamepad has its own ✕).
+        RemoteFullScreen(remote, link, locked = full || remote.game, onExit = {
+            when {
+                full -> full = false
+                !remote.game -> chosen = null
+            }
+        })
         return
     }
 
@@ -121,7 +132,7 @@ fun RemoteScreen(remote: Remote, onBack: () -> Unit) {
                     .background(Wu.danger.copy(alpha = 0.18f)).clickable { remote.problem = null }.padding(12.dp),
             )
         }
-        if (link == null) Computers(remote) { chosen = it } else Controls(remote, link) { full = true }
+        if (link == null) Computers(remote) { chosen = it } else Controls(remote, link, tab, { tab = it }) { full = true }
     }
 }
 
@@ -258,8 +269,7 @@ private fun Computers(remote: Remote, onChoose: (String) -> Unit) {
 // ------------------------------------------------------------ Controls --
 
 @Composable
-private fun Controls(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(RemoteTab.SCREEN) }
+private fun Controls(remote: Remote, link: Remote.Link, tab: RemoteTab, onTab: (RemoteTab) -> Unit, onFull: () -> Unit) {
     if (link.on == false) { Off(remote, link); return }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Wu.surface).padding(4.dp),
@@ -270,7 +280,7 @@ private fun Controls(remote: Remote, link: Remote.Link, onFull: () -> Unit) {
                 t.title, color = if (on) Wu.onTeal else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                 textAlign = TextAlign.Center, maxLines = 1,
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (on) Wu.teal else Color.Transparent)
-                    .clickable(role = Role.Tab) { tab = t }.padding(vertical = 9.dp),
+                    .clickable(role = Role.Tab) { onTab(t) }.padding(vertical = 9.dp),
             )
         }
     }

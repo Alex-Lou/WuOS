@@ -100,4 +100,18 @@ class KdeAudioTest {
         assertTrue(!Kde.tooLate(100))
         assertTrue(Kde.tooLate(120))
     }
+
+    @Test fun textFocusSaysOnOrOff() {
+        assertEquals(true, Kde.textFocus(Kde.parse("""{"id":1,"type":"wulink.textfocus","body":{"on":true}}""")!!))
+        assertEquals(false, Kde.textFocus(Kde.parse("""{"id":1,"type":"wulink.textfocus","body":{"on":false}}""")!!))
+        assertNull(Kde.textFocus(Kde.parse("""{"id":1,"type":"wulink.textfocus","body":{}}""")!!))
+        assertNull(Kde.textFocus(Kde.parse("""{"id":1,"type":"wulink.textfocus","body":{"on":"peut-être"}}""")!!))
+        assertNull(Kde.textFocus(Kde.parse("""{"id":1,"type":"wulink.state","body":{"on":true}}""")!!))
+        assertTrue(Kde.identity("a", "b", null).contains(Kde.TEXT_FOCUS))
+    }
+
+    @Test fun pointerMoveHasNoAction() {
+        val body = Json.parseToJsonElement(Kde.packet(Kde.POINTER, "x" to 0.25f, "y" to 0.75f)).jsonObject["body"]!!.jsonObject
+        assertEquals(setOf("x", "y"), body.keys)
+    }
 }
