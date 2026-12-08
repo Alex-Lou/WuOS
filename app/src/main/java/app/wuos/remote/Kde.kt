@@ -46,9 +46,12 @@ object Kde {
     /** « Send me a whole picture now » (empty body): when the video starts or after an error. */
     const val KEYFRAME = "wulink.keyframe"
 
+    /** The PC's game sound: we ask { on }, it answers { port, rate, channels } (same packet type both ways). */
+    const val AUDIO = "wulink.audio"
+
     /** What we take from the PC, and what we send it. */
-    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME)
+    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
@@ -172,6 +175,38 @@ object Kde {
         val h = body.int("height") ?: return null
         return if (port > 0 && w > 0 && h > 0) ScreenOffer(port, w, h) else null
     }
+
+    /** Where WuLink sends its sound: a port of its own (Opus, 20 ms packets). */
+    data class AudioOffer(val port: Int, val rate: Int, val channels: Int)
+
+    /** The PC's answer to « sound on »; null if it makes no sense (then no sound, no crash). */
+    fun audio(body: JsonObject): AudioOffer? {
+        val port = body.int("port") ?: return null
+        val rate = body.int("rate") ?: 48000
+        val channels = body.int("channels") ?: 2
+        return if (port in 1..65535 && rate in 8000..48000 && channels in 1..2) AudioOffer(port, rate, channels) else null
+    }
+
+    /** Opus's identification header (19 bytes), the first thing Android's decoder wants. */
+    fun opusHead(channels: Int, rate: Int): ByteArray {
+        val b = java.nio.ByteBuffer.allocate(19).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("OpusHead".toByteArray(Charsets.US_ASCII)).put(1).put(channels.toByte())
+        b.putShort(0).putInt(rate).putShort(0).put(0)
+        return b.array()
+    }
+
+    /** A time in nanoseconds as 8 little-endian bytes (the decoder's other two headers). */
+    fun nanos(ns: Long): ByteArray = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(ns).array()
+
+    /** Opus's rewind before the first sound: 80 ms. */
+    const val OPUS_PRE_ROLL_NS = 80_000_000L
+
+    /** How much sound waits unread (ms), judged from the bytes waiting and the usual size of a 20 ms packet. */
+    fun queuedMs(waitingBytes: Int, averagePacketBytes: Int): Int =
+        if (averagePacketBytes <= 0) 0 else (waitingBytes / averagePacketBytes) * 20
+
+    /** Behind by more than 100 ms: throw the waiting sound away to be live again. */
+    fun tooLate(queuedMs: Int): Boolean = queuedMs > 100
 
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.int(k: String) = (this[k] as? JsonPrimitive)?.let { it.intOrNull ?: it.contentOrNull?.toDoubleOrNull()?.toInt() }

@@ -63,3 +63,41 @@ class KdeTest {
         assertTrue(p.body.isEmpty())
     }
 }
+
+class KdeAudioTest {
+    private fun body(s: String) = Json.parseToJsonElement(s).jsonObject
+
+    @Test fun opusHeadIs19BytesInTheRightOrder() {
+        val h = Kde.opusHead(2, 48000)
+        assertEquals(19, h.size)
+        assertEquals("OpusHead", String(h, 0, 8, Charsets.US_ASCII))
+        assertEquals(1, h[8].toInt())
+        assertEquals(2, h[9].toInt())
+        assertEquals(0, h[10].toInt()); assertEquals(0, h[11].toInt()) // pre-skip
+        assertEquals(48000, (h[12].toInt() and 255) or ((h[13].toInt() and 255) shl 8) or ((h[14].toInt() and 255) shl 16) or ((h[15].toInt() and 255) shl 24))
+        assertEquals(0, h[16].toInt()); assertEquals(0, h[17].toInt()) // gain
+        assertEquals(0, h[18].toInt()) // mapping
+    }
+
+    @Test fun timesAreLittleEndian() {
+        assertEquals(List(8) { 0.toByte() }, Kde.nanos(0).toList())
+        val pre = Kde.nanos(Kde.OPUS_PRE_ROLL_NS)
+        assertEquals(8, pre.size)
+        assertEquals(0x00, pre[0].toInt()); assertEquals(0xB4, pre[1].toInt() and 255); assertEquals(0xC4, pre[2].toInt() and 255); assertEquals(0x04, pre[3].toInt())
+    }
+
+    @Test fun readsTheOffer() {
+        assertEquals(Kde.AudioOffer(5000, 48000, 2), Kde.audio(body("""{"port":5000,"rate":48000,"channels":2}""")))
+        assertEquals(Kde.AudioOffer(5000, 48000, 2), Kde.audio(body("""{"port":5000}""")))
+        assertNull(Kde.audio(body("""{"rate":48000}""")))
+        assertNull(Kde.audio(body("""{"port":0}""")))
+        assertNull(Kde.audio(body("""{"port":5000,"channels":6}""")))
+    }
+
+    @Test fun dropsOnlyWhenMoreThan100msWait() {
+        assertEquals(0, Kde.queuedMs(1000, 0))
+        assertEquals(100, Kde.queuedMs(1500, 300))
+        assertTrue(!Kde.tooLate(100))
+        assertTrue(Kde.tooLate(120))
+    }
+}

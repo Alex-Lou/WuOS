@@ -66,6 +66,8 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         var commands by mutableStateOf<List<Pair<String, String>>?>(null); internal set
         /** WuLink's answer to « show me the screen » (null: not yet, or not WuLink). */
         var screen by mutableStateOf<Kde.ScreenOffer?>(null); internal set
+        /** WuLink's answer to « send me the sound » (null: not yet, or an older WuLink). */
+        var audio by mutableStateOf<Kde.AudioOffer?>(null); internal set
         /** WuLink on (true) or off (false); null: not WuLink (KDE Connect), no switch. */
         var on by mutableStateOf<Boolean?>(null); internal set
 
@@ -92,6 +94,16 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         private set
     /** The PCs' screens being shown: closed at once on stop (a read waiting on them does not see a cancel). */
     private val screens = java.util.Collections.synchronizedSet(mutableSetOf<SSLSocket>())
+
+    /** The 🔊 button: PC sound on the phone while the screen is shown (kept; on at first). */
+    var sound by mutableStateOf(prefs.getBoolean("sound", true))
+        private set
+    private val audios = java.util.Collections.synchronizedSet(mutableSetOf<SSLSocket>())
+
+    fun sound(on: Boolean) {
+        sound = on
+        prefs.edit().putBoolean("sound", on).apply()
+    }
 
     /** ⏻: on (and linked again), or off for real (nothing left open). */
     fun power(on: Boolean) {
@@ -136,6 +148,25 @@ class Remote(context: Context, private val scope: CoroutineScope) {
 
     private fun closeScreens() {
         synchronized(screens) { screens.forEach { runCatching { it.close() } }; screens.clear() }
+        closeAudios()
+    }
+
+    private fun closeAudios() {
+        synchronized(audios) { audios.forEach { runCatching { it.close() } }; audios.clear() }
+    }
+
+    fun audioClosed(socket: SSLSocket) { audios.remove(socket) }
+
+    /** « Send me the sound »: the PC answers with a port (link.audio); an older one says nothing. */
+    fun watchAudio(link: Link) {
+        link.audio = null
+        link.send(Kde.packet(Kde.AUDIO, "on" to true))
+    }
+
+    fun stopAudio(link: Link) {
+        link.audio = null
+        link.send(Kde.packet(Kde.AUDIO, "on" to false))
+        closeAudios()
     }
 
     /** The screen's link is done with (ended or stopped). */
@@ -247,16 +278,21 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         link.send(Kde.packet(Kde.POINTER, "x" to x, "y" to y, "action" to action))
 
     /** The video's own link: TLS to the port WuLink gave, only to the PC paired (its certificate). */
-    suspend fun openScreen(link: Link, offer: Kde.ScreenOffer): SSLSocket = withContext(Dispatchers.IO) {
+    suspend fun openScreen(link: Link, offer: Kde.ScreenOffer): SSLSocket = openPinned(link, offer.port, screens)
+
+    /** The sound's own link: the same, to the sound's port. */
+    suspend fun openAudio(link: Link, offer: Kde.AudioOffer): SSLSocket = openPinned(link, offer.port, audios)
+
+    private suspend fun openPinned(link: Link, port: Int, into: MutableSet<SSLSocket>): SSLSocket = withContext(Dispatchers.IO) {
         val c = Socket()
         try {
-            c.connect(InetSocketAddress(link.host, offer.port), 4000)
+            c.connect(InetSocketAddress(link.host, port), 4000)
             c.tcpNoDelay = true
             val (tls, _) = keys.tls(link.fingerprint)
-            (tls.socketFactory.createSocket(c, link.host, offer.port, true) as SSLSocket).apply {
+            (tls.socketFactory.createSocket(c, link.host, port, true) as SSLSocket).apply {
                 useClientMode = true
                 startHandshake()
-                screens.add(this)
+                into.add(this)
             }
         } catch (e: Exception) {
             runCatching { c.close() }
@@ -379,7 +415,8 @@ class Remote(context: Context, private val scope: CoroutineScope) {
                 }
                 Kde.RUN -> Kde.commands(p.body)?.let { link.commands = it }
                 Kde.SCREEN -> Kde.screen(p.body)?.let { link.screen = it }
-                Kde.STATE -> Kde.on(p.body)?.let { link.on = it; if (!it) link.screen = null }
+                Kde.AUDIO -> Kde.audio(p.body)?.let { link.audio = it }
+                Kde.STATE -> Kde.on(p.body)?.let { link.on = it; if (!it) { link.screen = null; link.audio = null } }
                 Kde.PING -> note = "${link.name} te fait coucou"
             }
         }

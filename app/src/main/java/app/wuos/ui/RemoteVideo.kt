@@ -112,8 +112,10 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, o
                 )
                 else -> Text("Connexion à l'écran…", color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp)
             }
+            if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
             // Full screen: two small buttons on the picture, the keys only when asked.
             if (full) Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Floating(soundLabel(remote.sound)) { remote.sound(!remote.sound) }
                 Floating(if (keys) "⌨✕" else "⌨") { keys = !keys }
                 Floating("✕") { onFull(false) }
             }
@@ -431,6 +433,7 @@ private fun ScreenKeys(remote: Remote, link: Remote.Link, onFull: (() -> Unit)?)
                     Key("⌫", Modifier.width(60.dp)) { remote.key(link, Kde.Key.BACKSPACE) }
                 }
                 Key(if (typing) "Clavier ✕" else "Clavier", Modifier.width(96.dp)) { typing = !typing }
+                Key(soundLabel(remote.sound), Modifier.width(60.dp)) { remote.sound(!remote.sound) }
                 if (onFull != null) Key("⛶", Modifier.width(60.dp)) { onFull() }
             }
         }
