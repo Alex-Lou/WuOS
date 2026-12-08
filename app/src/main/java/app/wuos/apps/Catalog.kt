@@ -9,7 +9,9 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -29,7 +31,17 @@ data class CatalogEntry(
     val tag: String? = "v",
     val asset: String = """\.apk$""",
     val icon: String? = null,
-)
+    /**
+     * One line saying what the app is, for Wu Store. Read loosely: anything but
+     * a text (a number, a list…) is as if absent, never a catalogue thrown away.
+     * Older WuOS skip it (they ignore unknown fields).
+     */
+    val desc: JsonElement? = null,
+) {
+    /** [desc] as a clean line, or null. */
+    val description: String?
+        get() = (desc as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+}
 
 @Serializable
 data class CatalogFile(val apps: List<CatalogEntry> = emptyList())
@@ -80,10 +92,10 @@ object Catalog {
     fun merge(builtIn: List<FamilyApp>, online: List<CatalogEntry>): List<FamilyApp> {
         val byPkg = online.associateBy { it.pkg }
         val known = builtIn.map { app ->
-            byPkg[app.pkg]?.let { e -> app.copy(name = e.name, repo = e.repo, tag = e.tag, asset = e.asset) } ?: app
+            byPkg[app.pkg]?.let { e -> app.copy(name = e.name, repo = e.repo, tag = e.tag, asset = e.asset, desc = e.description ?: app.desc) } ?: app
         }
         val builtInPkgs = builtIn.map { it.pkg }.toSet()
-        val added = online.filter { it.pkg !in builtInPkgs }.map { FamilyApp(it.name, it.pkg, null, it.repo, it.tag, it.asset, it.icon) }
+        val added = online.filter { it.pkg !in builtInPkgs }.map { FamilyApp(it.name, it.pkg, null, it.repo, it.tag, it.asset, it.icon, it.description) }
         return known + added
     }
 
@@ -167,12 +179,39 @@ object Catalog {
     // ------------------------------------------------------------- network
 
     /** The online list (our server, else GitHub), saved for when there is no network; the saved one if both fail. */
-    suspend fun fetch(context: Context): List<CatalogEntry>? = withContext(Dispatchers.IO) {
+    suspend fun fetch(context: Context): List<CatalogEntry>? = fetchList(context)?.apps
+
+    /** The list, and whether it is the copy saved on the phone ([cached]: no network answered). */
+    data class Fetched(val apps: List<CatalogEntry>, val cached: Boolean)
+
+    /** As [fetch], saying where the list came from (Wu Store says when it is the saved copy). */
+    suspend fun fetchList(context: Context): Fetched? = withContext(Dispatchers.IO) {
         val saved = File(context.filesDir, "catalog.json")
-        val text = (get("$VPS/catalog.json", timeout = VPS_TIMEOUT)?.takeIf { parse(it) != null } ?: get(URL)?.takeIf { parse(it) != null })
-            ?.also { runCatching { saved.writeText(it) } }
-            ?: runCatching { saved.readText() }.getOrNull()
-        text?.let(::parse)
+        val online = get("$VPS/catalog.json", timeout = VPS_TIMEOUT)?.takeIf { parse(it) != null } ?: get(URL)?.takeIf { parse(it) != null }
+        if (online != null) {
+            runCatching { saved.writeText(online) }
+            return@withContext parse(online)?.let { Fetched(it, cached = false) }
+        }
+        runCatching { saved.readText() }.getOrNull()?.let(::parse)?.let { Fetched(it, cached = true) }
+    }
+
+    /**
+     * The builds kept on our server for an app ([StoreVersions]: its folder's
+     * versions.json), newest first. Null when there is none (404: not mirrored
+     * with a history yet) or no answer: the history is then not shown.
+     */
+    suspend fun versions(folder: String): List<PastVersion>? = withContext(Dispatchers.IO) {
+        get("$VPS/$folder/versions.json", timeout = VPS_TIMEOUT)?.let(StoreVersions::parse)
+    }
+
+    /** Whether [url] is there (HEAD answered 200). False on any failure. */
+    suspend fun exists(url: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.requestMethod = "HEAD"
+            c.connectTimeout = VPS_TIMEOUT; c.readTimeout = VPS_TIMEOUT
+            try { c.responseCode == 200 } finally { c.disconnect() }
+        }.getOrDefault(false)
     }
 
     /**
@@ -197,7 +236,8 @@ object Catalog {
         return Known.load(context, key)?.copy(remembered = true)
     }
 
-    private suspend fun latestFromVps(folder: String): Release? = withContext(Dispatchers.IO) {
+    /** Step 1 alone: [folder]'s latest.json on our server (WuPad is only there). Null if it does not answer. */
+    suspend fun latestFromVps(folder: String): Release? = withContext(Dispatchers.IO) {
         runCatching {
             val c = URL("$VPS/$folder/latest.json").openConnection() as HttpURLConnection
             c.connectTimeout = VPS_TIMEOUT; c.readTimeout = VPS_TIMEOUT

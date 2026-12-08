@@ -1,0 +1,59 @@
+package app.wuos.apps
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * One install of our apps outside the home's queue (the update card
+ * [UpdateActivity], Wu Store): download, verification (the fingerprint and size
+ * announced, then the family's signature [FamilyTrust]), and the hand-over to
+ * Android. Each step is told to [InstallFlow] through [change], on [scope]'s
+ * thread (the screen's). Android's answer comes later, through [Installer.onDone].
+ */
+object InstallRun {
+    /**
+     * Runs it for [pkg] from [release] into [file]. [onHandOff]: just before
+     * Android gets the file. True once Android has it; false when it stopped
+     * (why: in the flow).
+     */
+    suspend fun run(
+        context: Context,
+        scope: CoroutineScope,
+        pkg: String,
+        release: Release,
+        file: File,
+        change: ((InstallFlow) -> InstallFlow) -> Unit,
+        onHandOff: () -> Unit = {},
+    ): Boolean {
+        Installer.reasons.remove(pkg) // an old refusal's words, never this one's
+        val ok = Installer.download(
+            release.apkUrl, file,
+            onBytes = { done, total -> scope.launch { change { it.downloaded(done, total, System.currentTimeMillis()) } } },
+        ) { }
+        if (!ok) {
+            change { it.fail("Téléchargement impossible : vérifie la connexion et réessaie.") }
+            return false
+        }
+        change { it.verifying() }
+        if (!withContext(Dispatchers.IO) { runCatching { Installer.matches(file, release.sha256, release.size) }.getOrDefault(false) }) {
+            file.delete()
+            change { it.checked(InstallFlow.Check.BAD, InstallFlow.Check.WAITING) }
+            return false
+        }
+        val sha = if (release.sha256 != null) InstallFlow.Check.OK else InstallFlow.Check.NONE
+        if (!withContext(Dispatchers.IO) { FamilyTrust.apkAllowed(context, pkg, file) }) {
+            file.delete()
+            change { it.checked(sha, InstallFlow.Check.BAD) }
+            return false
+        }
+        change { it.checked(sha, if (pkg in FamilyTrust.CERTS) InstallFlow.Check.OK else InstallFlow.Check.NONE).installing() }
+        onHandOff()
+        return runCatching { Installer.install(context, pkg, file) }
+            .onFailure { change { f -> f.fail("Installation impossible : Android n'a pas pris le fichier.") } }
+            .isSuccess
+    }
+}

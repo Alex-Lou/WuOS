@@ -21,7 +21,8 @@ enum class OwnApp(val id: String, val pkg: String, val label: String, @DrawableR
     GALLERY("gallery", Family.GALLERY, "Galerie", R.drawable.ic_gallery),
     CAMERA("camera", Family.CAMERA, "Appareil photo", R.drawable.ic_camera),
     DRAWINGS("drawings", Family.DRAWINGS, "Dessins", R.drawable.ic_drawings),
-    REMOTE("remote", Family.REMOTE, "Télécommande", R.drawable.ic_remote);
+    REMOTE("remote", Family.REMOTE, "Télécommande", R.drawable.ic_remote),
+    STORE("store", Family.STORE, "Wu Store", R.drawable.ic_store);
 
     /** Its window's address: Android keeps one window per address, and brings it back when opened again. */
     val uri: String get() = PREFIX + id

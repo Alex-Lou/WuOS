@@ -12,6 +12,11 @@ name: Mirror WuTorrent and WuCiné
 # { "version": "0.1.<N>", "build": N, "apk", "sha256", "size" }.
 # A build not above the server's is never sent (no downgrade).
 #
+# Each numbered APK gets a sidecar <apk>.json (version, build, sha256, size,
+# date), and <folder>/versions.json lists the builds kept (the last 3, newest
+# first) for Wu Store's « Versions précédentes » (.github/scripts/versions.sh).
+# latest.json is unchanged.
+#
 # Secrets: WULINK_READ_TOKEN (fine-grained token, Contents: read on WuLink,
 # WuTorrent and WuCine), and the same APPS_DEPLOY_KEY / APPS_HOST_KEY as the APK.
 # Without them, nothing is done (a warning only).
@@ -37,7 +42,13 @@ jobs:
       group: mirror-apks-${{ matrix.folder }}
       cancel-in-progress: false
     steps:
+      # Only the history's script (.github/scripts/versions.sh).
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
       - name: Copy ${{ matrix.app }}'s latest release to our server
+        id: copy
         env:
           APP: ${{ matrix.app }}
           REPO: ${{ matrix.repo }}
@@ -94,6 +105,8 @@ jobs:
           fi
           printf '{ "version": "0.1.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$apk" "$sha" "$size" > out/latest.json
           cat out/latest.json
+          # Its line in the history (sent with the APK).
+          bash .github/scripts/versions.sh sidecar "out/apk/$apk" "$apk" "0.1.$n" "$n" > "out/apk/$apk.json"
 
           # Our server (apps.memocat.fr, MemoCat's VPS), as android.yml sends the APK.
           # The deploy key only writes into /srv/apps (rrsync): relative paths.
@@ -110,8 +123,30 @@ jobs:
           if [ -n "$old" ]; then
             mkdir -p empty
             args=()
-            for f in $old; do args+=(--include="$f"); done
+            for f in $old; do args+=(--include="$f" --include="$f.json"); done
             rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:$FOLDER/" || echo "::warning::old APKs not removed: $old"
           fi
           rm -f ~/.ssh/apps
+          echo "mirrored=1" >> "$GITHUB_OUTPUT"
           echo "$APP build $n mirrored"
+
+      # The builds kept, for Wu Store: after a new one, or while the server has no versions.json yet.
+      # A failure here only warns (latest.json and the APK are already there).
+      - name: Write ${{ matrix.app }}'s history (versions.json)
+        env:
+          APP: ${{ matrix.app }}
+          FOLDER: ${{ matrix.folder }}
+          MIRRORED: ${{ steps.copy.outputs.mirrored }}
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ]; then exit 0; fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://apps.memocat.fr/$FOLDER/versions.json" || true)
+          if [ "$MIRRORED" != 1 ] && [ "$code" = 200 ]; then echo "versions.json up to date"; exit 0; fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          export ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          export to=deploy-apps@memocat.fr
+          bash .github/scripts/versions.sh publish "$FOLDER" "$APP" apk "0.1.%s" || echo "::warning::$APP: versions.json not written"
+          rm -f ~/.ssh/apps

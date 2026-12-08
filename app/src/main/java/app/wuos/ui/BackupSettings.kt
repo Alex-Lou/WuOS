@@ -189,7 +189,7 @@ internal fun BackupSettings(model: WuModel, open: Boolean, onToggle: () -> Unit)
                         else -> "\n\n" + plural(a.passwords, "mot de passe ajouté ou mis à jour", "mots de passe ajoutés ou mis à jour") + " dans le coffre."
                     }
                     val missing = if (summary.missing.isEmpty()) "" else
-                        "\n\nÀ installer : " + names(summary.missing, bundle) + ". Elles reprendront leur place dès qu'elles seront installées (les nôtres : Réglages › Nos apps)."
+                        "\n\nÀ installer : " + names(summary.missing, bundle) + ". Elles reprendront leur place dès qu'elles seront installées (les nôtres : Wu Store)."
                     Step.Done((pw + missing + "\n\nWuOS redémarre pour tout prendre en compte.").trim())
                 },
                 onFailure = { Step.Message("La restauration n'a pas pu se faire. Rien n'a été changé.") },

@@ -1,16 +1,16 @@
 {
   "apps": [
-    { "name": "MemoChat", "pkg": "com.memocat.messenger", "repo": "Usy2", "tag": "messenger-v" },
-    { "name": "MemoCat", "pkg": "com.memocat.mobile", "repo": "Usy2", "tag": "memocat-v" },
-    { "name": "Mojilab", "pkg": "com.memocat.mojilab", "repo": "Usy2", "tag": "mojilab-v" },
-    { "name": "Kit-nNote", "pkg": "app.kitnnote.notes", "repo": "Kit-nNote" },
-    { "name": "MemoClock", "pkg": "app.memoclock", "repo": "MemoClock" },
-    { "name": "Fold-Up", "pkg": "app.foldup", "repo": "Fold-Up" },
-    { "name": "Lumo", "pkg": "app.lumo", "repo": "MemoPlay" },
-    { "name": "Patotube", "pkg": "io.patotube.app", "repo": "Patotube" },
-    { "name": "RPSLS", "pkg": "com.alex.rpsls", "repo": "rpsls" },
-    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "nyx-releases", "asset": "^Nyx\\.apk$" },
-    { "name": "WuCiné", "pkg": "app.wucine", "repo": "WuCine", "icon": "https://apps.memocat.fr/wucine/icon.png" },
-    { "name": "WuTorrent", "pkg": "app.wutorrent", "repo": "WuTorrent", "icon": "https://apps.memocat.fr/wutorrent/icon.png" }
+    { "name": "MemoChat", "pkg": "com.memocat.messenger", "repo": "Usy2", "tag": "messenger-v", "desc": "La messagerie de MemoCat : discussions privées et groupes." },
+    { "name": "MemoCat", "pkg": "com.memocat.mobile", "repo": "Usy2", "tag": "memocat-v", "desc": "Le réseau social MemoCat : souvenirs, photos et amis." },
+    { "name": "Mojilab", "pkg": "com.memocat.mojilab", "repo": "Usy2", "tag": "mojilab-v", "desc": "L'atelier d'émojis : crée les tiens et partage-les." },
+    { "name": "Kit-nNote", "pkg": "app.kitnnote.notes", "repo": "Kit-nNote", "desc": "Notes, listes et idées, rangées en un clin d'œil." },
+    { "name": "MemoClock", "pkg": "app.memoclock", "repo": "MemoClock", "desc": "Réveils, minuteur et chrono, tout en douceur." },
+    { "name": "Fold-Up", "pkg": "app.foldup", "repo": "Fold-Up", "desc": "Les fichiers du téléphone : ranger, plier, retrouver." },
+    { "name": "Lumo", "pkg": "app.lumo", "repo": "MemoPlay", "desc": "Le lecteur de musique et de vidéos du téléphone." },
+    { "name": "Patotube", "pkg": "io.patotube.app", "repo": "Patotube", "desc": "Des vidéos en ligne, à regarder tranquillement." },
+    { "name": "RPSLS", "pkg": "com.alex.rpsls", "repo": "rpsls", "desc": "Pierre, feuille, ciseaux, lézard, Spock : le jeu." },
+    { "name": "Nyx", "pkg": "io.nyx.browser", "repo": "nyx-releases", "asset": "^Nyx\\.apk$", "desc": "Le navigateur web : rapide, privé, sans pistage." },
+    { "name": "WuCiné", "pkg": "app.wucine", "repo": "WuCine", "icon": "https://apps.memocat.fr/wucine/icon.png", "desc": "Films et séries : ton cinéma à la maison." },
+    { "name": "WuTorrent", "pkg": "app.wutorrent", "repo": "WuTorrent", "icon": "https://apps.memocat.fr/wutorrent/icon.png", "desc": "Le client torrent : télécharger et suivre tes fichiers." }
   ]
 }

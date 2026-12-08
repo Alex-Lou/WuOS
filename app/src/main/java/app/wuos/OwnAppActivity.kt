@@ -22,6 +22,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.wuos.apps.Installed
 import app.wuos.apps.OwnApp
+import app.wuos.apps.StoreModel
 import app.wuos.home.JsonStore
 import app.wuos.home.Prefs
 import app.wuos.remote.Remote
@@ -34,6 +35,7 @@ import app.wuos.ui.GalleryScreen
 import app.wuos.ui.MailScreen
 import app.wuos.ui.ProvideLook
 import app.wuos.ui.RemoteScreen
+import app.wuos.ui.StoreScreen
 import app.wuos.ui.VoiceScreen
 import app.wuos.ui.WuWindow
 import app.wuos.ui.applyLook
@@ -52,6 +54,14 @@ class OwnAppActivity : ComponentActivity() {
     class Keep(app: Application) : AndroidViewModel(app) {
         /** Made only for the Télécommande (the others never touch it). */
         val remote by lazy { Remote(app, viewModelScope) }
+
+        /** Made only for Wu Store: its catalogue and installs, kept while the phone turns. */
+        private val storeMade = lazy { StoreModel(app, viewModelScope) }
+        val store by storeMade
+
+        override fun onCleared() {
+            if (storeMade.isInitialized()) store.close()
+        }
     }
 
     private val keep: Keep by viewModels()
@@ -93,6 +103,7 @@ class OwnAppActivity : ComponentActivity() {
                         OwnApp.CAMERA -> CameraScreen(onBack = back)
                         OwnApp.DRAWINGS -> DrawingsScreen(onBack = back)
                         OwnApp.REMOTE -> RemoteScreen(keep.remote, onBack = back)
+                        OwnApp.STORE -> StoreScreen(keep.store, onBack = back)
                     }
                 }
             }
@@ -118,6 +129,14 @@ class OwnAppActivity : ComponentActivity() {
         super.onResume()
         // Watched as the home is: a frozen screen gives the phone back to Android (Watchdog).
         if (::own.isInitialized) app.wuos.system.Watchdog.start(who)
+        // Wu Store: back from Android's pages (an uninstall answered, an install allowed).
+        if (::own.isInitialized && own == OwnApp.STORE) keep.store.resumed()
+    }
+
+    /** Wu Store: Android's windows over it (install, the phone's scan) are steps of its install card. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (::own.isInitialized && own == OwnApp.STORE) keep.store.focus(hasFocus)
     }
 
     override fun onPause() {

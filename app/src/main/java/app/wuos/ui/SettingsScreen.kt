@@ -272,6 +272,10 @@ private fun AppsSettings(model: WuModel, onApps: () -> Unit, fold: Fold) {
         else -> "Notifications : $n coupées"
     }
     Category(WuIcons.box, "Applications", summary, fold.open, fold.toggle) {
+        // Our apps: install, update, go back to a previous build, in Wu Store (its own window).
+        Line("Nos apps : Wu Store (installer, mettre à jour)", color = Wu.teal) {
+            app.wuos.OwnAppActivity.open(context, app.wuos.apps.OwnApp.STORE)
+        }
         Line("Toutes les apps : place, utilisation, autorisations", onClick = onApps)
         Text("Notifications", color = Wu.muted, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp))

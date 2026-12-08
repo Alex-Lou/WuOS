@@ -15,10 +15,8 @@ import app.wuos.ui.AppIcon
 import app.wuos.ui.InstallPanel
 import app.wuos.ui.WuTheme
 import app.wuos.ui.applyLook
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -114,7 +112,6 @@ class UpdateActivity : ComponentActivity() {
             return
         }
         flow = InstallFlow(app.pkg, app.name, from, null)
-        Installer.reasons.remove(app.pkg) // an old refusal's words, never this one's
         job = lifecycleScope.launch {
             val entry = Catalog.fetch(this@UpdateActivity)?.let { Catalog.merge(Family.apps, it) }?.firstOrNull { it.pkg == app.pkg } ?: app
             val tag = entry.tag
@@ -124,34 +121,16 @@ class UpdateActivity : ComponentActivity() {
                 return@launch
             }
             flow = flow?.copy(to = InstallFlow.version(release.tag), total = release.size ?: -1)
-            val file = File(cacheDir, "apk/${app.pkg}.apk")
-            val ok = Installer.download(
-                release.apkUrl, file,
-                onBytes = { done, total -> lifecycleScope.launch { flow = flow?.downloaded(done, total, System.currentTimeMillis()) } },
-            ) { }
-            if (!ok) {
-                flow = flow?.fail("Téléchargement impossible : vérifie la connexion et réessaie.")
-                return@launch
-            }
-            flow = flow?.verifying()
-            if (!withContext(Dispatchers.IO) { Installer.matches(file, release.sha256, release.size) }) {
-                file.delete()
-                flow = flow?.checked(InstallFlow.Check.BAD, InstallFlow.Check.WAITING)
-                return@launch
-            }
-            val sha = if (release.sha256 != null) InstallFlow.Check.OK else InstallFlow.Check.NONE
-            // Signed by the family's registered key for this app, as from WuOS ([FamilyTrust]).
-            if (!withContext(Dispatchers.IO) { FamilyTrust.apkAllowed(this@UpdateActivity, app.pkg, file) }) {
-                file.delete()
-                flow = flow?.checked(sha, InstallFlow.Check.BAD)
-                return@launch
-            }
-            flow = flow?.checked(sha, if (app.pkg in FamilyTrust.CERTS) InstallFlow.Check.OK else InstallFlow.Check.NONE)?.installing()
-            steps.asked()
-            step = said()
-            installing = true
-            runCatching { Installer.install(this@UpdateActivity, app.pkg, file) }
-                .onFailure { installing = false; flow = flow?.fail("Installation impossible : Android n'a pas pris le fichier.") }
+            // The same steps as Wu Store's ([InstallRun]): download, fingerprint, signature, then Android.
+            InstallRun.run(
+                this@UpdateActivity, lifecycleScope, app.pkg, release, File(cacheDir, "apk/${app.pkg}.apk"),
+                change = { edit -> flow = flow?.let(edit) },
+                onHandOff = {
+                    steps.asked()
+                    step = said()
+                    installing = true
+                },
+            ).also { handed -> if (!handed) installing = false }
         }
     }
 

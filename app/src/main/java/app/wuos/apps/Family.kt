@@ -20,6 +20,8 @@ data class FamilyApp(
     val tag: String? = "v",
     val asset: String = """\.apk$""",
     val iconUrl: String? = null,
+    /** One line saying what it is (from the online list), for Wu Store. */
+    val desc: String? = null,
 )
 
 object Family {
@@ -39,7 +41,7 @@ object Family {
     )
 
     /** WuOS's own apps shown among ours (same name and icon as in the other drawers): a tap opens them inside WuOS. */
-    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande", CALC to "Calculatrice", MAIL to "Mail", VOICE to "Dictaphone", GALLERY to "Galerie", CAMERA to "Appareil photo", PASSWORDS to "Mots de passe")
+    val own = listOf(PHONE to "Téléphone", MESSAGES to "Messages", CONTACTS to "Contacts", AGENDA to "Agenda", DASH to "Dash", REMOTE to "Télécommande", CALC to "Calculatrice", MAIL to "Mail", VOICE to "Dictaphone", GALLERY to "Galerie", CAMERA to "Appareil photo", PASSWORDS to "Mots de passe", STORE to "Wu Store")
 
     val packages: List<String> = apps.map { it.pkg }
 
@@ -85,14 +87,18 @@ object Family {
     /** Not an APK: « Mots de passe », WuOS's own password vault (on the phone only, fills in place of Google). */
     const val PASSWORDS = "wuos.passwords"
 
+    /** Not an APK: « Wu Store », the store of our apps (install, update, go back to a previous build). */
+    const val STORE = "wuos.store"
+
     /** WuOS's own screens shown as apps: nothing to uninstall. */
-    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY, CAMERA, DRAWINGS, PASSWORDS)
+    val ownScreens = setOf(DASH, CONTACTS, AGENDA, REMOTE, PHONE, MESSAGES, CALC, MAIL, VOICE, GALLERY, CAMERA, DRAWINGS, PASSWORDS, STORE)
 
     /** Those screens as apps, with their names: in the home's app list, and found by the assistant's search. */
     val ownScreenApps = listOf(
         AppInfo(DASH, "Dash"), AppInfo(CONTACTS, "Contacts"), AppInfo(AGENDA, "Agenda"), AppInfo(REMOTE, "Télécommande"),
         AppInfo(PHONE, "Téléphone"), AppInfo(MESSAGES, "Messages"), AppInfo(CALC, "Calculatrice"), AppInfo(MAIL, "Mail"),
         AppInfo(VOICE, "Dictaphone"), AppInfo(GALLERY, "Galerie"), AppInfo(CAMERA, "Appareil photo"), AppInfo(DRAWINGS, "Dessins"), AppInfo(PASSWORDS, "Mots de passe"),
+        AppInfo(STORE, "Wu Store"),
     )
 
     const val MESSENGER = "com.memocat.messenger"
