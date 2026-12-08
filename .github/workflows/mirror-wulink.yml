@@ -5,6 +5,13 @@ name: Mirror WuLink
 # latest.json) to our server, apps.memocat.fr/wulink/, where each WuLink
 # looks for updates. Nothing is trusted here: WuLink itself checks the
 # SHA-256 and the signature before installing anything.
+# The installer, WuLink-Setup.exe, is copied too (always under that name,
+# the newest), for people to download; WuLink never fetches it.
+#
+# Each numbered exe gets a sidecar <exe>.json (version, build, sha256, size,
+# date), and wulink/versions.json lists the builds kept (the last 3, newest
+# first), shown on Wu Store's WuLink card (.github/scripts/versions.sh).
+# latest.json is unchanged.
 #
 # Secrets: WULINK_READ_TOKEN (fine-grained token, Contents: read on
 # Alex-Lou/WuLink), and the same APPS_DEPLOY_KEY / APPS_HOST_KEY as the APK.
@@ -26,7 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Only the history's script (.github/scripts/versions.sh).
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
       - name: Copy WuLink's latest release to our server
+        id: copy
         env:
           TOKEN: ${{ secrets.WULINK_READ_TOKEN }}
           DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
@@ -42,6 +55,8 @@ jobs:
           gh_get -H "Accept: application/vnd.github+json" "$api/releases/latest" > release.json
           json_id=$(jq -r '.assets[] | select(.name == "latest.json") | .id' release.json)
           exe_id=$(jq -r '.assets[] | select(.name == "WuLink.exe") | .id' release.json)
+          # Optional (releases before the installer have none).
+          setup_id=$(jq -r '.assets[] | select(.name == "WuLink-Setup.exe") | .id' release.json)
           if [ -z "$json_id" ] || [ -z "$exe_id" ]; then
             echo "The latest release has no latest.json (or no WuLink.exe): nothing to mirror"
             exit 0
@@ -60,19 +75,34 @@ jobs:
           have=""
           if [ "$code" = 200 ]; then have=$(jq -r '.build // empty' server.json 2>/dev/null || true); fi
           echo "GitHub: build $n, our server: ${have:-none} (HTTP $code)"
+          # Already mirrored, but its installer not yet (it was added after): only that is sent.
+          setup_only=""
           if [ "$have" = "$n" ]; then
-            echo "Already mirrored"
-            exit 0
+            setup_code=$(curl -sS -o /dev/null -I -w '%{http_code}' https://apps.memocat.fr/wulink/WuLink-Setup.exe || true)
+            if [ -z "$setup_id" ] || [ "$setup_code" = 200 ]; then
+              echo "Already mirrored"
+              exit 0
+            fi
+            echo "Build $n already mirrored, its WuLink-Setup.exe not yet"
+            setup_only=1
           fi
-          gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$exe_id" -o WuLink.exe
-          sha=$(sha256sum WuLink.exe | cut -d' ' -f1)
-          if [ "$sha" != "$(jq -r '.sha256' latest.json)" ]; then
-            echo "::error::WuLink.exe's SHA-256 ($sha) is not latest.json's"; exit 1
-          fi
-          # WuLink-<n>.exe (what WuLink downloads) and WuLink.exe (a fixed link, always the newest).
           mkdir -p out/exe
-          cp WuLink.exe "out/exe/WuLink-$n.exe"
-          cp WuLink.exe out/exe/WuLink.exe
+          if [ -z "$setup_only" ]; then
+            gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$exe_id" -o WuLink.exe
+            sha=$(sha256sum WuLink.exe | cut -d' ' -f1)
+            if [ "$sha" != "$(jq -r '.sha256' latest.json)" ]; then
+              echo "::error::WuLink.exe's SHA-256 ($sha) is not latest.json's"; exit 1
+            fi
+            # WuLink-<n>.exe (what WuLink downloads) and WuLink.exe (a fixed link, always the newest).
+            cp WuLink.exe "out/exe/WuLink-$n.exe"
+            cp WuLink.exe out/exe/WuLink.exe
+            # Its line in the history (sent with the exe).
+            bash .github/scripts/versions.sh sidecar "out/exe/WuLink-$n.exe" "WuLink-$n.exe" "$(jq -r '.version // empty' latest.json)" "$n" > "out/exe/WuLink-$n.exe.json"
+          fi
+          # WuLink-Setup.exe (a fixed link, always the newest installer), when the release has one.
+          if [ -n "$setup_id" ]; then
+            gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$setup_id" -o out/exe/WuLink-Setup.exe
+          fi
 
           # Our server (apps.memocat.fr, MemoCat's VPS), as android.yml sends the APK.
           # The deploy key only writes into /srv/apps (rrsync): relative paths.
@@ -85,14 +115,39 @@ jobs:
           to=deploy-apps@memocat.fr
           # Sent as a folder: rsync creates wulink/ on the first run.
           rsync -e "$ssh_cmd" -r out/exe/ "$to:wulink/"
+          if [ -n "$setup_only" ]; then
+            rm -f ~/.ssh/apps
+            echo "WuLink-Setup.exe of build $n mirrored"
+            exit 0
+          fi
           rsync -e "$ssh_cmd" latest.json "$to:wulink/latest.json"
           # Older exes: all but the last 3 go (a failure here only warns).
           old=$(rsync -e "$ssh_cmd" --list-only "$to:wulink/" | awk '{print $NF}' | grep -E '^WuLink-[0-9]+\.exe$' | sort -t- -k2 -n | head -n -3 || true)
           if [ -n "$old" ]; then
             mkdir -p empty
             args=()
-            for f in $old; do args+=(--include="$f"); done
+            for f in $old; do args+=(--include="$f" --include="$f.json"); done
             rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:wulink/" || echo "::warning::old WuLink exes not removed: $old"
           fi
           rm -f ~/.ssh/apps
+          echo "mirrored=1" >> "$GITHUB_OUTPUT"
           echo "WuLink build $n mirrored"
+
+      # The builds kept, for Wu Store's WuLink card: after a new one, or while the server has no
+      # versions.json yet. A failure here only warns (latest.json and the exe are already there).
+      - name: Write WuLink's history (versions.json)
+        env:
+          MIRRORED: ${{ steps.copy.outputs.mirrored }}
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ]; then exit 0; fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' https://apps.memocat.fr/wulink/versions.json || true)
+          if [ "$MIRRORED" != 1 ] && [ "$code" = 200 ]; then echo "versions.json up to date"; exit 0; fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          export ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          export to=deploy-apps@memocat.fr
+          bash .github/scripts/versions.sh publish wulink WuLink exe || echo "::warning::WuLink: versions.json not written"
+          rm -f ~/.ssh/apps
