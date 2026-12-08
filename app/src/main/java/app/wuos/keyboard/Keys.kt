@@ -101,6 +101,27 @@ object Keys {
         return if (upper) list.map { it.uppercase() } else list
     }
 
+    /**
+     * Where the accents bubble sits: [count] cells of [cell] px, the second one (the first accent)
+     * right above the key's centre, the whole bubble kept inside the screen. Returns its left edge.
+     */
+    fun popupLeft(keyCenterX: Float, cell: Float, count: Int, screenWidth: Float): Float =
+        (keyCenterX - cell * 1.5f).coerceIn(0f, maxOf(0f, screenWidth - cell * count))
+
+    /**
+     * The accent under the finger: the cell of the bubble ([left], [cell] px wide) that [x] falls in
+     * (same screen coordinates the bubble is drawn in). A finger sliding past either end keeps the
+     * end cell; one not over the bubble when it opens ([slide] false) gets the first accent, right above the key.
+     */
+    fun popupIndexAt(x: Float, left: Float, cell: Float, count: Int, slide: Boolean): Int {
+        if (count <= 0) return 0
+        val first = minOf(1, count - 1)
+        if (cell <= 0f || x.isNaN()) return first
+        val over = x >= left && x < left + cell * count
+        if (!over && !slide) return first
+        return Math.floor(((x - left) / cell).toDouble()).toInt().coerceIn(0, count - 1)
+    }
+
     /** A key placed on the keyboard: the band of the keyboard it answers to (gaps included). */
     data class Placed(val key: Key, val left: Float, val top: Float, val right: Float, val bottom: Float) {
         val centerX get() = (left + right) / 2

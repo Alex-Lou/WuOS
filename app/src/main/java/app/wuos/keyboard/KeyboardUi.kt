@@ -230,6 +230,8 @@ private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
     /** The shift was on as it came down: the accent, or the letter slid to, keeps those capitals. */
     var upper = false
     var long = false
+    /** Where the finger last was (screen x): the accent under it is chosen when the bubble opens. */
+    var lastPopX = x
     var cursor = false
     var steps = 0
     /** Where the cursor slide started (on the space bar): its steps counted from there. */
@@ -243,14 +245,11 @@ private class Touch(var placed: Keys.Placed?, val x: Float, val y: Float) {
 }
 
 /**
- * The accents held up above a key, and the one chosen: the key's own at first
- * (a thumb lingering while typing fast keeps its letter), an accent by sliding
- * from [origin] / [originY] (up to the first one, above the key: E gives é).
+ * The accents held up above a key, and the one chosen: the one under the finger (by its x on
+ * the screen, as the cells are drawn), else the first accent, right above the key.
  */
-private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float, val origin: Float, val originY: Float) {
-    var selected by mutableStateOf(0)
-    /** The finger left its spot: the choice follows it from now on. */
-    var moved = false
+private class Popup(val choices: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float, x: Float) {
+    var selected by mutableStateOf(Keys.popupIndexAt(x, left, cell, choices.size, false))
 }
 
 /** A drop where a finger touched: it spreads and fades (the "wet bubble"); [key] the key it fell on (the styles' own effects). */
@@ -722,9 +721,9 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                                 val cell = maxOf(k.width, 38.dp.toPx())
                                                 val width = cell * choices.size
                                                 // The first accent right above the key, the key's own just left of it.
-                                                val left = (k.centerX - cell * 1.5f).coerceIn(0f, maxOf(0f, size.width - width))
+                                                val left = Keys.popupLeft(k.centerX, cell, choices.size, size.width.toFloat())
                                                 val h = k.height * 0.95f
-                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h, t.x, t.y)
+                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h, t.lastPopX)
                                             }
                                         }
                                         else -> {}
@@ -733,11 +732,11 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                 c.changedToUpIgnoreConsumed() -> touches.remove(c.id)?.let { release(it) }
                                 c.positionChanged() -> touches[c.id]?.let { t ->
                                     val kind = t.placed?.key?.kind
+                                    t.lastPopX = pos.x
                                     val p = popup
                                     when {
                                         t.long && p != null && !t.done -> {
-                                            if (!p.moved && (Math.abs(pos.x - p.origin) > p.cell * 0.5f || p.originY - pos.y > p.height * 0.3f)) p.moved = true
-                                            if (p.moved) p.selected = (1 + Math.round((pos.x - p.origin) / p.cell)).coerceIn(0, p.choices.lastIndex)
+                                            p.selected = Keys.popupIndexAt(pos.x, p.left, p.cell, p.choices.size, true)
                                         }
                                         t.done -> {} // already finished (the next key came down): its moves no longer count
                                         kind == Kind.SPACE -> {
