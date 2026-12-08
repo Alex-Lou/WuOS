@@ -49,9 +49,17 @@ object Kde {
     /** The PC's game sound: we ask { on }, it answers { port, rate, channels } (same packet type both ways). */
     const val AUDIO = "wulink.audio"
 
+    /** Game mode: a key by its place { scan, down, extended? }, a mouse button { button, down }. */
+    const val GAME_KEY = "wulink.key"
+    const val GAME_BUTTON = "wulink.button"
+    /** « Let go of everything held » (empty body). */
+    const val GAME_RELEASE = "wulink.release"
+    /** « Still here, keep holding » (empty body), every second while something is held. */
+    const val GAME_HELD = "wulink.held"
+
     /** What we take from the PC, and what we send it. */
     private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO, GAME_KEY, GAME_BUTTON, GAME_RELEASE, GAME_HELD)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
@@ -83,6 +91,13 @@ object Kde {
             if (shift) put("shift", true)
             if (win) put("super", true)
         }
+
+    /** Game mode's packet for [input]. */
+    fun game(input: GameInput): String = when (input) {
+        is GameInput.Key -> packet(GAME_KEY, "scan" to input.scan, "down" to input.down)
+        is GameInput.Button -> packet(GAME_BUTTON, "button" to input.name, "down" to input.down)
+        GameInput.Release -> packet(GAME_RELEASE)
+    }
 
     class Packet(val type: String, val body: JsonObject)
 

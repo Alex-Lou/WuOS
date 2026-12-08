@@ -78,6 +78,7 @@ import kotlin.math.roundToInt
  * held). Held still then slid, it holds the button and moves the pointer
  * by how far it slides (for games). Two fingers: pinch to zoom, slide to
  * move the view when zoomed, or to scroll the page when not.
+ * 🎮 « Mode jeu » puts a gamepad over it instead (see [GameOverlay]).
  */
 @Composable
 fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, onFull: (Boolean) -> Unit = {}) {
@@ -105,7 +106,10 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, o
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
             when {
-                offer != null -> Video(remote, link, offer)
+                offer != null -> {
+                    Video(remote, link, offer, touch = !remote.game)
+                    if (remote.game) GameOverlay(remote, link)
+                }
                 late -> Text(
                     "Le PC ne montre pas son écran.\n\nVérifie que WuLink est ouvert et allumé sur le PC. KDE Connect n'est pas utile pour l'écran : il vaut mieux qu'il soit fermé.",
                     color = Wu.text2, fontFamily = Fonts.body, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
@@ -115,6 +119,7 @@ fun RemoteScreenView(remote: Remote, link: Remote.Link, full: Boolean = false, o
             if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
             // Full screen: two small buttons on the picture, the keys only when asked.
             if (full) Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Floating(gameLabel(remote.game)) { remote.game(!remote.game) }
                 Floating(soundLabel(remote.sound)) { remote.sound(!remote.sound) }
                 Floating(if (keys) "⌨✕" else "⌨") { keys = !keys }
                 Floating("✕") { onFull(false) }
@@ -147,8 +152,11 @@ private fun FullScreen(onExit: () -> Unit) {
     }
 }
 
+/** 🎮 on the bar: into game mode, or out of it. */
+fun gameLabel(on: Boolean) = if (on) "🎮✕" else "🎮"
+
 @Composable
-private fun Floating(text: String, onClick: () -> Unit) {
+fun Floating(text: String, onClick: () -> Unit) {
     Box(
         Modifier.height(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.55f))
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
@@ -157,7 +165,7 @@ private fun Floating(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer) {
+private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, touch: Boolean) {
     val scope = rememberCoroutineScope()
     var problem by remember(offer) { mutableStateOf<String?>(null) }
     var scale by remember(offer) { mutableFloatStateOf(1f) }
@@ -190,8 +198,9 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer) {
         }
 
         Box(
+            // In game mode the gamepad takes the touches: none of these gestures.
             Modifier.fillMaxSize()
-                .pointerInput(offer, cw, ch) {
+                .then(if (!touch) Modifier else Modifier.pointerInput(offer, cw, ch) {
                     awaitEachGesture {
                         var taps = 0 // quick taps made, waiting to see if more come
                         var tapAt = Offset.Zero
@@ -292,7 +301,7 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer) {
                             return@awaitEachGesture
                         }
                     }
-                },
+                }),
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y }, contentAlignment = Alignment.Center) {
                 AndroidView(
@@ -422,6 +431,7 @@ private fun ScreenKeys(remote: Remote, link: Remote.Link, onFull: (() -> Unit)?)
                 Key("Envoyer", Modifier.width(96.dp)) { send() }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Key(gameLabel(remote.game), Modifier.width(68.dp)) { remote.game(!remote.game) }
                 Key("Clic droit", Modifier.width(92.dp)) { remote.click(link, "rightclick") }
                 Key("Échap", Modifier.width(72.dp)) { remote.key(link, Kde.Key.ESCAPE) }
                 Key("Ctrl+C", Modifier.width(76.dp)) { remote.combo(link, text = "c", ctrl = true) }

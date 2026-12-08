@@ -105,6 +105,31 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         prefs.edit().putBoolean("sound", on).apply()
     }
 
+    /** 🎮 « Mode jeu »: the gamepad over the picture (kept). */
+    var game by mutableStateOf(prefs.getBoolean("game", false))
+        private set
+    /** The camera's sensitivity in game mode (0.2× to 3×, kept). */
+    var sensitivity by mutableStateOf(prefs.getFloat("sensitivity", 1f).coerceIn(Camera.SLOWEST, Camera.FASTEST))
+        private set
+    /** Shift held when the joystick is pushed to the edge (kept; on at first). */
+    var sprint by mutableStateOf(prefs.getBoolean("sprint", true))
+        private set
+
+    fun game(on: Boolean) {
+        game = on
+        prefs.edit().putBoolean("game", on).apply()
+    }
+
+    fun sensitivity(value: Float) {
+        sensitivity = value.coerceIn(Camera.SLOWEST, Camera.FASTEST)
+        prefs.edit().putFloat("sensitivity", sensitivity).apply()
+    }
+
+    fun sprint(on: Boolean) {
+        sprint = on
+        prefs.edit().putBoolean("sprint", on).apply()
+    }
+
     /** ⏻: on (and linked again), or off for real (nothing left open). */
     fun power(on: Boolean) {
         wanted = on
@@ -140,7 +165,10 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         val old = links
         links = emptyList()
         searching = false
-        old.filter { it.paired }.forEach { it.send(Kde.packet(Kde.SCREEN_REQUEST, "stop" to true)) }
+        old.filter { it.paired }.forEach {
+            it.send(Kde.game(GameInput.Release)) // nothing left held in a game
+            it.send(Kde.packet(Kde.SCREEN_REQUEST, "stop" to true))
+        }
         closeScreens()
         // A moment for « stop » to leave, then nothing open.
         scope.launch(Dispatchers.IO) { delay(400); old.forEach { it.close() } }
@@ -232,6 +260,10 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         link.send(Kde.packet(Kde.MOUSE, Kde.keyBody(text, key, ctrl, alt, shift, win)))
     /** The left button held down (true) or let go (false), where the pointer is. */
     fun hold(link: Link, down: Boolean) = link.send(Kde.packet(Kde.MOUSE, (if (down) "singlehold" else "singlerelease") to true))
+    /** Game mode: keys, buttons, « let go of everything ». */
+    fun game(link: Link, inputs: List<GameInput>) = inputs.forEach { link.send(Kde.game(it)) }
+    /** « Still here »: the PC keeps holding (it lets go by itself if this stops coming). */
+    fun held(link: Link) = link.send(Kde.packet(Kde.GAME_HELD))
     /** « Send a whole picture » (the video starts or went wrong); a PC that does not know it ignores it. */
     fun keyframe(link: Link) = link.send(Kde.packet(Kde.KEYFRAME))
     /** The pairing code of this phone and [link]'s PC (« 123 456 »): the same must show on the PC. */
@@ -342,7 +374,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
             linked(ssl, host, pinned.seen, null)
         }.onFailure {
             runCatching { c.close() }
-            if (!quiet) withContext(Dispatchers.Main) { problem = "Pas de KDE Connect à $host (même Wi-Fi ? KDE Connect ouvert sur le PC ?)" }
+            if (!quiet) withContext(Dispatchers.Main) { problem = "Le PC $host ne répond pas : même Wi-Fi ? WuLink lancé sur le PC ? Pare-feu Windows (réseau Privé) ?" }
         }
     }
 
