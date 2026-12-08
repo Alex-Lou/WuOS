@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -189,7 +190,9 @@ fun MailScreen(admin: Boolean, onBack: () -> Unit) {
                 }
                 draft != null -> Write(store, draft!!) { said -> draft = null; said?.let { note = Note(it) } }
                 settings -> MailSettings(store, onBack = { settings = false }, onLogOut = { settings = false; scope.launch { store.logOut(); loggedIn = store.loggedIn } })
-                store.opened != null -> Reading(store, store.opened!!, onWrite = { draft = it }, onNote = { note = it }, onAsk = { ask = it })
+                // Keyed by account and mail: nothing of the mail read before (its list, its
+                // scroll) is kept when another account or another mail is shown.
+                store.opened != null -> key(store.email, store.opened!!.id) { Reading(store, store.opened!!, onWrite = { draft = it }, onNote = { note = it }, onAsk = { ask = it }) }
                 else -> Inbox(store, onBack, colours, onWrite = { draft = it }, onSettings = { settings = true }, onAccounts = { accounts = true }, onNote = { note = it }, onAsk = { ask = it })
             }
         }
@@ -911,23 +914,26 @@ private fun Letter(
 ) {
     val mine = store.isMe(mail.from)
     if (n == null) Box(Modifier.padding(bottom = 10.dp)) { LetterCard(store, mail, mine, text, said, open, answers, subject, onFold, onGo, onWrite, onNote, onAsk) }
-    else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+    else {
         val ink = inkOf(mail.from, mine)
         val line = Wu.line
-        Box(
-            Modifier.width(38.dp).fillMaxHeight().drawBehind {
-                if (!last) drawLine(line, androidx.compose.ui.geometry.Offset(size.width / 2, 30.dp.toPx()), androidx.compose.ui.geometry.Offset(size.width / 2, size.height), 2.dp.toPx())
-            },
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Box(
-                Modifier.padding(top = 2.dp).size(28.dp).clip(CircleShape).background(Wu.elev2).border(1.5.dp, if (open) ink else Wu.line, CircleShape)
-                    .clickable(onClickLabel = "Mail n°$n", onClick = onFold),
-                contentAlignment = Alignment.Center,
-            ) { Text("$n", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
-        }
-        Box(Modifier.weight(1f).padding(start = 4.dp, bottom = 10.dp)) {
-            LetterCard(store, mail, mine, text, said, open, answers, subject, onFold, onGo, onWrite, onNote, onAsk)
+        // The rail is drawn behind the whole row, at the real height it was given. No
+        // IntrinsicSize here: a very long mail made the intrinsic height pass build a fixed
+        // height of ~270 000 px, more than Compose can hold, and the launcher crashed.
+        Row(Modifier.fillMaxWidth().drawBehind {
+            val x = 19.dp.toPx()
+            if (!last) drawLine(line, androidx.compose.ui.geometry.Offset(x, 30.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 2.dp.toPx())
+        }) {
+            Box(Modifier.width(38.dp), contentAlignment = Alignment.TopCenter) {
+                Box(
+                    Modifier.padding(top = 2.dp).size(28.dp).clip(CircleShape).background(Wu.elev2).border(1.5.dp, if (open) ink else Wu.line, CircleShape)
+                        .clickable(onClickLabel = "Mail n°$n", onClick = onFold),
+                    contentAlignment = Alignment.Center,
+                ) { Text("$n", color = ink, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
+            }
+            Box(Modifier.weight(1f).padding(start = 4.dp, bottom = 10.dp)) {
+                LetterCard(store, mail, mine, text, said, open, answers, subject, onFold, onGo, onWrite, onNote, onAsk)
+            }
         }
     }
 }
@@ -939,9 +945,15 @@ private fun LetterCard(
 ) {
     val scope = rememberCoroutineScope()
     val inBin = setOfNotNull(store.role("trash")?.id, store.role("junk")?.id).any { it in mail.mailboxIds }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(Frame).background(Wu.elev1).border(1.dp, Wu.line, Frame)) {
-        if (mine) Box(Modifier.fillMaxHeight().width(3.dp).background(Wu.teal))
-        Column(Modifier.weight(1f)) {
+    // The teal stripe of one's own mails is drawn behind, not measured: no IntrinsicSize
+    // pass over the whole text (it crashed on very long mails, see Letter).
+    val teal = Wu.teal
+    Row(
+        Modifier.fillMaxWidth().clip(Frame).background(Wu.elev1)
+            .drawBehind { if (mine) drawRect(teal, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+            .border(1.dp, Wu.line, Frame),
+    ) {
+        Column(Modifier.weight(1f).padding(start = if (mine) 3.dp else 0.dp)) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onFold).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Initial(mail.from, mine = mine, size = 36.dp)
                 Column(Modifier.padding(start = 10.dp).weight(1f)) {
@@ -958,7 +970,7 @@ private fun LetterCard(
                     if (mail.cc.isNotEmpty()) Text("Cc " + mail.cc.joinToString(", ") { it.shown }, color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     store.ownFolders.firstOrNull { it.id in mail.mailboxIds }?.let { FolderTag(it) }
                     if (subject != null || mail.cc.isNotEmpty()) Spacer(Modifier.height(8.dp))
-                    Text(said, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp)
+                    Text(MailThread.shown(said), color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, lineHeight = 23.sp)
                 }
             } else Column(Modifier.fillMaxWidth().clickable(onClick = onFold).padding(12.dp)) {
                 subject?.let { Text(it.ifBlank { "(sans objet)" }, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }

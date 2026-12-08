@@ -48,4 +48,29 @@ object MailThread {
         val own = lines.filterIndexed { i, _ -> !drop[i] }.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
         return own.ifBlank { text.trim() }
     }
+
+    /** At most this many characters of a mail are shown at once. */
+    const val MAX_CHARS = 100_000
+    /** At most this many lines (a mail of blank lines is tall, not long). */
+    const val MAX_LINES = 2_500
+
+    /**
+     * [text] as shown when a mail is open: all of it, unless it is huge. Then
+     * only its start (cut at a line end), and a word saying the rest is cut.
+     * A safety net so one giant mail can never make a giant screen.
+     */
+    fun shown(text: String, maxChars: Int = MAX_CHARS, maxLines: Int = MAX_LINES): String {
+        if (maxChars <= 0 || maxLines <= 0) return ""
+        val end = text.length.coerceAtMost(maxChars)
+        // The end of line number maxLines, if it comes before the character limit.
+        var lines = 0
+        var cut = -1
+        for (i in 0 until end) if (text[i] == '\n' && ++lines >= maxLines) { cut = i; break }
+        if (cut < 0) {
+            if (end >= text.length) return text
+            // Cut by characters: at the last line end before the limit, else right at it.
+            cut = text.lastIndexOf('\n', end - 1).takeIf { it > 0 } ?: end
+        }
+        return text.substring(0, cut).trimEnd() + "\n\n… (mail trop long : la suite n’est pas affichée)"
+    }
 }
