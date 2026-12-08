@@ -174,9 +174,27 @@ object Tower {
     fun rollbackInputs(app: App, build: Int): Map<String, String> =
         mapOf("app" to app.key, "build" to build.toString(), "channel" to "famille")
 
-    /** A pasted token, trimmed; null when it is plainly not a GitHub token. */
+    /**
+     * A pasted token, without any space, line break or invisible character a copy may
+     * carry (GitHub's mobile page, some keyboards); null when it is plainly not a token.
+     */
     fun cleanToken(pasted: String): String? =
-        pasted.trim().takeIf { (it.startsWith("github_pat_") || it.startsWith("ghp_")) && it.length >= 30 && it.all { c -> c.isLetterOrDigit() || c == '_' } }
+        pasted.filterNot { it.isWhitespace() || it == '\u200B' || it == '\uFEFF' || it == '\u00A0' }
+            .takeIf { (it.startsWith("github_pat_") || it.startsWith("ghp_")) && it.length >= 30 && it.all { c -> c.isLetterOrDigit() || c == '_' } }
+
+    /** Why a paste is refused, without showing it: its first 4 characters and its length only. */
+    fun whyNotToken(pasted: String): String {
+        val t = pasted.filterNot { it.isWhitespace() }
+        return when {
+            t.isEmpty() -> "Rien n'a été collé. Appui long dans le champ, puis « Coller »."
+            t.startsWith("github_pat_", ignoreCase = true) && !t.startsWith("github_pat_") ->
+                "Le début a été changé en majuscule (« ${t.take(4)}… ») : colle-le par appui long › « Coller »."
+            !t.startsWith("github_pat_") && !t.startsWith("ghp_") ->
+                "Ce n'est pas un jeton GitHub : ce qui a été collé commence par « ${t.take(4)}… » (${t.length} caractères). Un jeton commence par github_pat_."
+            t.length < 30 -> "Le jeton semble coupé (${t.length} caractères seulement) : recopie-le en entier."
+            else -> "Le jeton contient un caractère inattendu : recopie-le avec le bouton de copie de GitHub."
+        }
+    }
 
     // ---- the runs (GitHub Actions)
 

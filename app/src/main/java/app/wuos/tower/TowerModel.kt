@@ -97,7 +97,7 @@ class TowerModel(context: Context, private val scope: CoroutineScope) {
     /** The pasted token: checked with GitHub, then kept encrypted. Said plainly when it can't be. */
     fun saveToken(pasted: String) = scope.launch {
         val clean = Tower.cleanToken(pasted)
-        if (clean == null) { error = "Ce n'est pas un jeton GitHub (il commence par github_pat_)."; return@launch }
+        if (clean == null) { error = Tower.whyNotToken(pasted); return@launch }
         if (!TowerToken.secure(context)) { error = "Il faut un verrouillage d'écran (code, schéma ou empreinte) pour garder le jeton chiffré."; return@launch }
         busy = true
         try {

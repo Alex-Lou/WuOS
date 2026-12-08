@@ -84,7 +84,11 @@ class TowerTest {
     @Test fun tokensAndErrorsInPlainWords() {
         assertEquals("github_pat_" + "a".repeat(30), Tower.cleanToken("  github_pat_" + "a".repeat(30) + "\n"))
         assertNull(Tower.cleanToken("hello"))
-        assertNull(Tower.cleanToken("github_pat_ab cd" + "a".repeat(30)))
+        // A space or line break slipped in by a copy is removed, not refused.
+        assertEquals("github_pat_abcd" + "a".repeat(30), Tower.cleanToken("github_pat_ab cd" + "a".repeat(30)))
+        assertNull(Tower.cleanToken("github_pat_ab-cd" + "a".repeat(30)))
+        assertTrue(Tower.whyNotToken("Github_pat_" + "a".repeat(30)).contains("majuscule"))
+        assertTrue(Tower.whyNotToken("").contains("Rien"))
         assertTrue(Tower.explain(null).contains("connexion"))
         assertTrue(Tower.explain(401).contains("jeton"))
         assertTrue(Tower.explain(403).contains("Actions"))
