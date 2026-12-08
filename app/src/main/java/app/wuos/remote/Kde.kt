@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * The words of KDE Connect (kdeconnect.kde.org, its open protocol), so that
@@ -58,12 +59,20 @@ object Kde {
     const val GAME_RELEASE = "wulink.release"
     /** « Still here, keep holding » (empty body), every second while something is held. */
     const val GAME_HELD = "wulink.held"
+    /**
+     * The on-screen Xbox controller: we send { plug: true / false } and
+     * { state: { lx, ly, rx, ry, lt, rt, b } }; the PC answers [PAD_STATE]
+     * { ready, reason? } (reason « driver »: ViGEmBus is missing).
+     */
+    const val PAD = "wulink.pad"
+    const val PAD_STATE = "wulink.padstate"
+
     /** The mousepad's scroll dy for one wheel notch on WuLink (4 × 30 = 120, Windows' notch). */
     const val WHEEL_NOTCH = 4
 
     /** What we take from the PC, and what we send it. */
-    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO, TEXT_FOCUS)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO, GAME_KEY, GAME_BUTTON, GAME_RELEASE, GAME_HELD)
+    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO, TEXT_FOCUS, PAD_STATE)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO, GAME_KEY, GAME_BUTTON, GAME_RELEASE, GAME_HELD, PAD)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
@@ -106,6 +115,25 @@ object Kde {
         is GameInput.Wheel -> packet(MOUSE, "scroll" to true, "dx" to 0, "dy" to if (input.up) -WHEEL_NOTCH else WHEEL_NOTCH)
         GameInput.Release -> packet(GAME_RELEASE)
     }
+
+    /** « Plug the Xbox controller in » (or take it out). */
+    fun padPlug(on: Boolean): String = packet(PAD, "plug" to on)
+
+    /** The Xbox controller's whole state. */
+    fun padState(s: XState): String {
+        val r = s.rounded()
+        return packet(PAD, buildJsonObject {
+            putJsonObject("state") {
+                put("lx", r.lx); put("ly", r.ly); put("rx", r.rx); put("ry", r.ry)
+                put("lt", r.lt); put("rt", r.rt); put("b", r.b)
+            }
+        })
+    }
+
+    /** The PC's answer to « plug in »: ready or not, and why not (« driver », « error »). */
+    data class PadReady(val ready: Boolean, val reason: String? = null)
+
+    fun padReady(body: JsonObject): PadReady? = body.bool("ready")?.let { PadReady(it, body.text("reason")) }
 
     class Packet(val type: String, val body: JsonObject)
 

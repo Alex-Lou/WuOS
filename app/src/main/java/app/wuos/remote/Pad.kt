@@ -13,8 +13,9 @@ import kotlinx.serialization.json.Json
 
 /**
  * What a button does on the PC: a key (by its place, [code] = scan code),
- * a mouse button ([code] 0 left, 1 right, 2 middle) or the wheel ([code]
- * 1 up, -1 down).
+ * a mouse button ([code] 0 left, 1 right, 2 middle), the wheel ([code]
+ * 1 up, -1 down), or a control of the on-screen Xbox controller ([code]
+ * from [Xbox], sent as the controller's state, never as inputs).
  */
 @Serializable
 data class PadAction(val kind: String = KEY, val code: Int = 0, val extended: Boolean = false) {
@@ -23,6 +24,7 @@ data class PadAction(val kind: String = KEY, val code: Int = 0, val extended: Bo
             KEY -> code in 1..0x7F
             MOUSE -> code in MOUSE_NAMES.indices
             WHEEL -> code == 1 || code == -1
+            XBOX -> Xbox.known(code)
             else -> false
         }
 
@@ -34,6 +36,7 @@ data class PadAction(val kind: String = KEY, val code: Int = 0, val extended: Bo
         get() = when (kind) {
             KEY -> GameKeys.label(code, extended)
             MOUSE -> MOUSE_LABELS.getOrElse(code) { "Souris" }
+            XBOX -> Xbox.label(code)
             else -> if (code > 0) "Molette ↑" else "Molette ↓"
         }
 
@@ -41,6 +44,7 @@ data class PadAction(val kind: String = KEY, val code: Int = 0, val extended: Bo
     fun inputs(down: Boolean): List<GameInput> = when (kind) {
         KEY -> listOf(GameInput.Key(code, down, extended))
         MOUSE -> listOf(GameInput.Button(MOUSE_NAMES[code], down))
+        XBOX -> emptyList()
         else -> if (down) listOf(GameInput.Wheel(code > 0)) else emptyList()
     }
 
@@ -48,6 +52,7 @@ data class PadAction(val kind: String = KEY, val code: Int = 0, val extended: Bo
         const val KEY = "key"
         const val MOUSE = "mouse"
         const val WHEEL = "wheel"
+        const val XBOX = "xbox"
         /** WuLink's names for the mouse buttons, by [code]. */
         val MOUSE_NAMES = listOf("left", "right", "middle")
         val MOUSE_LABELS = listOf("Clic gauche", "Clic droit", "Clic milieu")
@@ -55,6 +60,7 @@ data class PadAction(val kind: String = KEY, val code: Int = 0, val extended: Bo
         fun key(scan: Int, extended: Boolean = false) = PadAction(KEY, scan, extended)
         fun mouse(code: Int) = PadAction(MOUSE, code)
         fun wheel(up: Boolean) = PadAction(WHEEL, if (up) 1 else -1)
+        fun xbox(code: Int) = PadAction(XBOX, code)
 
         /** Everything the picker offers that is not a key. */
         val mouseChoices = listOf(mouse(0), mouse(1), mouse(2), wheel(true), wheel(false))
@@ -151,18 +157,7 @@ object PadStore {
 
     /** Every value inside its bounds; buttons that make no sense dropped; ids unique. */
     fun sane(s: PadSetup): PadSetup {
-        val ids = mutableSetOf<String>()
-        val buttons = s.buttons.filter { it.action.valid }.take(PadSetup.MAX_BUTTONS).map { b ->
-            val id = b.id.takeIf { it.isNotBlank() && it !in ids } ?: newId(ids)
-            ids += id
-            b.copy(
-                id = id,
-                label = b.label.trim().take(LABEL_MAX).ifBlank { b.action.label.take(LABEL_MAX) },
-                mode = PadMode.of(b.mode).id,
-                x = share(b.x), y = share(b.y),
-                size = if (b.size.isFinite()) b.size.coerceIn(PadSetup.MIN_SIZE, PadSetup.MAX_SIZE) else 64f,
-            )
-        }
+        val buttons = buttons(s.buttons) { it.kind != PadAction.XBOX }
         val d = StickKeys()
         fun ok(a: PadAction, or: PadAction) = if (a.valid && a.holdable) a else or
         val stick = s.stick.copy(
@@ -174,6 +169,22 @@ object PadStore {
             version = PadSetup.VERSION, buttons = buttons, stick = stick,
             camera = s.camera.copy(sensitivity = sens.coerceIn(Camera.SLOWEST, Camera.FASTEST)),
         )
+    }
+
+    /** The buttons that make sense and that [keep] takes, at most [PadSetup.MAX_BUTTONS], each inside its bounds, ids unique. */
+    fun buttons(list: List<PadButton>, keep: (PadAction) -> Boolean): List<PadButton> {
+        val ids = mutableSetOf<String>()
+        return list.filter { it.action.valid && keep(it.action) }.take(PadSetup.MAX_BUTTONS).map { b ->
+            val id = b.id.takeIf { it.isNotBlank() && it !in ids } ?: newId(ids)
+            ids += id
+            b.copy(
+                id = id,
+                label = b.label.trim().take(LABEL_MAX).ifBlank { b.action.label.take(LABEL_MAX) },
+                mode = PadMode.of(b.mode).id,
+                x = share(b.x), y = share(b.y),
+                size = if (b.size.isFinite()) b.size.coerceIn(PadSetup.MIN_SIZE, PadSetup.MAX_SIZE) else 64f,
+            )
+        }
     }
 
     /** An id not yet in [taken]. */

@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import app.wuos.remote.TapRow
 import app.wuos.remote.Taps
 import kotlin.math.abs
 
@@ -20,11 +21,14 @@ import kotlin.math.abs
 interface TouchPad {
     /** Is the picture zoomed (two fingers then move it instead of scrolling)? */
     val zoomed: Boolean
+    /** How long a next tap may wait (ms), and whether taps click at all (« ⚙ Souris »). */
+    val tapWindow: Long
+    val tapToClick: Boolean
     /** One finger slid by [dx], [dy] pixels in [ms]. */
     fun move(dx: Float, dy: Float, ms: Long)
     /** Taps in a row: 1 clicks, 2 double-click, 3 right-click (see [Taps]). */
     fun taps(count: Int)
-    /** Held still, then slid: the left button down (true) or let go (false). */
+    /** A drag (tap then touch again, or held still then slid): the left button down (true) or let go (false). */
     fun hold(down: Boolean)
     /** Two fingers touched and lifted together. */
     fun rightClick()
@@ -32,7 +36,7 @@ interface TouchPad {
     fun resetZoom()
     /** Two fingers pinch by [zoom] around [centre] and slide by [pan] (pixels). */
     fun pinch(zoom: Float, centre: Offset, pan: Offset)
-    /** Two fingers slide up or down, not zoomed: the page scrolls. */
+    /** Two fingers slide [dy] pixels up or down (down positive), not zoomed: the page scrolls. */
     fun scroll(dy: Float)
 }
 
@@ -54,49 +58,66 @@ private sealed interface Start {
 /**
  * The PC's picture as a laptop's trackpad, the cursor never jumping to the
  * finger: slide to move it (at once, no waiting), tap to click where it is,
- * two quick taps double-click, hold still then slide to drag. Two fingers:
- * a tap right-clicks, two taps put the zoom back, a pinch zooms, a slide
- * moves the zoomed picture (or scrolls the page when not zoomed).
+ * two quick taps double-click; tap then touch again and keep the finger
+ * down to drag (or hold still then slide). Two fingers: a tap right-clicks,
+ * two taps put the zoom back, a pinch zooms, a slide moves the zoomed
+ * picture (or scrolls the page when not zoomed). What one finger's touches
+ * mean is [TapRow]'s; this only watches the fingers.
  * [pad] is read anew at each use (its state changes while a finger is down).
  */
 fun Modifier.trackpad(pad: State<TouchPad>): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         fun p() = pad.value
-        var taps = 0
-        var tapAt = Offset.Zero
+        val window = Taps.clampWindow(p().tapWindow)
+        val row = TapRow(window, p().tapToClick)
         var upAt = 0L
         var twoTap = false // a two-finger tap waiting: a second one puts the zoom back instead
+        fun send(outs: List<TapRow.Out>) = outs.forEach {
+            when (it) {
+                is TapRow.Out.Click -> p().taps(it.count)
+                TapRow.Out.Down -> p().hold(true)
+                TapRow.Out.Up -> p().hold(false)
+            }
+        }
         fun flush() {
-            if (taps > 0) { p().taps(taps); taps = 0 }
+            send(row.flush())
             if (twoTap) { p().rightClick(); twoTap = false }
+        }
+        /** The button held by the row (a drag): the finger moves the cursor until it lifts, then lets go. */
+        suspend fun AwaitPointerEventScope.drag(id: PointerId) {
+            try { slide(id, ::p, alone = true) } finally { send(row.lift()) }
         }
         var down = awaitFirstDown(requireUnconsumed = false)
         while (true) {
             // A touch too late or too far from the last tap starts a new count: the old one goes now.
-            if (taps > 0 && !Taps.joins(taps, down.uptimeMillis - upAt, (down.position - tapAt).getDistance(), viewConfiguration.touchSlop)) flush()
-            if (twoTap && down.uptimeMillis - upAt > Taps.WINDOW) flush()
-            when (val start = begin(down)) {
+            send(row.land(down.uptimeMillis, down.position.x, down.position.y, viewConfiguration.touchSlop))
+            if (twoTap && down.uptimeMillis - upAt > window) flush()
+            // Right after a tap, a touch that stays a moment is a drag (not the long wait of a hold).
+            when (val start = begin(down, if (row.canDrag) Taps.DRAG_MS else HOLD_MS)) {
                 is Start.Tap -> {
                     if (twoTap) flush()
-                    if (taps == 0) tapAt = down.position
-                    taps++
+                    val outs = row.tap(start.upAt)
+                    send(outs)
                     upAt = start.upAt
-                    if (Taps.final(taps)) { flush(); return@awaitEachGesture }
+                    // Three taps: sent, nothing more to wait for. Taps that do not click: nothing to wait for either.
+                    if (outs.isNotEmpty() || !p().tapToClick) return@awaitEachGesture
                 }
                 is Start.Slide -> {
-                    flush()
+                    if (twoTap) flush()
+                    send(row.slide())
                     p().move(start.by.x, start.by.y, start.ms)
-                    if (slide(start.id, ::p)) twoFingers(startAt = 0L, pad = ::p, decided = ::flush) // never a tap
+                    if (row.dragging) drag(start.id)
+                    else if (slide(start.id, ::p)) twoFingers(startAt = 0L, pad = ::p, decided = ::flush) // never a tap
                     return@awaitEachGesture
                 }
                 Start.Held -> {
-                    flush()
-                    p().hold(true)
-                    try { slide(down.id, ::p, alone = true) } finally { p().hold(false) }
+                    if (twoTap) flush()
+                    send(row.hold())
+                    drag(down.id)
                     return@awaitEachGesture
                 }
                 Start.Two -> {
-                    if (taps > 0) { p().taps(taps); taps = 0 }
+                    send(row.flush())
                     val tapped = twoFingers(down.uptimeMillis, ::p) { flush() }
                     if (tapped == null) return@awaitEachGesture
                     if (twoTap) { twoTap = false; p().resetZoom(); return@awaitEachGesture }
@@ -105,16 +126,16 @@ fun Modifier.trackpad(pad: State<TouchPad>): Modifier = pointerInput(Unit) {
                 }
             }
             // Wait a moment for the next tap; none: what was tapped goes.
-            down = withTimeoutOrNull(Taps.WINDOW) { awaitFirstDown(requireUnconsumed = false) } ?: run { flush(); return@awaitEachGesture }
+            down = withTimeoutOrNull(window) { awaitFirstDown(requireUnconsumed = false) } ?: run { flush(); return@awaitEachGesture }
         }
     }
 }
 
-/** Watches a new touch until it is a tap, a slide, a hold or two fingers. */
-private suspend fun AwaitPointerEventScope.begin(down: PointerInputChange): Start {
+/** Watches a new touch until it is a tap, a slide, a hold (still for [holdMs]) or two fingers. */
+private suspend fun AwaitPointerEventScope.begin(down: PointerInputChange, holdMs: Long): Start {
     val slop = viewConfiguration.touchSlop
     var start: Start = Start.Held
-    withTimeoutOrNull(HOLD_MS) {
+    withTimeoutOrNull(holdMs) {
         while (true) {
             val e = awaitPointerEvent()
             if (e.changes.count { it.pressed } >= 2) { start = Start.Two; break }
@@ -183,11 +204,7 @@ private suspend fun AwaitPointerEventScope.twoFingers(startAt: Long, pad: () -> 
             }
             2 -> scroll += pan.y
         }
-        if (mode == 2) {
-            // Fingers down: the page goes up (as on a touchscreen); one notch every 24 pixels.
-            val steps = (scroll / 24f).toInt()
-            if (steps != 0) { pad().scroll(-steps.toFloat()); scroll -= steps * 24f }
-        }
+        if (mode == 2 && scroll != 0f) { pad().scroll(scroll); scroll = 0f }
         e.changes.forEach { it.consume() }
     }
 }

@@ -74,6 +74,10 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         var textFocus by mutableStateOf(false); internal set
         /** Where the phone keeps the PC's pointer (0 to 1), moved like a trackpad's; kept while linked. */
         var cursor by mutableStateOf(Trackpad.CENTRE)
+        /** The PC's answer to « plug the Xbox controller in » (null: none yet, or not plugged). */
+        var padReady by mutableStateOf<Kde.PadReady?>(null); internal set
+        /** We asked the PC for an Xbox controller and did not take it out yet. */
+        internal var padPlugged = false
 
         internal val out = Channel<String>(Channel.UNLIMITED)
         internal fun send(line: String) { out.trySend(line) }
@@ -118,23 +122,62 @@ class Remote(context: Context, private val scope: CoroutineScope) {
 
     fun game(on: Boolean) { game = on }
 
-    /** How far the cursor goes for a finger's slide on the picture (× the slide; kept). */
-    var gain by mutableStateOf(Trackpad.clampGain(prefs.getFloat("gain", Trackpad.GAIN)))
+    /** « ⚙ Souris »: how the trackpad feels (kept; the old « Vitesse » carried over). */
+    var mouse by mutableStateOf(
+        Mouse.decode(prefs.getString("mouse", null), if (prefs.contains("gain")) runCatching { prefs.getFloat("gain", Trackpad.GAIN) }.getOrNull() else null),
+    )
         private set
 
-    fun gain(value: Float) {
-        gain = Trackpad.clampGain(value)
-        prefs.edit().putFloat("gain", gain).apply()
+    /** New mouse settings: felt at once ([save] false while a slider moves), kept when [save]. */
+    fun mouse(setup: MouseSetup, save: Boolean = true) {
+        mouse = Mouse.sane(setup)
+        if (save) prefs.edit().putString("mouse", runCatching { Mouse.encode(mouse) }.getOrNull()).apply()
     }
 
-    /** The gamepad as set up (buttons, joystick keys, camera), kept as JSON. */
-    var pad by mutableStateOf(PadStore.decode(prefs.getString("pad", null)))
+    /** The shortcut keys over the picture (kept; unreadable: a copy kept aside, the usual ones back). */
+    var shortcuts by mutableStateOf(loadOrBackUp("shortcuts", Shortcuts::decode) ?: Shortcuts.DEFAULT)
         private set
 
-    /** A new setup: in use at once ([save] false while a slider moves), kept when [save]. */
-    fun pad(setup: PadSetup, save: Boolean = true) {
-        pad = setup
-        if (save) prefs.edit().putString("pad", runCatching { PadStore.encode(setup) }.getOrNull()).apply()
+    fun shortcuts(list: List<Shortcut>) {
+        shortcuts = Shortcuts.sane(list)
+        prefs.edit().putString("shortcuts", runCatching { Shortcuts.encode(shortcuts) }.getOrNull()).apply()
+    }
+
+    /** The gamepad profiles, one in use (kept; the gamepad saved before profiles is the first one). */
+    var profiles by mutableStateOf(loadProfiles())
+        private set
+
+    /** The profile in use. */
+    val profile get() = profiles.current
+
+    /** The keyboard-and-mouse gamepad of the profile in use (buttons, joystick keys, camera). */
+    val pad get() = profile.pad
+
+    /** The profiles changed: in use at once ([save] false while a slider moves), kept when [save]. */
+    fun profiles(p: PadProfiles, save: Boolean = true) {
+        profiles = p
+        if (save) prefs.edit().putString("profiles", runCatching { ProfileStore.encode(p) }.getOrNull()).apply()
+    }
+
+    /** A new keyboard-and-mouse setup for the profile in use. */
+    fun pad(setup: PadSetup, save: Boolean = true) = profiles(ProfileStore.update(profiles, profile.copy(pad = setup)), save)
+
+    /** A new Xbox controller setup for the profile in use. */
+    fun xbox(setup: XboxSetup, save: Boolean = true) = profiles(ProfileStore.update(profiles, profile.copy(xbox = setup)), save)
+
+    private fun loadProfiles(): PadProfiles {
+        val text = prefs.getString("profiles", null)
+        val loaded = ProfileStore.load(text, prefs.getString("pad", null))
+        if (loaded.corrupt) prefs.edit().putString("profiles_backup", text).apply()
+        return loaded.profiles
+    }
+
+    /** [key]'s JSON read by [decode]; unreadable (null): a copy kept under « [key]_backup ». */
+    private fun <T> loadOrBackUp(key: String, decode: (String?) -> T?): T? {
+        val text = prefs.getString(key, null)
+        val read = runCatching { decode(text) }.getOrNull()
+        if (read == null && text != null) prefs.edit().putString(key + "_backup", text).apply()
+        return read
     }
 
     /** ⏻: on (and linked again), or off for real (nothing left open). */
@@ -173,6 +216,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         links = emptyList()
         searching = false
         old.filter { it.paired }.forEach {
+            xboxUnplug(it)
             it.send(Kde.game(GameInput.Release)) // nothing left held in a game
             it.send(Kde.packet(Kde.SCREEN_REQUEST, "stop" to true))
         }
@@ -267,6 +311,31 @@ class Remote(context: Context, private val scope: CoroutineScope) {
         link.send(Kde.packet(Kde.MOUSE, Kde.keyBody(text, key, ctrl, alt, shift, win)))
     /** The left button held down (true) or let go (false), where the pointer is. */
     fun hold(link: Link, down: Boolean) = link.send(Kde.packet(Kde.MOUSE, (if (down) "singlehold" else "singlerelease") to true))
+    /** One of the shortcut keys over the picture. */
+    fun shortcut(link: Link, s: Shortcut) = Shortcuts.packets(s).forEach(link::send)
+
+    /** « Plug an Xbox controller in »: the PC answers in link.padReady. */
+    fun xboxPlug(link: Link) {
+        link.padReady = null
+        link.padPlugged = true
+        link.send(Kde.padPlug(true))
+    }
+
+    /** The Xbox controller let go (all at rest), then taken out; nothing if it was not plugged. */
+    fun xboxUnplug(link: Link) {
+        if (!link.padPlugged) return
+        link.padPlugged = false
+        link.padReady = null
+        link.send(Kde.padState(XState.NEUTRAL))
+        link.send(Kde.padPlug(false))
+        link.send(Kde.game(GameInput.Release))
+    }
+
+    /** The Xbox controller's state, only once the PC said it is ready. */
+    fun xboxState(link: Link, s: XState) {
+        if (link.padPlugged && link.padReady?.ready == true) link.send(Kde.padState(s))
+    }
+
     /** Game mode: keys, buttons, « let go of everything ». */
     fun game(link: Link, inputs: List<GameInput>) = inputs.forEach { link.send(Kde.game(it)) }
     /** « Still here »: the PC keeps holding (it lets go by itself if this stops coming). */
@@ -460,6 +529,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
                 Kde.AUDIO -> Kde.audio(p.body)?.let { link.audio = it }
                 Kde.STATE -> Kde.on(p.body)?.let { link.on = it; if (!it) { link.screen = null; link.audio = null; link.textFocus = false } }
                 Kde.TEXT_FOCUS -> Kde.textFocus(p)?.let { link.textFocus = it }
+                Kde.PAD_STATE -> Kde.padReady(p.body)?.let { if (link.padPlugged) link.padReady = it }
                 Kde.PING -> note = "${link.name} te fait coucou"
             }
         }

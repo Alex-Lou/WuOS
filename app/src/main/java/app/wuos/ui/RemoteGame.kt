@@ -65,6 +65,7 @@ import app.wuos.remote.GamePad
 import app.wuos.remote.PadButton
 import app.wuos.remote.PadGeometry
 import app.wuos.remote.PadMode
+import app.wuos.remote.PadType
 import app.wuos.remote.Remote
 import app.wuos.remote.Stick
 import kotlinx.coroutines.delay
@@ -72,28 +73,33 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The joystick's reach: pushed this far, it is at its edge. */
-private val STICK = 64.dp
+val STICK = 64.dp
 
 /** The left share of the screen where a thumb is the joystick (the rest turns the camera). */
-private const val STICK_ZONE = 0.4f
+const val STICK_ZONE = 0.4f
 
 /**
- * 🎮 « Mode jeu », full screen over the PC's picture: the gamepad, ⚙ (the
- * camera, while playing) and ✕ in the corner. From ⚙, « Personnaliser la
- * manette » opens [PadEditor]. Back closes what is open, then leaves.
+ * 🎮 « Mode jeu », full screen over the PC's picture: the gamepad of the
+ * profile in use (keyboard and mouse, or an Xbox controller), ⚙ (profiles
+ * and settings, while playing) and ✕ in the corner. From ⚙, « Personnaliser
+ * la manette » opens [PadEditor]. Back closes what is open, then leaves.
  */
 @Composable
 fun GameScreen(remote: Remote, link: Remote.Link, onExit: () -> Unit) {
     var panel by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     BackHandler { if (panel) panel = false else onExit() }
+    val profile = remote.profile
     // Under a notch nothing can be touched: the buttons keep out of it (the picture does not).
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
         if (editing) {
             PadEditor(remote, onDone = { editing = false })
             return@Box
         }
-        GamePadLayer(remote, link)
+        // Another profile: the last one lets go of all (its own leaving), the new one starts clean.
+        key(profile.id, profile.type) {
+            if (profile.padType == PadType.XBOX) XboxLayer(remote, link) else GamePadLayer(remote, link)
+        }
         Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Floating("⚙") { panel = !panel }
             Floating("✕", onExit)
@@ -225,33 +231,47 @@ private fun Thumbs(camera: Camera, onStick: (Float, Float, Float) -> Unit, onLoo
             }
         },
     ) {
-        stickAt?.let { at ->
-            Canvas(Modifier.fillMaxSize()) {
-                val r = STICK.toPx()
-                drawCircle(Color.White.copy(alpha = 0.18f), r, at)
-                drawCircle(Color.White.copy(alpha = 0.4f), r, at, style = Stroke(2.dp.toPx()))
-                drawCircle(Color.White.copy(alpha = 0.55f), r * 0.45f, at + knob)
-            }
-        }
+        stickAt?.let { StickRing(it, knob) }
     }
 }
 
-/** A see-through round button: [onDown] when touched, [onUp] when let go (lit meanwhile, or while [lit]). */
+/** A joystick where the thumb landed ([at]), its knob pushed by [knob] (pixels). */
 @Composable
-private fun RoundButton(label: String, size: Float, lit: Boolean, modifier: Modifier, onDown: () -> Unit, onUp: () -> Unit) {
+fun StickRing(at: Offset, knob: Offset) {
+    Canvas(Modifier.fillMaxSize()) {
+        val r = STICK.toPx()
+        drawCircle(Color.White.copy(alpha = 0.18f), r, at)
+        drawCircle(Color.White.copy(alpha = 0.4f), r, at, style = Stroke(2.dp.toPx()))
+        drawCircle(Color.White.copy(alpha = 0.55f), r * 0.45f, at + knob)
+    }
+}
+
+/**
+ * A see-through round button: [onDown] when touched, [onUp] when let go (lit
+ * meanwhile, or while [lit]). [onSlide]: the finger's height (pixels) above
+ * where it landed, as it moves.
+ */
+@Composable
+fun RoundButton(
+    label: String, size: Float, lit: Boolean, modifier: Modifier,
+    onDown: () -> Unit, onUp: () -> Unit, onSlide: ((Float) -> Unit)? = null,
+) {
     var down by remember { mutableStateOf(false) }
     val pressed by rememberUpdatedState(onDown)
     val released by rememberUpdatedState(onUp)
+    val slid by rememberUpdatedState(onSlide)
     PadDisc(
         label, size, lit || down,
         modifier.pointerInput(Unit) {
             awaitEachGesture {
-                awaitFirstDown().consume()
+                val first = awaitFirstDown()
+                first.consume()
                 down = true
                 pressed()
                 try {
                     while (true) {
                         val e = awaitPointerEvent()
+                        e.changes.firstOrNull { it.id == first.id }?.let { c -> slid?.invoke(first.position.y - c.position.y) }
                         e.changes.forEach { it.consume() }
                         if (e.changes.none { it.pressed }) break
                     }
@@ -283,12 +303,12 @@ fun PadDisc(label: String, size: Float, lit: Boolean, modifier: Modifier, ring: 
 }
 
 /**
- * ⚙ while playing: the camera's feel (changes are felt at once), sprint,
- * the picture's fit, the sound, and the way to « Personnaliser la manette ».
+ * ⚙ while playing: the profiles (choose, rename, copy, remove, add), then
+ * the profile's own settings (felt at once), the sound, and the way to
+ * « Personnaliser la manette ».
  */
 @Composable
 private fun GameSettings(remote: Remote, onCustomize: () -> Unit, modifier: Modifier) {
-    val s = remote.pad
     Column(
         modifier.width(340.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.8f))
             // Its own: a touch on it never reaches the gamepad under it.
@@ -296,24 +316,32 @@ private fun GameSettings(remote: Remote, onCustomize: () -> Unit, modifier: Modi
             .verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        PanelText("Sensibilité de la caméra : ${"%.1f".format(s.camera.sensitivity)}×")
-        Slider(
-            s.camera.sensitivity,
-            // Felt while the finger moves; kept once let go.
-            { remote.pad(remote.pad.copy(camera = remote.pad.camera.copy(sensitivity = it)), save = false) },
-            onValueChangeFinished = { remote.pad(remote.pad) },
-            valueRange = Camera.SLOWEST..Camera.FASTEST,
-            colors = SliderDefaults.colors(thumbColor = Wu.teal, activeTrackColor = Wu.teal),
-        )
-        PanelSwitch("Inverser l'axe vertical", s.camera.invertY) { remote.pad(remote.pad.copy(camera = remote.pad.camera.copy(invertY = it))) }
-        PanelSwitch("Accélération (glisser vite va plus loin)", s.camera.acceleration) {
-            remote.pad(remote.pad.copy(camera = remote.pad.camera.copy(acceleration = it)))
-        }
-        PanelSwitch("Courir au bord du joystick", s.stick.sprintOn) { remote.pad(remote.pad.copy(stick = remote.pad.stick.copy(sprintOn = it))) }
-        PanelSwitch("Remplir l'écran (bords de l'image coupés)", s.fill) { remote.pad(remote.pad.copy(fill = it)) }
+        ProfileSection(remote)
+        if (remote.profile.padType == PadType.XBOX) XboxSettings(remote) else KeysSettings(remote)
         PanelSwitch("Son du PC", remote.sound) { remote.sound(it) }
         PanelAction("Personnaliser la manette", Modifier.fillMaxWidth().padding(top = 6.dp), onClick = onCustomize)
     }
+}
+
+/** The keyboard-and-mouse gamepad's feel: the camera, sprint, the picture's fit. */
+@Composable
+private fun KeysSettings(remote: Remote) {
+    val s = remote.pad
+    PanelText("Sensibilité de la caméra : ${"%.1f".format(s.camera.sensitivity)}×")
+    Slider(
+        s.camera.sensitivity,
+        // Felt while the finger moves; kept once let go.
+        { remote.pad(remote.pad.copy(camera = remote.pad.camera.copy(sensitivity = it)), save = false) },
+        onValueChangeFinished = { remote.pad(remote.pad) },
+        valueRange = Camera.SLOWEST..Camera.FASTEST,
+        colors = SliderDefaults.colors(thumbColor = Wu.teal, activeTrackColor = Wu.teal),
+    )
+    PanelSwitch("Inverser l'axe vertical", s.camera.invertY) { remote.pad(remote.pad.copy(camera = remote.pad.camera.copy(invertY = it))) }
+    PanelSwitch("Accélération (glisser vite va plus loin)", s.camera.acceleration) {
+        remote.pad(remote.pad.copy(camera = remote.pad.camera.copy(acceleration = it)))
+    }
+    PanelSwitch("Courir au bord du joystick", s.stick.sprintOn) { remote.pad(remote.pad.copy(stick = remote.pad.stick.copy(sprintOn = it))) }
+    PanelSwitch("Remplir l'écran (bords de l'image coupés)", s.fill) { remote.pad(remote.pad.copy(fill = it)) }
 }
 
 @Composable

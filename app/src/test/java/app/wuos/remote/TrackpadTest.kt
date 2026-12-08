@@ -34,8 +34,20 @@ class TrackpadTest {
         val c = Trackpad.move(Trackpad.CENTRE, 10f, 0f, 100, 1000f, 500f, 1f, 1.2f)
         near(Pt(0.5f + 0.012f, 0.5f), c)
         near(Pt(1f, 0f), Trackpad.move(Pt(0.99f, 0.01f), 500f, -500f, 10, 1000f, 500f, 1f, 3f))
-        // The gain is kept in 0.5–3.
-        near(0.5f, Trackpad.clampGain(0.1f)); near(3f, Trackpad.clampGain(9f)); near(Trackpad.GAIN, Trackpad.clampGain(Float.NaN))
+        // The gain is kept in 0.2–4.
+        near(0.2f, Trackpad.clampGain(0.1f)); near(4f, Trackpad.clampGain(9f)); near(Trackpad.GAIN, Trackpad.clampGain(Float.NaN))
+        near(Trackpad.GAIN, Trackpad.clampGain(Float.POSITIVE_INFINITY))
+    }
+
+    @Test fun theSpeedUpFollowsItsStrength() {
+        near(1f, Trackpad.accel(10f, 0f)) // off
+        near(2f, Trackpad.accel(10f, 1f))
+        near(1f, Trackpad.accel(0f, 1f)) // slow moves never sped up
+        near(1f, Trackpad.accel(10f, -3f)) // never slowed down
+        // No speed-up: a fast slide goes as far as a slow one of the same length.
+        val slow = Trackpad.move(Trackpad.CENTRE, 100f, 0f, 1000, 1000f, 500f, 1f, 1f, 0f)
+        val fast = Trackpad.move(Trackpad.CENTRE, 100f, 0f, 1, 1000f, 500f, 1f, 1f, 0f)
+        near(slow, fast)
     }
 
     @Test fun zoomIsKeptInItsRangeAroundTheFingers() {
@@ -91,5 +103,45 @@ class TrackpadTest {
         near(Pt(500f, 250f), Trackpad.toScreen(Trackpad.CENTRE, box, View(), 1000f, 500f))
         near(Pt(510f, 240f), Trackpad.toScreen(Trackpad.CENTRE, box, View(3f, Pt(10f, -10f)), 1000f, 500f))
         near(Pt(100f, 0f), Trackpad.toScreen(Trackpad.ZERO, box, View(), 1000f, 500f))
+    }
+}
+
+class TypingViewTest {
+    private fun near(a: Float, b: Float) = org.junit.Assert.assertEquals(a, b, 1e-2f)
+
+    @Test fun aboutFortyPercentAroundTheCursorFillsTheWidthCursorInTheMiddle() {
+        // Portrait strip: 1000 × 400 left, the picture 1000 × 562 wide (fit by width, cut at top/bottom).
+        val w = 1000f; val h = 400f
+        val box = Trackpad.Box(0f, (h - 562f) / 2, 1000f, 562f)
+        val p = Trackpad.Pt(0.5f, 0.5f)
+        val v = Trackpad.typingView(p, box, w, h)
+        near(2.5f, v.zoom) // 1000 / (0.4 × 1000)
+        val seen = Trackpad.toScreen(p, box, v, w, h)
+        near(w / 2, seen.x); near(h / 2, seen.y)
+    }
+
+    @Test fun zoomIsKeptBetween1And4AndPanInsideThePicture() {
+        // Landscape strip: wide and low, the picture small: 4× at most.
+        val w = 2400f; val h = 430f
+        val box = Trackpad.Box((w - 765f) / 2, 0f, 765f, 430f)
+        val v = Trackpad.typingView(Trackpad.Pt(0.5f, 0.5f), box, w, h)
+        near(4f, v.zoom)
+        // Already large: never below 1×.
+        near(1f, Trackpad.typingView(Trackpad.Pt(0.5f, 0.5f), Trackpad.Box(0f, 0f, 5000f, 400f), 1000f, 400f).zoom)
+        // A cursor in a corner: the pan stops at the picture's edge.
+        val corner = Trackpad.typingView(Trackpad.Pt(0f, 0f), Trackpad.Box(0f, 0f, 1000f, 400f), 1000f, 400f)
+        org.junit.Assert.assertEquals(corner.pan, Trackpad.clampPan(corner.pan, corner.zoom, 1000f, 400f))
+        near(1000f * (corner.zoom - 1) / 2, corner.pan.x)
+        org.junit.Assert.assertEquals(Trackpad.View(), Trackpad.typingView(Trackpad.CENTRE, Trackpad.Box(0f, 0f, 0f, 0f), 100f, 100f))
+    }
+
+    @Test fun blendGoesSmoothlyFromOneViewToTheOther() {
+        val a = Trackpad.View(1f, Trackpad.ZERO)
+        val b = Trackpad.View(3f, Trackpad.Pt(-100f, 40f))
+        org.junit.Assert.assertEquals(a, Trackpad.blend(a, b, 0f))
+        org.junit.Assert.assertEquals(b, Trackpad.blend(a, b, 1f))
+        val mid = Trackpad.blend(a, b, 0.5f)
+        near(2f, mid.zoom); near(-50f, mid.pan.x); near(20f, mid.pan.y)
+        org.junit.Assert.assertEquals(b, Trackpad.blend(a, b, 7f))
     }
 }

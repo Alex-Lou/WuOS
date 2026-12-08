@@ -36,8 +36,8 @@ object Trackpad {
 
     const val ZOOM_MIN = 1f
     const val ZOOM_MAX = 5f
-    const val GAIN_MIN = 0.5f
-    const val GAIN_MAX = 3f
+    const val GAIN_MIN = 0.2f
+    const val GAIN_MAX = 4f
     const val GAIN = 1.2f
     /** Near the edge of what is seen (share of its width / height): the zoomed view follows the cursor. */
     const val EDGE = 0.12f
@@ -47,16 +47,16 @@ object Trackpad {
     /** Finger speeds (pixels per ms) where the speed-up starts and where it is full; how much it adds. */
     private const val SLOW = 0.25f
     private const val FAST = 2.5f
-    private const val BOOST = 0.5f
+    const val BOOST = 0.5f
 
-    fun clampGain(g: Float) = if (g.isNaN()) GAIN else g.coerceIn(GAIN_MIN, GAIN_MAX)
+    fun clampGain(g: Float) = if (!g.isFinite()) GAIN else g.coerceIn(GAIN_MIN, GAIN_MAX)
 
     fun clampZoom(z: Float) = if (z.isNaN()) ZOOM_MIN else z.coerceIn(ZOOM_MIN, ZOOM_MAX)
 
-    /** The speed-up: 1 for slow moves, up to 1 + [BOOST] for fast ones, smoothly in between. */
-    fun accel(speed: Float): Float {
+    /** The speed-up: 1 for slow moves, up to 1 + [boost] for fast ones, smoothly in between (0: none). */
+    fun accel(speed: Float, boost: Float = BOOST): Float {
         val t = ((speed - SLOW) / (FAST - SLOW)).coerceIn(0f, 1f)
-        return 1f + BOOST * t * t * (3 - 2 * t)
+        return 1f + boost.coerceAtLeast(0f) * t * t * (3 - 2 * t)
     }
 
     /** A finger's slide ([dx], [dy] pixels) in the PC's units (0 to 1), the picture being [w] × [h] pixels at [zoom]. */
@@ -67,9 +67,9 @@ object Trackpad {
     }
 
     /** The cursor after a slide of [dx], [dy] pixels in [ms]: kept on the PC's screen. */
-    fun move(cursor: Pt, dx: Float, dy: Float, ms: Long, w: Float, h: Float, zoom: Float, gain: Float): Pt {
+    fun move(cursor: Pt, dx: Float, dy: Float, ms: Long, w: Float, h: Float, zoom: Float, gain: Float, boost: Float = BOOST): Pt {
         val speed = hypot(dx, dy) / max(ms, 1L)
-        return clamp01(cursor + toPc(dx, dy, w, h, zoom) * (clampGain(gain) * accel(speed)))
+        return clamp01(cursor + toPc(dx, dy, w, h, zoom) * (clampGain(gain) * accel(speed, boost)))
     }
 
     fun clamp01(p: Pt) = Pt(p.x.coerceIn(0f, 1f), p.y.coerceIn(0f, 1f))
@@ -114,6 +114,33 @@ object Trackpad {
             else -> 0f
         }
         return clampPan(view.pan + Pt(shift(seen.x, w, mx), shift(seen.y, h, my)), view.zoom, w, h)
+    }
+
+    /** While typing: this share of the PC's width around the cursor fills what is seen. */
+    const val TYPING_SHARE = 0.4f
+    /** While typing, never zoomed more than this. */
+    const val TYPING_ZOOM_MAX = 4f
+
+    /**
+     * The view while the phone's keyboard is up (only [w] × [h] pixels left
+     * above it, the picture laid out in [box]): zoomed so that about
+     * [share] of the PC's width around the cursor [p] fills the width (1× to
+     * [TYPING_ZOOM_MAX]), the cursor in the middle (as far as the picture's
+     * edges allow): the text field typed in is readable.
+     */
+    fun typingView(p: Pt, box: Box, w: Float, h: Float, share: Float = TYPING_SHARE): View {
+        if (w <= 0f || h <= 0f || box.w <= 0f || share <= 0f) return View()
+        val z = (w / (box.w * share)).let { if (it.isFinite()) it.coerceIn(ZOOM_MIN, TYPING_ZOOM_MAX) else ZOOM_MIN }
+        val c = Pt(w / 2, h / 2)
+        val laid = Pt(box.x + p.x.coerceIn(0f, 1f) * box.w, box.y + p.y.coerceIn(0f, 1f) * box.h)
+        // Screen place = c + (laid − c) × z + pan; the cursor at c means pan = −(laid − c) × z.
+        return View(z, clampPan((c - laid) * z, z, w, h))
+    }
+
+    /** [t] (0 to 1) of the way from [a] to [b]: for a smooth zoom from one view to another. */
+    fun blend(a: View, b: View, t: Float): View {
+        val k = t.coerceIn(0f, 1f)
+        return View(a.zoom + (b.zoom - a.zoom) * k, a.pan + (b.pan - a.pan) * k)
     }
 
     /** One step (a frame) of the way from [from] to [to]: smooth; there when less than half a pixel is left. */

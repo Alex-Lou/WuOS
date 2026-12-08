@@ -58,7 +58,7 @@ private fun PickGroup(title: String, choices: List<Pair<String, PadAction>>, cur
 }
 
 @Composable
-private fun PickChip(label: String, on: Boolean, onClick: () -> Unit) {
+fun PickChip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label, color = if (on) Wu.onTeal else Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
         textAlign = TextAlign.Center, maxLines = 1,

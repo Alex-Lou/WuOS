@@ -13,26 +13,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,17 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.wuos.remote.Kde
 import app.wuos.remote.Remote
-import app.wuos.remote.Trackpad
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 /** The bar over the full-screen picture folds back after this long untouched (ms). */
 private const val BAR_MS = 3000L
@@ -71,17 +60,19 @@ fun RemoteFullScreen(remote: Remote, link: Remote.Link, locked: Boolean, onExit:
     ScreenStage(remote, link, onExit)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScreenStage(remote: Remote, link: Remote.Link, onExit: () -> Unit) {
     val game = remote.game
     val ask = remember { KeyboardAsk() }
     // The keyboard takes the bottom: the picture shrinks above it (still whole, in sight).
     Box(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
-        LiveScreen(remote, link, touch = !game, fill = game && remote.pad.fill)
+        LiveScreen(remote, link, touch = !game, fill = game && remote.profile.fill)
         if (remote.sound) RemoteSound(remote, link, Modifier.align(Alignment.TopStart).padding(8.dp))
         if (game) GameScreen(remote, link, onExit = { remote.game(false) })
         else {
-            ScreenOverlay(remote, link, ask, onExit, Modifier.align(Alignment.TopEnd))
+            // While typing, the strip above the keyboard is all the picture's.
+            if (!WindowInsets.isImeVisible) ScreenOverlay(remote, link, ask, onExit, Modifier.align(Alignment.TopEnd))
             PcKeyboard(remote, link, ask)
         }
     }
@@ -89,59 +80,33 @@ private fun ScreenStage(remote: Remote, link: Remote.Link, onExit: () -> Unit) {
 
 /**
  * Over the full-screen picture: a small ⋯; touched, the keys unfold
- * (🎮, Clic droit, Échap, Ctrl+C/V/Z, Tab, ⌨, 🔊, Vitesse, ✕), and fold back
- * after [BAR_MS] untouched. All the rest of the picture stays the trackpad.
+ * (🎮, the owner's shortcuts, ✎ to change them, ⌨, 🔊, ⚙ Souris, ✕), and
+ * fold back after [BAR_MS] untouched (not while a panel is open). All the
+ * rest of the picture stays the trackpad.
  */
 @Composable
 private fun ScreenOverlay(remote: Remote, link: Remote.Link, ask: KeyboardAsk, onExit: () -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     var used by remember { mutableIntStateOf(0) }
-    var speed by remember { mutableStateOf(false) }
-    LaunchedEffect(open, used, speed) { if (open && !speed) { delay(BAR_MS); open = false } }
+    var mouse by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(open, used, mouse, editing) { if (open && !mouse && !editing) { delay(BAR_MS); open = false } }
     /** Each touch on the bar keeps it unfolded a while longer. */
     fun tap(action: () -> Unit): () -> Unit = { used++; action() }
     Box(modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(8.dp)) {
         if (!open) Floating("⋯") { open = true }
         else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Floating(gameLabel(false), tap { remote.game(true) })
-            Floating("Clic droit", tap { remote.click(link, "rightclick") })
-            Floating("Échap", tap { remote.key(link, Kde.Key.ESCAPE) })
-            Floating("Ctrl+C", tap { remote.combo(link, text = "c", ctrl = true) })
-            Floating("Ctrl+V", tap { remote.combo(link, text = "v", ctrl = true) })
-            Floating("Ctrl+Z", tap { remote.combo(link, text = "z", ctrl = true) })
-            Floating("Tab", tap { remote.key(link, Kde.Key.TAB) })
+            remote.shortcuts.forEach { s -> Floating(s.label, tap { remote.shortcut(link, s) }) }
+            Floating("✎", tap { editing = true })
             Floating("⌨", tap { ask.open() })
             Floating(soundLabel(remote.sound), tap { remote.sound(!remote.sound) })
-            Floating("Vitesse", tap { speed = true })
+            Floating(MOUSE_LABEL, tap { mouse = true })
             Floating("✕", onExit)
         }
     }
-    if (speed) GainDialog(remote) { speed = false; used++ }
-}
-
-/** « Vitesse »: how far the cursor goes for a finger's slide (0.5× to 3×), kept. */
-@Composable
-fun GainDialog(remote: Remote, onDone: () -> Unit) {
-    var gain by remember { mutableFloatStateOf(remote.gain) }
-    AlertDialog(
-        onDismissRequest = onDone,
-        containerColor = Wu.elev1,
-        title = { Text("Vitesse du curseur", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text("× " + String.format(Locale.FRANCE, "%.1f", gain), color = Wu.text, fontFamily = Fonts.body, fontSize = 16.sp)
-                Slider(
-                    gain, { gain = it }, valueRange = Trackpad.GAIN_MIN..Trackpad.GAIN_MAX,
-                    onValueChangeFinished = { remote.gain(gain) },
-                    colors = SliderDefaults.colors(thumbColor = Wu.teal, activeTrackColor = Wu.teal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("Plus haut : le curseur va plus loin pour le même geste.", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = { remote.gain(gain); onDone() }) { Text("OK", color = Wu.teal, fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = { gain = Trackpad.GAIN; remote.gain(gain) }) { Text("Par défaut", color = Wu.text2) } },
-    )
+    if (mouse) MouseDialog(remote) { mouse = false; used++ }
+    if (editing) ShortcutEditor(remote) { editing = false; used++ }
 }
 
 private fun activityOf(context: Context): Activity? =

@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.wuos.remote.Kde
+import app.wuos.remote.Mouse
 import app.wuos.remote.Remote
 import app.wuos.remote.Taps
 import app.wuos.remote.Trackpad
@@ -157,6 +162,7 @@ private fun Video(remote: Remote, link: Remote.Link, offer: Kde.ScreenOffer, tou
         val bh = bw / ratio
         val box = Trackpad.Box((cw - bw) / 2, (ch - bh) / 2, bw, bh)
         val pad = rememberTouchPad(remote, link, view, box, cw, ch)
+        if (touch) TypingZoom(link, view, box, cw, ch)
 
         Box(Modifier.fillMaxSize().then(if (touch) Modifier.trackpad(pad) else Modifier)) {
             Box(
@@ -212,10 +218,15 @@ private fun rememberTouchPad(remote: Remote, link: Remote.Link, view: MutableSta
         }
     }
     val follow = rememberFollow(link, view, box, w, h)
+    // Two fingers' scroll left over (less than a step), from one slide to the next.
+    val scrollRest = remember(link) { floatArrayOf(0f) }
     return rememberUpdatedState(object : TouchPad {
         override val zoomed get() = view.value.zoom > 1.01f
+        override val tapWindow get() = remote.mouse.tapWindow
+        override val tapToClick get() = remote.mouse.tapToClick
         override fun move(dx: Float, dy: Float, ms: Long) {
-            link.cursor = Trackpad.move(link.cursor, dx, dy, ms, box.w, box.h, view.value.zoom, remote.gain)
+            val m = remote.mouse
+            link.cursor = Trackpad.move(link.cursor, dx, dy, ms, box.w, box.h, view.value.zoom, m.speed, Mouse.boost(m))
             sends.trySend(Unit)
             follow.nudge()
         }
@@ -231,7 +242,11 @@ private fun rememberTouchPad(remote: Remote, link: Remote.Link, view: MutableSta
             val zoomed = Trackpad.zoomAround(view.value, zoom, Trackpad.Pt(centre.x, centre.y), w, h)
             view.value = Trackpad.panBy(zoomed, Trackpad.Pt(pan.x, pan.y), w, h)
         }
-        override fun scroll(dy: Float) { remote.scroll(link, dy) }
+        override fun scroll(dy: Float) {
+            val (steps, rest) = Mouse.scroll(scrollRest[0], dy, remote.mouse)
+            scrollRest[0] = rest
+            if (steps != 0) remote.scroll(link, steps.toFloat())
+        }
         private fun at(action: String) { val c = link.cursor; remote.pointer(link, c.x, c.y, action) }
     })
 }
@@ -270,6 +285,48 @@ private fun rememberFollow(link: Remote.Link, view: MutableState<Trackpad.View>,
     }
     LaunchedEffect(w, h) { follow.nudge() }
     return follow
+}
+
+/** How long the zoom takes to go to the text typed in, or back (ms). */
+private const val TYPING_ZOOM_MS = 250L
+
+/**
+ * While the phone's keyboard is up, the picture is only a strip above it:
+ * it zooms smoothly onto the place around the cursor (where the text field
+ * was clicked, see [Trackpad.typingView]) to fill that strip; once the
+ * keyboard goes, the zoom from before comes back. Fingers can still pinch
+ * and move it meanwhile.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TypingZoom(link: Remote.Link, view: MutableState<Trackpad.View>, box: Trackpad.Box, w: Float, h: Float) {
+    val typing = WindowInsets.isImeVisible
+    /** The view before the keyboard came up (null: not typing). */
+    val before = remember { mutableStateOf<Trackpad.View?>(null) }
+    val target by rememberUpdatedState { Trackpad.typingView(link.cursor, box, w, h) }
+    // Again as the place left changes (the keyboard slides in): it settles once the keyboard is up.
+    LaunchedEffect(typing, if (typing) w else 0f, if (typing) h else 0f) {
+        if (typing) {
+            if (before.value == null) before.value = view.value
+            glide(view, target())
+        } else before.value?.let { old ->
+            before.value = null
+            glide(view, old.copy(pan = Trackpad.clampPan(old.pan, old.zoom, w, h)))
+        }
+    }
+}
+
+/** The view moved smoothly to [to], frame by frame, in [TYPING_ZOOM_MS]. */
+private suspend fun glide(view: MutableState<Trackpad.View>, to: Trackpad.View) {
+    val from = view.value
+    val start = withFrameMillis { it }
+    while (true) {
+        val t = (withFrameMillis { it } - start) / TYPING_ZOOM_MS.toFloat()
+        // Eased: quick at first, gentle at the end.
+        val k = t.coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) }
+        view.value = Trackpad.blend(from, to, k)
+        if (t >= 1f) return
+    }
 }
 
 /** A small ring where the phone keeps the cursor: seen at once, before the PC's picture shows it. */
@@ -367,7 +424,8 @@ private fun drain(c: MediaCodec, info: MediaCodec.BufferInfo) {
 @Composable
 private fun ScreenKeys(remote: Remote, link: Remote.Link, ask: KeyboardAsk, onFull: (() -> Unit)?) {
     var open by remember { mutableStateOf(true) }
-    var speed by remember { mutableStateOf(false) }
+    var mouse by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     val typing = ask.forced || link.textFocus
     Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
@@ -376,29 +434,27 @@ private fun ScreenKeys(remote: Remote, link: Remote.Link, ask: KeyboardAsk, onFu
         ) { Text(if (open) "⌄" else "⌃  touches", color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp) }
         if (open) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Key(gameLabel(false), Modifier.width(68.dp)) { remote.game(true) }
-            Key("Clic droit", Modifier.width(92.dp)) { remote.click(link, "rightclick") }
-            Key("Échap", Modifier.width(72.dp)) { remote.key(link, Kde.Key.ESCAPE) }
-            Key("Ctrl+C", Modifier.width(76.dp)) { remote.combo(link, text = "c", ctrl = true) }
-            Key("Ctrl+V", Modifier.width(76.dp)) { remote.combo(link, text = "v", ctrl = true) }
-            Key("Ctrl+Z", Modifier.width(76.dp)) { remote.combo(link, text = "z", ctrl = true) }
-            Key("Tab", Modifier.width(60.dp)) { remote.key(link, Kde.Key.TAB) }
+            remote.shortcuts.forEach { s -> Key(s.label, Modifier.widthIn(min = 60.dp)) { remote.shortcut(link, s) } }
+            Key("✎", Modifier.width(52.dp)) { editing = true }
             if (typing) {
                 Key("Entrée", Modifier.width(76.dp)) { remote.key(link, Kde.Key.ENTER) }
                 Key("⌫", Modifier.width(60.dp)) { remote.key(link, Kde.Key.BACKSPACE) }
             }
             Key(if (ask.forced) "Clavier ✕" else "Clavier", Modifier.width(96.dp)) { if (ask.forced) ask.close() else ask.open() }
             Key(soundLabel(remote.sound), Modifier.width(60.dp)) { remote.sound(!remote.sound) }
-            Key("Vitesse", Modifier.width(84.dp)) { speed = true }
+            Key(MOUSE_LABEL, Modifier.width(100.dp)) { mouse = true }
             if (onFull != null) Key("⛶", Modifier.width(60.dp)) { onFull() }
         }
     }
-    if (speed) GainDialog(remote) { speed = false }
+    if (mouse) MouseDialog(remote) { mouse = false }
+    if (editing) ShortcutEditor(remote) { editing = false }
 }
 
 @Composable
 private fun Key(text: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev2).clickable(role = Role.Button, onClick = onClick),
+        modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev2).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1) }
 }
