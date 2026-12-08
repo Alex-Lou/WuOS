@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.math.BigInteger
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -17,6 +18,7 @@ import java.util.Date
 import java.util.UUID
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509ExtendedTrustManager
 import javax.security.auth.x500.X500Principal
@@ -72,6 +74,27 @@ class RemoteKeys(context: Context) {
         ensureKey()
         val pinned = Pinned(expect)
         return SSLContext.getInstance("TLS").apply { init(arrayOf(OurKey()), arrayOf(pinned), null) } to pinned
+    }
+
+    /**
+     * A side link to the paired PC (video, sound, backups): TCP to the port it
+     * offered at [host], then TLS as the client, taken only if the PC shows
+     * the certificate [fingerprint]. Blocking: never on the main thread.
+     */
+    fun openPinned(host: String, port: Int, fingerprint: String, timeoutMs: Int = 4000): SSLSocket {
+        val c = Socket()
+        try {
+            c.connect(InetSocketAddress(host, port), timeoutMs)
+            c.tcpNoDelay = true
+            val (tls, _) = tls(fingerprint)
+            return (tls.socketFactory.createSocket(c, host, port, true) as SSLSocket).apply {
+                useClientMode = true
+                startHandshake()
+            }
+        } catch (e: Exception) {
+            runCatching { c.close() }
+            throw e
+        }
     }
 
     private inner class OurKey : X509ExtendedKeyManager() {

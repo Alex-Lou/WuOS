@@ -3,6 +3,7 @@ package app.wuos.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -29,12 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.wuos.apps.AutoUpdate
 import app.wuos.apps.InstallFlow
 import app.wuos.apps.Installed
 import app.wuos.apps.Installer
@@ -88,6 +93,7 @@ private fun StoreHome(store: StoreModel, onBack: () -> Unit, onOpen: (String) ->
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (store.cached || store.offline) item(key = "offline") { OfflineNote(store.cached) }
+                item(key = "auto") { AutoCard(store) }
                 sections.forEach { (section, list) ->
                     item(key = section.name) { SectionTitle(store, section, list.size) }
                     items(list, key = { it.pkg }) { StoreCard(store, it) { onOpen(it.pkg) } }
@@ -97,6 +103,60 @@ private fun StoreHome(store: StoreModel, onBack: () -> Unit, onOpen: (String) ->
                         MonoLabel("Sur le PC", Modifier.padding(start = 4.dp, top = 8.dp))
                         PcCard { onOpen(STORE_PC) }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * « Mises à jour automatiques »: the switch, its conditions (said, never
+ * changed), « Mettre à jour maintenant », and the last results (the morning's
+ * notification opens here).
+ */
+@Composable
+private fun AutoCard(store: StoreModel) {
+    WuCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Switch) { store.setAuto(!store.autoOn) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mises à jour automatiques", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        if (store.autoOn) "Nos applis se mettent à jour toutes seules, la nuit." else "Coupées : les mises à jour se font à la main.",
+                        color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp,
+                    )
+                }
+                Switch(
+                    checked = store.autoOn,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Wu.onTeal, checkedTrackColor = Wu.teal,
+                        uncheckedThumbColor = Wu.text2, uncheckedTrackColor = Wu.elev2, uncheckedBorderColor = Wu.elev3,
+                    ),
+                )
+            }
+            Text(
+                "Seulement en Wi-Fi et en charge, téléphone au repos. Jamais une appli ouverte à ce moment-là.",
+                color = Wu.muted, fontFamily = Fonts.body, fontSize = 12.sp,
+            )
+            WideButton(if (store.autoGoing) "Mise à jour en cours…" else "Mettre à jour maintenant", quiet = true) {
+                if (!store.autoGoing) store.updateNow()
+            }
+            if (store.autoLog.isNotEmpty()) {
+                MonoLabel("Dernières mises à jour")
+                store.autoLog.take(6).forEach { l ->
+                    Text(
+                        AutoUpdate.lineText(l),
+                        color = when (l.outcome) {
+                            AutoUpdate.Outcome.UPDATED -> Wu.text
+                            AutoUpdate.Outcome.FAILED -> Wu.danger
+                            else -> Wu.text2
+                        },
+                        fontFamily = Fonts.body, fontSize = 13.sp,
+                    )
                 }
             }
         }

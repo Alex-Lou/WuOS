@@ -28,6 +28,8 @@ object InstallRun {
         file: File,
         change: ((InstallFlow) -> InstallFlow) -> Unit,
         onHandOff: () -> Unit = {},
+        /** A last look at the checked file before Android gets it: a reason not to install, or null. */
+        check: (File) -> String? = { null },
     ): Boolean {
         Installer.reasons.remove(pkg) // an old refusal's words, never this one's
         val ok = Installer.download(
@@ -50,7 +52,13 @@ object InstallRun {
             change { it.checked(sha, InstallFlow.Check.BAD) }
             return false
         }
-        change { it.checked(sha, if (pkg in FamilyTrust.CERTS) InstallFlow.Check.OK else InstallFlow.Check.NONE).installing() }
+        change { it.checked(sha, if (pkg in FamilyTrust.CERTS) InstallFlow.Check.OK else InstallFlow.Check.NONE) }
+        withContext(Dispatchers.IO) { runCatching { check(file) }.getOrNull() }?.let { why ->
+            file.delete()
+            change { it.fail(why) }
+            return false
+        }
+        change { it.installing() }
         onHandOff()
         return runCatching { Installer.install(context, pkg, file) }
             .onFailure { change { f -> f.fail("Installation impossible : Android n'a pas pris le fichier.") } }

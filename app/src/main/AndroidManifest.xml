@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Jobs waiting for a network (new mail, WuOS updates, the Bouclier's list): Android requires it for them (granted at install, nothing asked) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- « Mises à jour automatiques »: Android keeps its nightly job across restarts only with this (no receiver in WuOS). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Install and update our own apps from their GitHub releases. Android still
          asks first (and asks once to allow WuOS to install apps). -->
@@ -424,6 +426,16 @@
         <!-- A new WuOS: a look every 15 minutes, and a notification whose touch updates. -->
         <service
             android:name=".update.UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- « Sauvegarde vers le PC »: the nightly backup to the paired PC (Wi-Fi, charging). -->
+        <service
+            android:name=".backup.PcBackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- « Mises à jour automatiques »: our apps updated at night (Wi-Fi, charging, phone at rest). -->
+        <service
+            android:name=".apps.AutoUpdateJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Dictaphone: recording on with the screen off or WuOS left. -->

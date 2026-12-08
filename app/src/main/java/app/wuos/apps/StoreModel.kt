@@ -101,6 +101,14 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
     var rollbackWaiting by mutableStateOf<Pair<String, PastVersion>?>(null)
         private set
 
+    /** « Mises à jour automatiques »: on or off, the last results, and « Mettre à jour maintenant » going on. */
+    var autoOn by mutableStateOf(AutoUpdateRun.isOn(app))
+        private set
+    var autoLog by mutableStateOf(AutoUpdateRun.log(app))
+        private set
+    var autoGoing by mutableStateOf(false)
+        private set
+
     /** The app being installed (downloading, or handed to Android), and its release for « Réessayer ». */
     private var going: String? = null
     private var handed = false
@@ -258,6 +266,7 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
     fun install(pkg: String, release: Release? = releases[pkg]) {
         val i = item(pkg) ?: return
         if (i.kind == Kind.WUOS) { updateWuos(); return }
+        if (autoGoing) { say("Les mises à jour sont en cours : patiente un instant."); return }
         if (going != null) {
             if (going == pkg) showPanel() else say("Une installation est déjà en cours : patiente un instant.")
             return
@@ -338,6 +347,39 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
         }
         queue = queue.drop(1)
         if (next == self) updateWuos() else install(next)
+    }
+
+    /** The switch of « Mises à jour automatiques »: the nightly job follows at once. */
+    fun setAuto(on: Boolean) {
+        autoOn = on
+        AutoUpdateRun.setOn(app, on)
+    }
+
+    /**
+     * « Mettre à jour maintenant »: the night's routine, now, each app on the
+     * install card. What it did joins the log; WuOS stays on its own path.
+     */
+    fun updateNow() {
+        if (autoGoing) return
+        if (going != null) { say("Une installation est déjà en cours : patiente un instant."); return }
+        autoGoing = true
+        var shown = false
+        scope.launch {
+            try {
+                val run = AutoUpdateRun.run(app, night = false) { f, s ->
+                    flow = f
+                    step = s
+                    if (!shown) { shown = true; showPanel() }
+                    if (panel) Installer.onScreen = f.pkg
+                }
+                if (run == null) say("Des mises à jour sont déjà en cours.")
+                else say(AutoUpdate.text(run).ifEmpty { "Tout est à jour." })
+            } finally {
+                autoGoing = false
+                autoLog = AutoUpdateRun.log(app)
+                readPhone()
+            }
+        }
     }
 
     /** WuOS updates through the home, as from its notification: the home's pill shows how far. */

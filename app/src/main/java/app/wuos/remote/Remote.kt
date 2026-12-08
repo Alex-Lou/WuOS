@@ -42,7 +42,7 @@ import javax.net.ssl.SSLSocket
 class Remote(context: Context, private val scope: CoroutineScope) {
     private val keys = RemoteKeys(context)
     private val prefs = context.applicationContext.getSharedPreferences("remote", Context.MODE_PRIVATE)
-    private val myName = "WuOS · " + Build.MODEL
+    private val myName = phoneName()
 
     /** A paired PC, kept: its id, name, certificate fingerprint and last address. */
     @Serializable
@@ -395,20 +395,7 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     suspend fun openAudio(link: Link, offer: Kde.AudioOffer): SSLSocket = openPinned(link, offer.port, audios)
 
     private suspend fun openPinned(link: Link, port: Int, into: MutableSet<SSLSocket>): SSLSocket = withContext(Dispatchers.IO) {
-        val c = Socket()
-        try {
-            c.connect(InetSocketAddress(link.host, port), 4000)
-            c.tcpNoDelay = true
-            val (tls, _) = keys.tls(link.fingerprint)
-            (tls.socketFactory.createSocket(c, link.host, port, true) as SSLSocket).apply {
-                useClientMode = true
-                startHandshake()
-                into.add(this)
-            }
-        } catch (e: Exception) {
-            runCatching { c.close() }
-            throw e
-        }
+        keys.openPinned(link.host, port, link.fingerprint).also { into.add(it) }
     }
 
     fun run(link: Link, key: String) = link.send(Kde.packet(Kde.RUN_REQUEST, "key" to key))
@@ -565,6 +552,15 @@ class Remote(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
+        /** This phone's name for the PCs (the same everywhere: WuLink files the backups under it). */
+        fun phoneName() = "WuOS · " + Build.MODEL
+
+        /** The paired PCs, as kept by the remote (read without opening it). */
+        fun known(context: Context): List<Known> = runCatching {
+            val text = context.applicationContext.getSharedPreferences("remote", Context.MODE_PRIVATE).getString("known", null) ?: "[]"
+            Json.decodeFromString(ListSerializer(Known.serializer()), text)
+        }.getOrDefault(emptyList())
+
         /** One line, read byte by byte: nothing after it is taken (TLS starts right after). */
         private fun readLine(input: InputStream): String {
             val bytes = java.io.ByteArrayOutputStream()

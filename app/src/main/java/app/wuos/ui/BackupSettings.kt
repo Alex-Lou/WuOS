@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,10 +39,14 @@ import androidx.compose.ui.unit.sp
 import app.wuos.apps.Family
 import app.wuos.backup.BackupFile
 import app.wuos.backup.Bundle
+import app.wuos.backup.PcBackup
+import app.wuos.backup.PcBackupRun
+import app.wuos.backup.PcPassword
 import app.wuos.backup.Summary
 import app.wuos.backup.Transfer
 import app.wuos.passwords.Keychain
 import app.wuos.passwords.UnlockActivity
+import app.wuos.remote.Remote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -145,16 +150,21 @@ internal fun BackupSettings(model: WuModel, open: Boolean, onToggle: () -> Unit)
         }
     }
 
+    /** A backup file's bytes (chosen, or brought back from the PC): its password asked, or why not. */
+    fun stepFor(bytes: ByteArray?): Step {
+        val header = bytes?.let { BackupFile.header(it) }
+        return when {
+            bytes == null || header == null -> Step.Message("Ce fichier n'est pas une sauvegarde WuOS.")
+            header.version > BackupFile.VERSION -> Step.Message("Cette sauvegarde vient d'un WuOS plus récent. Mets WuOS à jour, puis importe-la.")
+            else -> Step.ImportPassword(bytes)
+        }
+    }
+
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val bytes = withContext(Dispatchers.IO) { runCatching { Transfer.read(context, uri) }.getOrNull() }
-            val header = bytes?.let { BackupFile.header(it) }
-            step = when {
-                bytes == null || header == null -> Step.Message("Ce fichier n'est pas une sauvegarde WuOS.")
-                header.version > BackupFile.VERSION -> Step.Message("Cette sauvegarde vient d'un WuOS plus récent. Mets WuOS à jour, puis importe-la.")
-                else -> Step.ImportPassword(bytes)
-            }
+            step = stepFor(bytes)
         }
     }
 
@@ -202,6 +212,7 @@ internal fun BackupSettings(model: WuModel, open: Boolean, onToggle: () -> Unit)
         Act("Exporter", enabled = step == null) { export() }
         Act("Importer", enabled = step == null) { runCatching { pick.launch(arrayOf("*/*")) }.onFailure { step = Step.Message("Aucune app de fichiers ne permet d'ouvrir une sauvegarde.") } }
         Say("Garde ce mot de passe : sans lui, la sauvegarde est illisible. Ni les mails, ni les photos, ni les apps elles-mêmes ne sont dedans.")
+        PcBackupCard(busy = step != null, onRestore = { step = stepFor(it) })
     }
 
     when (val s = step) {
@@ -235,6 +246,171 @@ internal fun BackupSettings(model: WuModel, open: Boolean, onToggle: () -> Unit)
             confirmButton = {},
         )
         is Step.Message -> Ask("Sauvegarde et transfert", s.text, confirm = "OK", onConfirm = { step = null }, onDismiss = { step = null })
+    }
+}
+
+/** Where « Sauvegarde vers le PC » is: one dialog at a time. */
+private sealed interface PcStep {
+    /** « Automatique » switched on: the password to keep. */
+    data object AutoPassword : PcStep
+    /** « Sauvegarder maintenant » without a kept password: asked for this once. */
+    data object NowPassword : PcStep
+    data class Files(val pc: Remote.Known, val files: List<PcBackup.PcFile>) : PcStep
+    data class Working(val text: String) : PcStep
+    data class Message(val text: String) : PcStep
+}
+
+/**
+ * « Sauvegarde vers le PC »: the same encrypted file, sent to the paired PC
+ * (WuLink keeps the newest 10, it can't read them). By hand, or each night
+ * on the home Wi-Fi while charging, with the password kept encrypted here.
+ * [onRestore]: a backup brought back, to open as a chosen file.
+ */
+@Composable
+private fun PcBackupCard(busy: Boolean, onRestore: (ByteArray) -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val scope = rememberCoroutineScope()
+    val pcs = remember { Remote.known(app) }
+    var chosen by remember { mutableStateOf(PcBackupRun.pc(app) ?: pcs.singleOrNull()?.also { PcBackupRun.choose(app, it.id) }) }
+    var auto by remember { mutableStateOf(PcBackupRun.auto(app)) }
+    var last by remember { mutableStateOf(PcBackupRun.last(app)) }
+    var lost by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf<PcStep?>(null) }
+    val keychain = remember { Keychain(app) }
+
+    // The kept password's state (the Keystore: off the main thread). Gone with the lock screen: said, switch off.
+    LaunchedEffect(Unit) {
+        val state = withContext(Dispatchers.IO) { runCatching { PcPassword.state(app) to PcPassword.wasLost(app) }.getOrNull() }
+        if (state != null && auto && state.first != PcPassword.State.Ready) {
+            withContext(Dispatchers.IO) { PcBackupRun.setAuto(app, false) }
+            auto = false
+            lost = true
+        } else if (state?.second == true && !auto) lost = true
+    }
+
+    fun send(pc: Remote.Known, password: CharArray?) {
+        step = PcStep.Working("Envoi de la sauvegarde à « ${pc.name} »…")
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val pw = password ?: PcPassword.load(app)
+                if (pw == null) null else PcBackupRun.backup(app, pc, pw)
+            }
+            last = result ?: PcBackupRun.last(app)
+            step = if (result == null) PcStep.NowPassword else PcStep.Message(if (result.ok) "Sauvegarde envoyée à « ${pc.name} »." else result.text)
+        }
+    }
+
+    fun restore(pc: Remote.Known) {
+        step = PcStep.Working("Recherche des sauvegardes sur « ${pc.name} »…")
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { PcBackupRun.list(app, pc) } }
+            step = r.fold(
+                onSuccess = { if (it.isEmpty()) PcStep.Message("Aucune sauvegarde de ce téléphone sur « ${pc.name} ».") else PcStep.Files(pc, it) },
+                onFailure = { PcStep.Message(it.message ?: "Le PC ne répond pas.") },
+            )
+        }
+    }
+
+    fun fetch(pc: Remote.Known, file: PcBackup.PcFile) {
+        step = PcStep.Working("Téléchargement de la sauvegarde…")
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { PcBackupRun.fetch(app, pc, file.name) } }
+            r.fold(
+                onSuccess = { step = null; onRestore(it) },
+                onFailure = { step = PcStep.Message(it.message ?: "Le PC ne répond pas.") },
+            )
+        }
+    }
+
+    Text(
+        "Sauvegarde vers le PC", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 14.dp),
+    )
+    if (pcs.isEmpty()) {
+        Say("Le même fichier chiffré, envoyé à ton PC par WuLink. Jumelle d'abord ton PC dans Télécommande (WuLink lancé sur le PC).")
+        return
+    }
+    Say("Le même fichier chiffré, envoyé à ton PC par WuLink (Documents › WuOS Sauvegardes ; les 10 dernières). Le PC ne peut pas la lire. Sans les mots de passe du coffre : ceux-là partent avec « Exporter ».")
+    pcs.forEach { pc ->
+        val on = chosen?.id == pc.id
+        Text(
+            (if (on) "◉  " else "○  ") + pc.name,
+            color = if (on) Wu.teal else Wu.text, fontFamily = Fonts.body, fontSize = 15.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.RadioButton) { chosen = pc; PcBackupRun.choose(app, pc.id) }
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        )
+    }
+    val pc = chosen
+    Toggle("Automatique (chaque nuit, Wi-Fi maison + en charge)", auto) { on ->
+        when {
+            busy || step != null -> {}
+            !on -> { auto = false; scope.launch(Dispatchers.IO) { PcBackupRun.setAuto(app, false) } }
+            pc == null -> step = PcStep.Message("Choisis d'abord le PC.")
+            !keychain.deviceSecure() -> step = PcStep.Message("Il faut un code de verrouillage sur ce téléphone : c'est lui qui protège le mot de passe gardé pour la nuit.")
+            else -> step = PcStep.AutoPassword
+        }
+    }
+    if (lost) Say("Le code de verrouillage a été retiré (ou le mot de passe gardé s'est perdu) : l'automatique s'est arrêté. Rallume-le pour redonner le mot de passe.")
+    last?.let { l ->
+        val date = SimpleDateFormat("d MMMM 'à' HH:mm", Locale.FRANCE).format(Date(l.at))
+        Text(
+            "Dernière : $date · " + l.text,
+            color = if (l.ok) Wu.text2 else Wu.danger, fontFamily = Fonts.body, fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+    Act("Sauvegarder maintenant", enabled = !busy && step == null && pc != null) {
+        if (pc != null) { if (auto) send(pc, null) else step = PcStep.NowPassword }
+    }
+    Act("Restaurer depuis le PC", enabled = !busy && step == null && pc != null) { if (pc != null) restore(pc) }
+
+    when (val s = step) {
+        null -> {}
+        PcStep.AutoPassword -> PasswordDialog(
+            "Mot de passe des sauvegardes",
+            "Le mot de passe reste chiffré dans ton téléphone ; il te sera demandé pour restaurer. Note-le : sans lui, les sauvegardes sont illisibles.",
+            twice = true, onDismiss = { step = null },
+        ) { pw ->
+            step = PcStep.Working("Mise en place…")
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { PcPassword.save(app, pw).also { if (it) PcBackupRun.setAuto(app, true) } }
+                auto = ok
+                if (ok) lost = false
+                step = if (ok) PcStep.Message("Chaque nuit, en charge sur le Wi-Fi de la maison, une sauvegarde partira vers « ${pc?.name} » s'il est allumé.")
+                else PcStep.Message("Le mot de passe n'a pas pu être gardé (code de verrouillage ?). L'automatique reste éteint.")
+            }
+        }
+        PcStep.NowPassword -> PasswordDialog(
+            "Mot de passe de la sauvegarde",
+            "Choisis-le bien et note-le : sans lui, la sauvegarde est illisible, même pour WuOS. Il sera demandé pour restaurer.",
+            twice = true, onDismiss = { step = null },
+        ) { pw -> if (pc != null) send(pc, pw) else { pw.fill(' '); step = null } }
+        is PcStep.Files -> AlertDialog(
+            onDismissRequest = { step = null },
+            containerColor = Wu.elev2,
+            title = { Text("Restaurer depuis « ${s.pc.name} »", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    s.files.forEach { f ->
+                        val date = SimpleDateFormat("d MMMM yyyy 'à' HH:mm", Locale.FRANCE).format(Date(f.date))
+                        val size = String.format(Locale.FRANCE, "%.1f Mo", f.size / 1_048_576.0)
+                        Act("$date · $size") { fetch(s.pc, f) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { step = null }) { Text("Annuler", color = Wu.text2, fontFamily = Fonts.body) } },
+        )
+        is PcStep.Working -> AlertDialog(
+            onDismissRequest = {},
+            containerColor = Wu.elev2,
+            text = { Text(s.text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp) },
+            confirmButton = {},
+        )
+        is PcStep.Message -> Ask("Sauvegarde vers le PC", s.text, confirm = "OK", onConfirm = { step = null }, onDismiss = { step = null })
     }
 }
 

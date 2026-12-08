@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -24,7 +25,14 @@ import java.net.URL
  */
 object Installer {
     /** Told when Android has finished: installed (true) or not (the home's list, the update card…). */
-    val onDone = mutableSetOf<(pkg: String, ok: Boolean) -> Unit>()
+    // Safe to add to from any thread (the night's updates listen from their own).
+    val onDone: MutableSet<(pkg: String, ok: Boolean) -> Unit> = java.util.concurrent.CopyOnWriteArraySet()
+
+    /**
+     * The installs of « Mises à jour automatiques » ([AutoUpdateRun]): never a
+     * window of Android's (one that asks is dropped, left to the hand), never a toast.
+     */
+    val quiet: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     fun done(pkg: String, ok: Boolean) = onDone.toList().forEach { it(pkg, ok) }
 
@@ -74,6 +82,7 @@ object Installer {
                     file.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
+                            if (!isActive) return@runCatching false // stopped (the night's conditions lost): no more bytes
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -147,6 +156,14 @@ class InstallResult : BroadcastReceiver() {
         val pkg = intent.getStringExtra(Installer.EXTRA_PKG) ?: return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                // A night's update: no window opens over the sleeping phone. The session is dropped, the app left to the hand.
+                if (pkg in Installer.quiet) {
+                    val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                    runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+                    Installer.reasons[pkg] = AutoUpdate.ASKS
+                    Installer.done(pkg, false)
+                    return
+                }
                 @Suppress("DEPRECATION")
                 val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
@@ -174,7 +191,7 @@ class InstallResult : BroadcastReceiver() {
 
     /** A toast, unless the install screen of [pkg] is in front (it says it there). */
     private fun say(context: Context, pkg: String, text: String, length: Int) {
-        if (Installer.onScreen != pkg) Toast.makeText(context, text, length).show()
+        if (Installer.onScreen != pkg && pkg !in Installer.quiet) Toast.makeText(context, text, length).show()
     }
 
     /** "Fold-Up mis à jour", or "Fold-Up est installé" the first time. */

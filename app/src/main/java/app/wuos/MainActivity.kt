@@ -232,6 +232,10 @@ class MainActivity : ComponentActivity() {
         }.start()
         // A new WuOS: Android looks every 15 minutes too, even WuOS closed.
         Thread { runCatching { app.wuos.update.UpdateWatch.schedule(applicationContext) } }.start()
+        // « Sauvegarde vers le PC » automatique: its nightly job is not kept across restarts, asked again here.
+        Thread { runCatching { app.wuos.backup.PcBackupRun.schedule(applicationContext) } }.start()
+        // Our apps updated at night (Wi-Fi, charging, at rest), unless switched off in Wu Store.
+        Thread { runCatching { app.wuos.apps.AutoUpdateRun.schedule(applicationContext) } }.start()
         // Écran nuit's hours: Android forgets alarms when the phone restarts, and WuOS has no boot receiver.
         app.wuos.panel.NightSchedule.arm(applicationContext)
         // The Bouclier, if it was on: WuOS has no boot receiver, so it comes back with WuOS

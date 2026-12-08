@@ -67,12 +67,15 @@ object Kde {
     const val PAD = "wulink.pad"
     const val PAD_STATE = "wulink.padstate"
 
+    /** « Sauvegarde vers le PC », both ways (see [app.wuos.backup.PcBackup]). */
+    const val BACKUP = "wulink.backup"
+
     /** The mousepad's scroll dy for one wheel notch on WuLink (4 × 30 = 120, Windows' notch). */
     const val WHEEL_NOTCH = 4
 
     /** What we take from the PC, and what we send it. */
-    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO, TEXT_FOCUS, PAD_STATE)
-    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO, GAME_KEY, GAME_BUTTON, GAME_RELEASE, GAME_HELD, PAD)
+    private val IN = listOf(PING, MPRIS, RUN, SCREEN, STATE, AUDIO, TEXT_FOCUS, PAD_STATE, BACKUP)
+    private val OUT = listOf(PING, MOUSE, MPRIS_REQUEST, RUN_REQUEST, SCREEN_REQUEST, POINTER, POWER, KEYFRAME, AUDIO, GAME_KEY, GAME_BUTTON, GAME_RELEASE, GAME_HELD, PAD, BACKUP)
 
     /** The keys that are not letters (KDE Connect's own numbers). */
     object Key {
