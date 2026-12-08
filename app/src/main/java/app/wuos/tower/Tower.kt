@@ -23,10 +23,11 @@ object Tower {
     const val REPO = "Alex-Lou/WuOS"
     const val BRANCH = "main"
 
-    /** Our two apps sent through channels: their folder on our server, their name. */
+    /** Our three apps sent through channels: their folder on our server, their name. */
     enum class App(val key: String, val label: String) {
         WUPAD("wupad", "WuPad"),
         WUOS("wuos", "WuOS"),
+        WUSTORE("wustore", "Wu Store"),
         ;
 
         /** Who « famille » is for this app, in a button. */

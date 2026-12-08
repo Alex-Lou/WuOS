@@ -13,7 +13,7 @@ on:
       app:
         description: 'App'
         type: choice
-        options: [wupad, wuos]
+        options: [wupad, wuos, wustore]
         required: true
       build:
         description: 'The good build to bring back'

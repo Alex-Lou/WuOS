@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Our server's release files (apps.memocat.fr), shared by android.yml, promote.yml
 # and rollback.yml. Who gets which build is decided here, in plain files that
-# only CI writes. In each app's folder (wuos, wupad):
+# only CI writes. In each app's folder (wuos, wupad, wustore):
 #
 #   <Prefix>-<N>.apk (+ .apk.json)   every build's APK, at the folder's root: the WuOS
 #                                    and WuPad already installed only take a bare file name
@@ -30,7 +30,8 @@ prefix_of() {
   case "$1" in
     wuos) echo WuOS ;;
     wupad) echo WuPad ;;
-    *) echo "::error::unknown app « $1 » (wuos or wupad)" >&2; return 1 ;;
+    wustore) echo WuStore ;;
+    *) echo "::error::unknown app « $1 » (wuos, wupad or wustore)" >&2; return 1 ;;
   esac
 }
 

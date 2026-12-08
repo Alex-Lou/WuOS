@@ -1,7 +1,7 @@
 name: Android APK
 
-# Tests, builds and signs WuOS and WuPad on every push. From the default branch
-# WuOS is published as the latest GitHub release, and both go to our server
+# Tests, builds and signs WuOS, WuPad and Wu Store on every push. From the default branch
+# WuOS is published as the latest GitHub release, and all go to our server
 # (apps.memocat.fr) as a new build in the « test » channel
 # (.github/scripts/apps-server.sh). Only promote.yml sends a WuPad to the
 # family (its latest.json): a push never reaches Anya's phone by itself.
@@ -24,7 +24,7 @@ on:
         required: false
         default: ''
       only:
-        description: 'Build only this app: wuos or wupad (empty: both)'
+        description: 'Build only this app: wuos, wupad or wustore (empty: all three)'
         required: false
         default: ''
       rollback_of:
@@ -69,12 +69,12 @@ jobs:
         run: |
           case "$COMMIT" in ''|[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;; *) echo "::error::commit « $COMMIT » is not a commit id"; exit 1 ;; esac
           case "$COMMIT" in *[!0-9a-f]*) echo "::error::commit « $COMMIT » is not a commit id"; exit 1 ;; esac
-          case "$ONLY" in ''|both) wuos=1; wupad=1 ;; wuos) wuos=1; wupad= ;; wupad) wuos=; wupad=1 ;; *) echo "::error::only: wuos or wupad"; exit 1 ;; esac
+          case "$ONLY" in ''|both) wuos=1; wupad=1; wustore=1 ;; wuos) wuos=1; wupad=; wustore= ;; wupad) wuos=; wupad=1; wustore= ;; wustore) wuos=; wupad=; wustore=1 ;; *) echo "::error::only: wuos, wupad or wustore"; exit 1 ;; esac
           case "$ROLLBACK_OF" in ''|[1-9]*) ;; *) echo "::error::rollback_of: a build number"; exit 1 ;; esac
           case "$ROLLBACK_OF" in *[!0-9]*) echo "::error::rollback_of: a build number"; exit 1 ;; esac
           case "$CHANNEL" in ''|famille|test) ;; *) echo "::error::channel: famille or test"; exit 1 ;; esac
-          if [ -n "$CHANNEL" ] && [ "$ONLY" != wuos ] && [ "$ONLY" != wupad ]; then echo "::error::channel needs only=wuos or wupad"; exit 1; fi
-          { echo "wuos=$wuos"; echo "wupad=$wupad"; } >> "$GITHUB_OUTPUT"
+          if [ -n "$CHANNEL" ] && [ "$ONLY" != wuos ] && [ "$ONLY" != wupad ] && [ "$ONLY" != wustore ]; then echo "::error::channel needs only=wuos, wupad or wustore"; exit 1; fi
+          { echo "wuos=$wuos"; echo "wupad=$wupad"; echo "wustore=$wustore"; } >> "$GITHUB_OUTPUT"
 
       # The code to build (an older commit for a rollback) …
       - uses: actions/checkout@v4
@@ -113,13 +113,21 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           WUOS: ${{ steps.what.outputs.wuos }}
           WUPAD: ${{ steps.what.outputs.wupad }}
+          WUSTORE: ${{ steps.what.outputs.wustore }}
+          WUSTORE_KEYSTORE_B64: ${{ secrets.WUSTORE_KEYSTORE_BASE64 }}
+          WUSTORE_KEYSTORE_PASSWORD: ${{ secrets.WUSTORE_KEYSTORE_PASSWORD }}
+          WUSTORE_KEY_ALIAS: ${{ secrets.WUSTORE_KEY_ALIAS }}
         run: |
           export WUOS_KEYSTORE="$RUNNER_TEMP/release.jks"
           echo "$KEYSTORE_B64" | base64 -d > "$WUOS_KEYSTORE"
+          # Wu Store's own key (its own secrets), decoded the same way.
+          export WUSTORE_KEYSTORE="$RUNNER_TEMP/wustore.jks"
+          echo "$WUSTORE_KEYSTORE_B64" | base64 -d > "$WUSTORE_KEYSTORE"
           if [ -n "$COMMIT" ]; then
             tasks=""
             [ -n "$WUOS" ] && tasks="$tasks :app:assembleRelease"
             [ -n "$WUPAD" ] && tasks="$tasks :wupad:assembleRelease"
+            [ -n "$WUSTORE" ] && tasks="$tasks :wustore:assembleRelease"
           else
             tasks="testDebugUnitTest assembleRelease"
           fi
@@ -129,13 +137,14 @@ jobs:
             [ "$attempt" = 3 ] && exit 1
             echo "Attempt $attempt failed, retrying in 30 s"; sleep 30
           done
-          rm -f "$WUOS_KEYSTORE"
+          rm -f "$WUOS_KEYSTORE" "$WUSTORE_KEYSTORE"
 
       - name: Check the APK
         id: apk
         env:
           WUOS: ${{ steps.what.outputs.wuos }}
           WUPAD: ${{ steps.what.outputs.wupad }}
+          WUSTORE: ${{ steps.what.outputs.wustore }}
           ROLLBACK_OF: ${{ inputs.rollback_of }}
         run: |
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -152,6 +161,14 @@ jobs:
             test -f "$pad" || { echo "::error::signed WuPad APK not found"; exit 1; }
             "$tools/apksigner" verify --print-certs "$pad"
             cp "$pad" WuPad.apk
+          fi
+          # Wu Store (wustore/), its own key: the certificate's SHA-256 printed here is the one to pin.
+          # Server only too, never on WuOS's GitHub release.
+          if [ -n "$WUSTORE" ]; then
+            store=wustore/build/outputs/apk/release/wustore-release.apk
+            test -f "$store" || { echo "::error::signed Wu Store APK not found"; exit 1; }
+            "$tools/apksigner" verify --print-certs "$store"
+            cp "$store" WuStore.apk
           fi
           # The version people see (version.properties): MAJOR.MINOR.PATCH, PATCH = builds since this MINOR began.
           # The tag keeps « -build.N »: what every WuOS compares to offer an update.
@@ -193,6 +210,7 @@ jobs:
           HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
           WUOS: ${{ steps.what.outputs.wuos }}
           WUPAD: ${{ steps.what.outputs.wupad }}
+          WUSTORE: ${{ steps.what.outputs.wustore }}
           ONLY: ${{ inputs.only }}
           COMMIT: ${{ inputs.commit }}
           ROLLBACK_OF: ${{ inputs.rollback_of }}
@@ -214,6 +232,10 @@ jobs:
           fi
           if [ -n "$WUPAD" ]; then
             publish_build wupad WuPad.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF"
+          fi
+          # Test channel only: its latest.json (famille) comes from promote.yml, which creates it.
+          if [ -n "$WUSTORE" ]; then
+            publish_build wustore WuStore.apk "$N" "1.0.$N" "$BUILT" "$NOTES" "$ROLLBACK_OF"
           fi
           # A rollback: then sent where it was asked (the build is already « test »).
           if [ -n "$CHANNEL" ] && [ "$CHANNEL" != test ]; then
