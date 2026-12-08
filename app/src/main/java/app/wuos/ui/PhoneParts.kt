@@ -154,17 +154,6 @@ fun PermissionCard(title: String, why: String, permissions: Array<String>, onDon
     }
 }
 
-@Composable
-fun WideButton(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, onClick: () -> Unit) {
-    Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (quiet) Wu.elev2 else Wu.teal)
-            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = if (quiet) Wu.text else Wu.onTeal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-    }
-}
-
 /** With two SIM cards, which one: asked each time (a call, an SMS). With one or none, no question. */
 class SimAsk {
     var pending by mutableStateOf<((Sim?) -> Unit)?>(null)

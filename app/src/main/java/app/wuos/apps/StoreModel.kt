@@ -11,11 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
-import app.wuos.BuildConfig
-import app.wuos.MainActivity
 import app.wuos.dash.Journal
-import app.wuos.update.UpdateCheck
-import app.wuos.update.UpdateWatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -36,12 +32,13 @@ import java.io.File
  * server, and the installs, one at a time, through WuOS's install card
  * ([InstallRun], [InstallFlow]). The choices themselves are in [Store].
  *
- * Nothing of the home's [app.wuos.ui.WuModel] lives here: WuOS updates itself
- * through the home (its existing path), everything else from this window.
+ * Nothing of the home's [app.wuos.ui.WuModel] lives here: what differs
+ * between WuOS and Wu Store on its own is asked of [host] (this app's own card
+ * and how it updates itself; WuOS updates itself through the home).
  */
-class StoreModel(private val app: Application, private val scope: CoroutineScope) {
-    /** What a card is: one of our apps, WuOS itself, or WuPad (the keyboard on its own). */
-    enum class Kind { APP, WUOS, WUPAD }
+class StoreModel(private val app: Application, private val scope: CoroutineScope, private val host: StoreHost) {
+    /** What a card is: one of our apps, this app itself (WuOS, or Wu Store on its own), or one only on our server (WuPad). */
+    enum class Kind { APP, SELF, SERVER }
 
     data class Item(val app: FamilyApp, val kind: Kind) {
         val pkg get() = app.pkg
@@ -135,6 +132,7 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
 
     init {
         Installer.onDone += done
+        Installer.recover(app)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -155,12 +153,9 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
 
     // ------------------------------------------------------------ reading
 
-    /** Our apps, then WuOS and WuPad. */
+    /** Our apps, then this app (WuOS), then those only on our server (WuPad): [StoreHost.cards]. */
     private fun items(ours: List<FamilyApp>): List<Item> =
-        ours.map { Item(it, Kind.APP) } + listOf(
-            Item(FamilyApp("WuOS", self, null, "WuOS", desc = "L'écran d'accueil du téléphone, et toutes ses applis maison."), Kind.WUOS),
-            Item(FamilyApp("WuPad", Store.WUPAD, null, "WuOS", tag = null, desc = "Le clavier de WuOS, tout seul, pour n'importe quel téléphone."), Kind.WUPAD),
-        )
+        StoreHost.cards(ours, FamilyApp(host.selfName, self, null, "WuOS", desc = host.selfDesc), host.serverOnly).map { (a, k) -> Item(a, k) }
 
     fun item(pkg: String): Item? = items.firstOrNull { it.pkg == pkg }
 
@@ -191,8 +186,8 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
     }
 
     private suspend fun latestOf(i: Item): Release? = when (i.kind) {
-        Kind.WUOS -> UpdateCheck.latest(app)
-        Kind.WUPAD -> Catalog.latestFromVps(i.folder)
+        Kind.SELF -> host.selfLatest(app)
+        Kind.SERVER -> Catalog.latestFromVps(i.folder)
         Kind.APP -> i.app.tag?.let { Catalog.latestRelease(app, i.app.name, i.app.repo, it, i.app.asset) }
     }
 
@@ -217,10 +212,10 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
 
     fun installed(pkg: String) = pkg in onPhone
 
-    /** A newer build is out for [pkg], installed. WuOS: only a build from CI looks for one (as everywhere). */
+    /** A newer build is out for [pkg], installed. This app: only a build from CI looks for one (as everywhere). */
     fun hasUpdate(pkg: String): Boolean {
         val release = releases[pkg] ?: return false
-        if (pkg == self) return BuildConfig.FROM_CI && UpdateCheck.isNewer(release)
+        if (pkg == self) return host.selfIsNewer(release)
         val phone = onPhone[pkg] ?: return false
         return Catalog.isNewer(release, phone.updatedAt, phone.code)
     }
@@ -265,7 +260,7 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
     /** « Installer » / « Mettre à jour »: the newest build, or [release] (an older one). */
     fun install(pkg: String, release: Release? = releases[pkg]) {
         val i = item(pkg) ?: return
-        if (i.kind == Kind.WUOS) { updateWuos(); return }
+        if (i.kind == Kind.SELF && host.updateSelf(app)) return
         if (autoGoing) { say("Les mises à jour sont en cours : patiente un instant."); return }
         if (going != null) {
             if (going == pkg) showPanel() else say("Une installation est déjà en cours : patiente un instant.")
@@ -311,12 +306,12 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
         install(pkg, wanted[pkg] ?: releases[pkg])
     }
 
-    /** « Tout mettre à jour »: one after the other; WuOS last (it restarts). */
+    /** « Tout mettre à jour »: one after the other; this app last (it restarts). */
     fun updateAll() {
         val todo = items.map { it.pkg }.filter { hasUpdate(it) }
         if (todo.isEmpty()) return
         val apps = todo.filter { it != self }
-        if (apps.isEmpty()) { updateWuos(); return }
+        if (apps.isEmpty()) { install(self); return }
         queue = apps.drop(1) + todo.filter { it == self }
         install(apps.first())
     }
@@ -346,7 +341,7 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
             }
         }
         queue = queue.drop(1)
-        if (next == self) updateWuos() else install(next)
+        install(next)
     }
 
     /** The switch of « Mises à jour automatiques »: the nightly job follows at once. */
@@ -357,7 +352,7 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
 
     /**
      * « Mettre à jour maintenant »: the night's routine, now, each app on the
-     * install card. What it did joins the log; WuOS stays on its own path.
+     * install card. What it did joins the log; this app stays on its own path.
      */
     fun updateNow() {
         if (autoGoing) return
@@ -366,7 +361,7 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
         var shown = false
         scope.launch {
             try {
-                val run = AutoUpdateRun.run(app, night = false) { f, s ->
+                val run = AutoUpdateRun.run(app, host, night = false) { f, s ->
                     flow = f
                     step = s
                     if (!shown) { shown = true; showPanel() }
@@ -380,12 +375,6 @@ class StoreModel(private val app: Application, private val scope: CoroutineScope
                 readPhone()
             }
         }
-    }
-
-    /** WuOS updates through the home, as from its notification: the home's pill shows how far. */
-    private fun updateWuos() {
-        val home = Intent(app, MainActivity::class.java).putExtra(UpdateWatch.EXTRA_INSTALL, true)
-        if (!Installed.start(app, home)) say("Impossible d'ouvrir l'accueil de WuOS pour sa mise à jour.")
     }
 
     fun showPanel() {

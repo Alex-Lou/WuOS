@@ -20,7 +20,7 @@ object AutoUpdate {
         val newer: Boolean,
         /** WuOS itself: it never replaces itself at night (see [AutoUpdateRun]). */
         val self: Boolean,
-        /** Installed by WuOS (Android's « installer of record »): only then may it update without a question. */
+        /** Installed by this app, WuOS or Wu Store (Android's « installer of record »): only then may it update without a question. */
         val ourInstall: Boolean,
         /** Android 14+: another store owns its updates (null owner, or us: fine). */
         val ownedByOther: Boolean,
@@ -42,18 +42,24 @@ object AutoUpdate {
         else -> Verdict.UPDATE
     }
 
-    /** Why it is left to the hand (or for tomorrow), in one line; null when it updates or is current. */
-    fun why(f: Facts): String? = when {
+    /**
+     * Why it is left to the hand (or for tomorrow), in one line; null when it
+     * updates or is current. [me]: the store's app (WuOS, or Wu Store on its own).
+     */
+    fun why(f: Facts, me: String = "WuOS"): String? = when {
         !f.newer -> null
-        f.self -> "WuOS se met à jour par sa propre notification (l'accueil ne se remplace pas tout seul la nuit)."
+        f.self -> WUOS_SELF
         f.sdk < SILENT_SDK -> "Android 12 ou plus est nécessaire pour mettre à jour sans confirmation."
-        !f.canInstall -> "WuOS n'a pas encore le droit d'installer des applis (Android le demande une fois)."
-        !f.ourInstall -> "Pas installée par WuOS : Android demande une confirmation."
+        !f.canInstall -> "$me n'a pas encore le droit d'installer des applis (Android le demande une fois)."
+        !f.ourInstall -> "Pas installée par $me : Android demande une confirmation."
         f.ownedByOther -> "Une autre boutique gère ses mises à jour."
         !f.trusted -> "Signature inconnue : pas de mise à jour automatique."
         f.inFront -> "Utilisée à ce moment-là : ce sera la nuit prochaine."
         else -> null
     }
+
+    /** WuOS never replaces itself at night (in Wu Store on its own, its host says its own words). */
+    const val WUOS_SELF = "WuOS se met à jour par sa propre notification (l'accueil ne se remplace pas tout seul la nuit)."
 
     /** Android 12: the first able to install without a question (USER_ACTION_NOT_REQUIRED). */
     const val SILENT_SDK = 31

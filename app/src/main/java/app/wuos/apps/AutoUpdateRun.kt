@@ -18,11 +18,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.pm.PackageInfoCompat
-import app.wuos.BuildConfig
-import app.wuos.OwnAppActivity
-import app.wuos.R
 import app.wuos.dash.Journal
-import app.wuos.update.UpdateCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +47,8 @@ import kotlin.coroutines.coroutineContext
  * WuOS itself never does it here: the job runs inside WuOS, and replacing the
  * home kills it mid-way, unattended; a bad build would leave the phone without
  * its home until morning. WuOS keeps its own path (its notification, the home's pill).
+ * The same for Wu Store on its own: it updates itself only when asked, from its page.
+ * What differs between the two apps is asked of their [StoreHost].
  */
 object AutoUpdateRun {
     private const val JOB = 4310
@@ -108,8 +106,9 @@ object AutoUpdateRun {
     /** The night's run, from [AutoUpdateJob]: the routine, then the morning's quiet notification. */
     suspend fun night(context: Context) {
         if (!isOn(context)) return
-        val run = run(context, night = true) ?: return
-        tell(context, run)
+        val host = StoreHost.of(context) ?: return
+        val run = run(context, host, night = true) ?: return
+        tell(context, host, run)
     }
 
     /**
@@ -119,14 +118,14 @@ object AutoUpdateRun {
      * One app failing never stops the others; stopped (the conditions lost),
      * what was done is kept and the rest waits for the next time.
      */
-    suspend fun run(context: Context, night: Boolean, show: ((InstallFlow, String) -> Unit)? = null): List<AutoUpdate.Line>? {
+    suspend fun run(context: Context, host: StoreHost, night: Boolean, show: ((InstallFlow, String) -> Unit)? = null): List<AutoUpdate.Line>? {
         if (!running.compareAndSet(false, true)) return null
         val done = mutableListOf<AutoUpdate.Line>()
         try {
-            for (target in targets(context)) {
+            for (target in targets(context, host)) {
                 coroutineContext.ensureActive()
                 try {
-                    one(context, target, night, show)?.let { done += it }
+                    one(context, host, target, night, show)?.let { done += it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -143,36 +142,38 @@ object AutoUpdateRun {
         return done
     }
 
-    /** One app WuOS knows: its name, package, and how to find its newest build. */
+    /** One app the store knows: its name, package, and how to find its newest build. */
     private class Target(val name: String, val pkg: String, val latest: suspend () -> Release?)
 
-    /** Our apps (the online list when it answers), WuPad, then WuOS: only those on the phone. */
-    private suspend fun targets(context: Context): List<Target> {
+    /** Our apps (the online list when it answers), those only on our server (WuPad), then this app: only those on the phone. */
+    private suspend fun targets(context: Context, host: StoreHost): List<Target> {
         val ours = Catalog.fetch(context)?.let { Catalog.merge(Family.apps, it) } ?: Family.apps
-        val all = ours.map { a -> Target(a.name, a.pkg) { a.tag?.let { Catalog.latestRelease(context, a.name, a.repo, it, a.asset) } } } +
-            Target("WuPad", Store.WUPAD) { Catalog.latestFromVps(Catalog.folderOf("WuPad")) } +
-            Target("WuOS", context.packageName) { UpdateCheck.latest(context) }
-        return all.distinctBy { it.pkg }.filter { installed(context, it.pkg) }
+        val others = ours.map { a -> Target(a.name, a.pkg) { a.tag?.let { Catalog.latestRelease(context, a.name, a.repo, it, a.asset) } } } +
+            host.serverOnly.map { a -> Target(a.name, a.pkg) { Catalog.latestFromVps(Catalog.folderOf(a.name)) } }
+        // This app last, as itself, even when the online list names it too (Wu Store is one of our apps).
+        val self = Target(host.selfName, context.packageName) { host.selfLatest(context) }
+        return (others.filter { it.pkg != self.pkg }.distinctBy { it.pkg } + self).filter { installed(context, it.pkg) }
     }
 
     private fun installed(context: Context, pkg: String) = runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
 
     /** One app: decided, then updated if it may be. Null: nothing to say (already up to date, or no answer). */
-    private suspend fun one(context: Context, t: Target, night: Boolean, show: ((InstallFlow, String) -> Unit)?): AutoUpdate.Line? {
+    private suspend fun one(context: Context, host: StoreHost, t: Target, night: Boolean, show: ((InstallFlow, String) -> Unit)?): AutoUpdate.Line? {
         val pm = context.packageManager
         val info = pm.getPackageInfo(t.pkg, 0)
         val release = runCatching { t.latest() }.getOrNull() ?: return null
         val self = t.pkg == context.packageName
-        val newer = if (self) BuildConfig.FROM_CI && UpdateCheck.isNewer(release)
+        val newer = if (self) host.selfIsNewer(release)
         else Catalog.isNewer(release, info.lastUpdateTime, PackageInfoCompat.getLongVersionCode(info))
         val facts = withContext(Dispatchers.IO) { facts(context, t.pkg, newer, self, night) }
+        val me = host.selfName
         val from = info.versionName
         val to = InstallFlow.version(release.tag)
         fun line(o: AutoUpdate.Outcome, why: String? = null) = AutoUpdate.Line(System.currentTimeMillis(), t.pkg, t.name, o, from, to, why)
         return when (AutoUpdate.verdict(facts)) {
             AutoUpdate.Verdict.CURRENT -> null
-            AutoUpdate.Verdict.MANUAL -> line(AutoUpdate.Outcome.MANUAL, AutoUpdate.why(facts))
-            AutoUpdate.Verdict.LATER -> line(AutoUpdate.Outcome.LATER, AutoUpdate.why(facts))
+            AutoUpdate.Verdict.MANUAL -> line(AutoUpdate.Outcome.MANUAL, if (self) host.selfNightWhy else AutoUpdate.why(facts, me))
+            AutoUpdate.Verdict.LATER -> line(AutoUpdate.Outcome.LATER, AutoUpdate.why(facts, me))
             AutoUpdate.Verdict.UPDATE -> {
                 val (ok, why) = install(context, t, release, from, to, show)
                 when {
@@ -281,7 +282,7 @@ object AutoUpdateRun {
     }.getOrNull()
 
     /** The morning's quiet notification: what changed, what failed. Its touch opens Wu Store. */
-    private fun tell(context: Context, run: List<AutoUpdate.Line>) {
+    private fun tell(context: Context, host: StoreHost, run: List<AutoUpdate.Line>) {
         if (!AutoUpdate.worthTelling(run)) return
         val title = AutoUpdate.title(run, Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) ?: return
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -291,12 +292,12 @@ object AutoUpdateRun {
                 m.createNotificationChannel(NotificationChannel(CHANNEL, "Mises à jour automatiques", NotificationManager.IMPORTANCE_LOW))
             }
             val open = PendingIntent.getActivity(
-                context, NOTE, OwnAppActivity.intent(context, OwnApp.STORE),
+                context, NOTE, host.storeIntent(context),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val text = AutoUpdate.text(run)
             val n = Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setSmallIcon(host.notificationIcon)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(run.joinToString("\n") { AutoUpdate.lineText(it) }))

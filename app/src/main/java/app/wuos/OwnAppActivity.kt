@@ -23,11 +23,13 @@ import androidx.lifecycle.viewModelScope
 import app.wuos.apps.Installed
 import app.wuos.apps.OwnApp
 import app.wuos.apps.StoreModel
+import app.wuos.apps.WuOsStore
 import app.wuos.home.JsonStore
 import app.wuos.home.Prefs
 import app.wuos.remote.Remote
 import app.wuos.system.Safety
 import app.wuos.ui.AgendaScreen
+import app.wuos.ui.AppIcon
 import app.wuos.ui.CalcScreen
 import app.wuos.ui.CameraScreen
 import app.wuos.ui.DrawingsScreen
@@ -56,7 +58,7 @@ class OwnAppActivity : ComponentActivity() {
         val remote by lazy { Remote(app, viewModelScope) }
 
         /** Made only for Wu Store: its catalogue and installs, kept while the phone turns. */
-        private val storeMade = lazy { StoreModel(app, viewModelScope) }
+        private val storeMade = lazy { StoreModel(app, viewModelScope, WuOsStore) }
         val store by storeMade
 
         override fun onCleared() {
@@ -103,7 +105,7 @@ class OwnAppActivity : ComponentActivity() {
                         OwnApp.CAMERA -> CameraScreen(onBack = back)
                         OwnApp.DRAWINGS -> DrawingsScreen(onBack = back)
                         OwnApp.REMOTE -> RemoteScreen(keep.remote, onBack = back)
-                        OwnApp.STORE -> StoreScreen(keep.store, onBack = back)
+                        OwnApp.STORE -> StoreScreen(keep.store, onBack = back, appIcon = { pkg, size -> AppIcon(pkg, size, badge = false) })
                     }
                 }
             }

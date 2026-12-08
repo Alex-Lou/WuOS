@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +25,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,13 +52,29 @@ import app.wuos.apps.StoreModel
 /** The page shown instead of an app's: WuLink, for the PC. */
 internal const val STORE_PC = "store:pc"
 
+/** An installed app's icon, as the app showing the store draws it (WuOS: in the bubble chosen in Personnaliser). */
+internal val LocalStoreIcon = staticCompositionLocalOf<@Composable (pkg: String, size: Dp) -> Unit> { { _, size -> Box(Modifier.size(size)) } }
+
 /**
  * « Wu Store », WuOS's store of our apps, in a window of its own: the home
  * (updates, installed, to discover, and WuLink for the PC), each app's page,
- * and WuOS's install card over them while an install goes on.
+ * and WuOS's install card over them while an install goes on. Wu Store on
+ * its own (wustore/) shows the same screen: [appIcon] draws an installed
+ * app's icon; [standalone]: no WuOS wordmark nor WuLink (the PC's is WuOS's),
+ * and « Mises à jour automatiques » behind a small ⚙ in the corner.
  */
 @Composable
-fun StoreScreen(store: StoreModel, onBack: () -> Unit) {
+fun StoreScreen(
+    store: StoreModel,
+    onBack: () -> Unit,
+    appIcon: @Composable (pkg: String, size: Dp) -> Unit,
+    standalone: Boolean = false,
+) {
+    CompositionLocalProvider(LocalStoreIcon provides appIcon) { StoreWindow(store, onBack, standalone) }
+}
+
+@Composable
+private fun StoreWindow(store: StoreModel, onBack: () -> Unit, standalone: Boolean) {
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     // Back from Android's « Installer des applis inconnues », allowed: the install goes on by itself.
@@ -65,7 +84,7 @@ fun StoreScreen(store: StoreModel, onBack: () -> Unit) {
     }
     Box(Modifier.fillMaxSize()) {
         when (val page = shown) {
-            null -> StoreHome(store, onBack, onOpen = { shown = it })
+            null -> StoreHome(store, onBack, standalone, onOpen = { shown = it })
             STORE_PC -> {
                 BackHandler { shown = null }
                 StorePcPage(store, onBack = { shown = null })
@@ -82,9 +101,11 @@ fun StoreScreen(store: StoreModel, onBack: () -> Unit) {
 /** The home: a note when offline, the three sections, then WuLink. Pull down to look again. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StoreHome(store: StoreModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+private fun StoreHome(store: StoreModel, onBack: () -> Unit, standalone: Boolean, onOpen: (String) -> Unit) {
+    // On its own: the automatic updates' card opens from the ⚙ (kept open while the phone turns).
+    var settings by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Header("Wu Store", onBack) { WordMark(16) }
+        Header("Wu Store", onBack) { if (standalone) Gear(settings) { settings = !settings } else WordMark(16) }
         PullToRefreshBox(isRefreshing = store.refreshing, onRefresh = store::refresh, modifier = Modifier.weight(1f)) {
             val sections = Store.sections(store.items) { store.chip(it.pkg) }
             LazyColumn(
@@ -93,12 +114,12 @@ private fun StoreHome(store: StoreModel, onBack: () -> Unit, onOpen: (String) ->
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (store.cached || store.offline) item(key = "offline") { OfflineNote(store.cached) }
-                item(key = "auto") { AutoCard(store) }
+                if (!standalone || settings) item(key = "auto") { AutoCard(store) }
                 sections.forEach { (section, list) ->
                     item(key = section.name) { SectionTitle(store, section, list.size) }
                     items(list, key = { it.pkg }) { StoreCard(store, it) { onOpen(it.pkg) } }
                 }
-                item(key = "pc") {
+                if (!standalone) item(key = "pc") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         MonoLabel("Sur le PC", Modifier.padding(start = 4.dp, top = 8.dp))
                         PcCard { onOpen(STORE_PC) }
@@ -107,6 +128,16 @@ private fun StoreHome(store: StoreModel, onBack: () -> Unit, onOpen: (String) ->
             }
         }
     }
+}
+
+/** The small ⚙ of Wu Store on its own: shows or hides « Mises à jour automatiques ». */
+@Composable
+private fun Gear(open: Boolean, onClick: () -> Unit) {
+    Text(
+        "⚙", color = if (open) Wu.onTeal else Wu.text, fontSize = 20.sp,
+        modifier = Modifier.press("Réglages") { onClick() }.clip(CircleShape).background(if (open) Wu.teal else Wu.elev2)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }
 
 /**
@@ -198,7 +229,10 @@ private fun StoreCard(store: StoreModel, item: StoreModel.Item, onClick: () -> U
         Row(verticalAlignment = Alignment.CenterVertically) {
             StoreIcon(store, item, 52.dp)
             Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(item.app.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(item.app.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    item.app.badge?.let { Badge(it) }
+                }
                 item.app.desc?.let {
                     Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -212,7 +246,16 @@ private fun StoreCard(store: StoreModel, item: StoreModel.Item, onClick: () -> U
 /** Its own icon once installed; else the one we ship or download (dimmed). */
 @Composable
 internal fun StoreIcon(store: StoreModel, item: StoreModel.Item, size: Dp) {
-    if (store.installed(item.pkg)) AppIcon(item.pkg, size, badge = false) else FamilyIcon(item.app, size)
+    if (store.installed(item.pkg)) LocalStoreIcon.current(item.pkg, size) else FamilyIcon(item.app, size)
+}
+
+/** A small word beside an app's name (« En test »). */
+@Composable
+internal fun Badge(text: String) {
+    Text(
+        text, color = Wu.cyan, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+        modifier = Modifier.clip(CircleShape).border(1.dp, Wu.cyan, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }
 
 /** « Installée », « Mise à jour dispo », « Pas installée ». */

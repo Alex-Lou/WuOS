@@ -3,6 +3,8 @@ package app.wuos
 import android.app.Application
 import android.os.Build
 import android.util.Log
+import app.wuos.apps.StoreHost
+import app.wuos.apps.WuOsStore
 import app.wuos.dash.Journal
 import java.io.File
 
@@ -14,9 +16,10 @@ import java.io.File
  * ([app.wuos.system.CrashJournal], Réglages › « Journal de santé »). The
  * main process also, once per start and off the screen's thread, adds the
  * exits Android tells about and checks that its settings still read
- * ([app.wuos.system.StoreCheck]).
+ * ([app.wuos.system.StoreCheck]). It is also Wu Store's host ([StoreHost]):
+ * the night's updates find there what is WuOS's own.
  */
-class WuApp : Application() {
+class WuApp : Application(), StoreHost by WuOsStore {
     override fun onCreate() {
         super.onCreate()
         val process = processName()

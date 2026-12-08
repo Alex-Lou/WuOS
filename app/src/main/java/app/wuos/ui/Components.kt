@@ -91,28 +91,11 @@ import kotlinx.coroutines.withContext
 
 // ------------------------------------------------------------ App tiles --
 
-/**
- * Tile and icon sizes. Four tiles per row fit on any phone (a 360 dp wide
- * screen leaves ~300 dp inside an open drawer); labels are cut with "…"
- * so nothing overlaps.
- */
-data class TileSizes(val tile: Dp, val icon: Dp) {
-    companion object {
-        val Normal = TileSizes(68.dp, 50.dp)
-        val Big = TileSizes(74.dp, 58.dp)
-    }
-}
-
-/** Set once at the top from the settings ("Grandes icônes"). */
-val LocalTileSizes = staticCompositionLocalOf { TileSizes.Normal }
-
 /** Set once at the top from the settings ("Icônes WuOS"). */
 val LocalWuIcons = staticCompositionLocalOf { false }
 
 /** Set once at the top: the settings, for the apps' bubbles (Personnaliser). */
 val LocalLook = compositionLocalOf { Prefs() }
-
-private val iconShape = RoundedCornerShape(14.dp)
 
 /**
  * An installed app's own icon: at once if already loaded, else loaded off
@@ -209,24 +192,6 @@ private fun AppIconImage(pkg: String, size: Dp, bubble: Prefs.Bubble?) {
     }
     Box(Modifier.size(size).clip(iconShape)) {
         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(size)) }
-    }
-}
-
-/** One of our apps that is not installed: its bundled icon (or its initial), dimmed. */
-@Composable
-fun FamilyIcon(app: FamilyApp, size: Dp = LocalTileSizes.current.icon) {
-    Box(Modifier.size(size).clip(iconShape).background(Wu.elev3), contentAlignment = Alignment.Center) {
-        val context = LocalContext.current
-        val downloaded = remember(app.pkg) {
-            Catalog.iconFile(context, app.pkg).takeIf { it.exists() }?.let { f -> runCatching { BitmapFactory.decodeFile(f.path)?.asImageBitmap() }.getOrNull() }
-        }
-        if (app.icon != null) {
-            Image(painterResource(app.icon), contentDescription = null, modifier = Modifier.size(size))
-        } else if (downloaded != null) {
-            Image(downloaded, contentDescription = null, modifier = Modifier.size(size))
-        } else {
-            Text(app.name.take(1), color = Wu.cyan, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        }
     }
 }
 
@@ -345,34 +310,6 @@ fun SearchField(
 
 // ---------------------------------------------------------------- Bits --
 
-/** A small soft title, in the font chosen in Personnaliser (sentence case: warmer than capitals). */
-@Composable
-fun MonoLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = modifier)
-}
-
-/** A rounded card on night. */
-@Composable
-fun WuCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Wu.surface)
-            .border(1.dp, Wu.line, RoundedCornerShape(16.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(12.dp),
-    ) { content() }
-}
-
-/** The wordmark: "Wu" in white, "OS" in turquoise. */
-@Composable
-fun WordMark(size: Int) {
-    Row {
-        Text("Wu", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = size.sp)
-        Text("OS", color = Wu.teal, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = size.sp)
-    }
-}
-
 /** "Nouvelle version disponible": WuOS downloads its new APK and installs it over itself. */
 @Composable
 fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
@@ -407,33 +344,6 @@ fun UpdatePill(model: WuModel, resumed: Int, modifier: Modifier = Modifier) {
             .background(Wu.teal)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
-}
-
-/**
- * A button that answers the finger: a short vibration, and it sinks a
- * little while pressed (then comes back with a small bounce). Put it
- * before the button's shape and colour, so the whole button moves.
- */
-fun Modifier.press(label: String? = null, onClick: () -> Unit): Modifier = composed {
-    val view = LocalView.current
-    val source = remember { MutableInteractionSource() }
-    val down by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (down) 0.92f else 1f, spring(dampingRatio = 0.45f, stiffness = 600f), label = "press")
-    this
-        .graphicsLayer { scaleX = scale; scaleY = scale }
-        .clickable(source, indication = null, onClickLabel = label, role = Role.Button) {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            onClick()
-        }
-}
-
-/** Something is going on (checking, downloading, installing): it breathes softly. */
-fun Modifier.pulse(active: Boolean): Modifier = composed {
-    if (!active) return@composed this
-    val t = rememberInfiniteTransition(label = "pulse")
-    val a by t.animateFloat(1f, 0.55f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulseAlpha")
-    val s by t.animateFloat(1f, 1.04f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulseScale")
-    this.graphicsLayer { alpha = a; scaleX = s; scaleY = s }
 }
 
 /**

@@ -1,0 +1,19 @@
+<!-- Wu Store's icon: the bag of WuOS's store (drawable/ic_store.xml), in its colours, on night. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M40,44 L40,34 A14,14 0 0 1 68,34 L68,44" />
+    <path
+        android:fillColor="#ECEBFF"
+        android:pathData="M30,40 L78,40 A4,4 0 0 1 82,44 L79,84 A8,8 0 0 1 71,92 L37,92 A8,8 0 0 1 29,84 L26,44 A4,4 0 0 1 30,40 Z" />
+    <path
+        android:fillColor="#FF3D9A"
+        android:pathData="M51,50 L57,50 A1,1 0 0 1 58,51 L58,65 L64,65 A1,1 0 0 1 64.8,66.6 L54.8,79 A1,1 0 0 1 53.2,79 L43.2,66.6 A1,1 0 0 1 44,65 L50,65 L50,51 A1,1 0 0 1 51,50 Z" />
+</vector>

@@ -74,7 +74,7 @@ internal fun StorePage(store: StoreModel, pkg: String, onBack: () -> Unit) {
             store.rollbackWaiting?.takeIf { it.first == pkg }?.let { (_, v) ->
                 StoreNote("Confirme la désinstallation dans la fenêtre d'Android : ${v.label} s'installera ensuite toute seule.")
             }
-            if (item.kind != StoreModel.Kind.WUOS) store.versions[pkg]?.takeIf { it.isNotEmpty() }?.let { PastVersions(store, item, it) }
+            if (item.kind != StoreModel.Kind.SELF) store.versions[pkg]?.takeIf { it.isNotEmpty() }?.let { PastVersions(store, item, it) }
         }
     }
 }
@@ -85,8 +85,12 @@ private fun PageTop(store: StoreModel, item: StoreModel.Item) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StoreIcon(store, item, 96.dp)
         Text(item.app.name, color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-        StateChip(store.chip(item.pkg))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            StateChip(store.chip(item.pkg))
+            item.app.badge?.let { Badge(it) }
+        }
         item.app.desc?.let { Text(it, color = Wu.text2, fontFamily = Fonts.body, fontSize = 15.sp, textAlign = TextAlign.Center) }
+        item.app.note?.let { StoreNote(it) }
     }
 }
 
@@ -110,12 +114,12 @@ private fun Actions(store: StoreModel, item: StoreModel.Item) {
     val context = LocalContext.current
     val pkg = item.pkg
     val installed = store.installed(pkg)
-    val self = item.kind == StoreModel.Kind.WUOS
+    val self = item.kind == StoreModel.Kind.SELF
     val androidPage = rememberStoreAndroidPage(store, pkg, item.app.name)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             store.busy(pkg) -> WideButton("Voir l'installation") { store.showPanel() }
-            store.hasUpdate(pkg) -> WideButton(if (self) "Mettre à jour WuOS (il redémarre)" else "Mettre à jour") { store.install(pkg) }
+            store.hasUpdate(pkg) -> WideButton(if (self) "Mettre à jour ${item.app.name} (il redémarre)" else "Mettre à jour") { store.install(pkg) }
             !installed && store.releases[pkg] != null -> WideButton("Installer") { store.install(pkg) }
             !installed -> WideButton("Chercher à nouveau", quiet = true) { store.refresh() }
         }

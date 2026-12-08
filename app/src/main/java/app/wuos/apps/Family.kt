@@ -22,6 +22,9 @@ data class FamilyApp(
     val iconUrl: String? = null,
     /** One line saying what it is (from the online list), for Wu Store. */
     val desc: String? = null,
+    /** A small word beside its name in Wu Store (« En test »), and a line said on its page. */
+    val badge: String? = null,
+    val note: String? = null,
 )
 
 object Family {
@@ -38,6 +41,9 @@ object Family {
         FamilyApp("Patotube", "io.patotube.app", R.drawable.fam_patotube, "Patotube"),
         FamilyApp("RPSLS", "com.alex.rpsls", R.drawable.fam_rpsls, "rpsls"),
         FamilyApp("Nyx", "io.nyx.browser", R.drawable.fam_nyx, "nyx-releases", asset = """^Nyx\.apk$"""), // its APKs are published there
+        // Wu Store on its own (wustore/), for a phone without WuOS: our server first (apps.memocat.fr/wustore/latest.json).
+        // TODO: pin its certificate in FamilyTrust.CERTS once its first signed build is out (until then, known by its name).
+        FamilyApp("Wu Store", WUSTORE, R.drawable.ic_store, "WuOS", tag = "wustore-v", desc = "La boutique de nos applis, toute seule, pour un téléphone sans WuOS."),
     )
 
     /** WuOS's own apps shown among ours (same name and icon as in the other drawers): a tap opens them inside WuOS. */
@@ -100,6 +106,9 @@ object Family {
         AppInfo(VOICE, "Dictaphone"), AppInfo(GALLERY, "Galerie"), AppInfo(CAMERA, "Appareil photo"), AppInfo(DRAWINGS, "Dessins"), AppInfo(PASSWORDS, "Mots de passe"),
         AppInfo(STORE, "Wu Store"),
     )
+
+    /** Wu Store on its own (wustore/). */
+    const val WUSTORE = "app.wustore"
 
     const val MESSENGER = "com.memocat.messenger"
     const val SOCIAL = "com.memocat.mobile"

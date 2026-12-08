@@ -11,7 +11,8 @@ import java.io.File
  * One install of our apps outside the home's queue (the update card
  * [UpdateActivity], Wu Store): download, verification (the fingerprint and size
  * announced, then the family's signature [FamilyTrust]), and the hand-over to
- * Android. Each step is told to [InstallFlow] through [change], on [scope]'s
+ * Android. One at a time per app ([Installer.flights]); the download goes on
+ * after a network error and checks the phone's room first ([Installer.fetch]). Each step is told to [InstallFlow] through [change], on [scope]'s
  * thread (the screen's). Android's answer comes later, through [Installer.onDone].
  */
 object InstallRun {
@@ -31,12 +32,42 @@ object InstallRun {
         /** A last look at the checked file before Android gets it: a reason not to install, or null. */
         check: (File) -> String? = { null },
     ): Boolean {
+        // One install of an app at a time, whoever asks: the other one is told, never doubled.
+        if (!Installer.flights.claim(pkg)) {
+            change { it.fail("Une installation de cette appli est déjà en cours : patiente un instant.") }
+            return false
+        }
+        var handed = false
+        try {
+            handed = steps(context, scope, pkg, release, file, change, onHandOff, check)
+            return handed
+        } finally {
+            // Handed to Android: let go at its answer ([Installer.done]); otherwise now.
+            if (!handed) Installer.flights.release(pkg)
+        }
+    }
+
+    private suspend fun steps(
+        context: Context,
+        scope: CoroutineScope,
+        pkg: String,
+        release: Release,
+        file: File,
+        change: ((InstallFlow) -> InstallFlow) -> Unit,
+        onHandOff: () -> Unit,
+        check: (File) -> String?,
+    ): Boolean {
         Installer.reasons.remove(pkg) // an old refusal's words, never this one's
-        val ok = Installer.download(
-            release.apkUrl, file,
+        Installer.recover(context)
+        val got = Installer.fetch(
+            release.apkUrl, file, release.size,
             onBytes = { done, total -> scope.launch { change { it.downloaded(done, total, System.currentTimeMillis()) } } },
-        ) { }
-        if (!ok) {
+        )
+        if (got is Installer.Fetch.NoSpace) {
+            change { it.fail("Pas assez de place sur le téléphone : libère environ ${InstallFlow.bytes(got.needed)}, puis réessaie.") }
+            return false
+        }
+        if (got != Installer.Fetch.Done) {
             change { it.fail("Téléchargement impossible : vérifie la connexion et réessaie.") }
             return false
         }

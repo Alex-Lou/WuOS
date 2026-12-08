@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wu Store: WuOS's store bag on WuOS's dark tile (the same as Wu Store's tile inside WuOS). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/wustore_tile" />
+    <foreground android:drawable="@drawable/wustore_foreground" />
+    <monochrome android:drawable="@drawable/wustore_glyph" />
+</adaptive-icon>
