@@ -46,8 +46,20 @@ object Installer {
     fun allowIntent(context: Context) =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
-    /** Downloads [url] to [file], telling the progress (0..100, -1 if unknown). False if it failed. */
-    suspend fun download(url: String, file: File, onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * The app whose install screen is in front ([app.wuos.ui.InstallScreen]): its
+     * answers are said there, not in a toast too.
+     */
+    @Volatile var onScreen: String? = null
+
+    /** Why Android refused an install, kept for the install screen (read once, by package). */
+    val reasons = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Downloads [url] to [file], telling the progress (0..100, -1 if unknown),
+     * and [onBytes] (bytes so far, whole size or -1) a few times a second. False if it failed.
+     */
+    suspend fun download(url: String, file: File, onBytes: ((Long, Long) -> Unit)? = null, onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             file.parentFile?.mkdirs()
             val c = URL(url).openConnection() as HttpURLConnection // GitHub redirects (https to https: followed)
@@ -57,6 +69,7 @@ object Installer {
                 val total = c.contentLengthLong
                 var done = 0L
                 var shown = -2
+                var toldAt = 0L
                 c.inputStream.use { input ->
                     file.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
@@ -67,9 +80,12 @@ object Installer {
                             done += n
                             val p = if (total > 0) (done * 100 / total).toInt() else -1
                             if (p != shown) { shown = p; onProgress(p) }
+                            val now = System.currentTimeMillis()
+                            if (onBytes != null && now - toldAt >= 250) { toldAt = now; onBytes(done, total) }
                         }
                     }
                 }
+                onBytes?.invoke(done, total)
                 true
             } finally {
                 c.disconnect()
@@ -138,23 +154,27 @@ class InstallResult : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 Installer.done(pkg, true)
-                Toast.makeText(context, done(context, pkg), Toast.LENGTH_SHORT).show()
+                say(context, pkg, done(context, pkg), Toast.LENGTH_SHORT)
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.done(pkg, false)
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                val why = "Pas installé : la version du téléphone n'est pas signée pareil. Désinstalle-la d'abord, puis réessaie."
+                Installer.reasons[pkg] = why
                 Installer.done(pkg, false)
-                Toast.makeText(
-                    context,
-                    "Pas installé : la version du téléphone n'est pas signée pareil. Désinstalle-la d'abord, puis réessaie.",
-                    Toast.LENGTH_LONG,
-                ).show()
+                say(context, pkg, why, Toast.LENGTH_LONG)
             }
             else -> {
+                val why = "Pas installé. ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()}".trim()
+                Installer.reasons[pkg] = why
                 Installer.done(pkg, false)
-                val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-                Toast.makeText(context, "Pas installé. $why".trim(), Toast.LENGTH_LONG).show()
+                say(context, pkg, why, Toast.LENGTH_LONG)
             }
         }
+    }
+
+    /** A toast, unless the install screen of [pkg] is in front (it says it there). */
+    private fun say(context: Context, pkg: String, text: String, length: Int) {
+        if (Installer.onScreen != pkg) Toast.makeText(context, text, length).show()
     }
 
     /** "Fold-Up mis à jour", or "Fold-Up est installé" the first time. */

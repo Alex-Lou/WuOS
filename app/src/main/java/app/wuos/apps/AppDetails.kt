@@ -29,6 +29,8 @@ object AppDetails {
         val source: String,
         /** Part of the phone itself: cannot be uninstalled. */
         val system: Boolean,
+        /** Kept running by Android itself (the phone's core): never stopped from WuOS. */
+        val persistent: Boolean,
         val permissions: List<Permissions.Group>,
     )
 
@@ -58,6 +60,7 @@ object AppDetails {
             updatedAt = p.lastUpdateTime,
             source = sourceName(context, installer(context, pkg)),
             system = app != null && (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+            persistent = app != null && (app.flags and ApplicationInfo.FLAG_PERSISTENT) != 0,
             permissions = Permissions.of(asked, granted),
         )
     }.getOrNull()

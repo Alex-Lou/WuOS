@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.widget.Toast
+import app.wuos.apps.InstallFlow
 import app.wuos.apps.InstallSteps
 import app.wuos.apps.Catalog
 import app.wuos.apps.Family
@@ -91,6 +92,59 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     /** Being downloaded (0..99 %, -1 unknown) or installed (100), by package. */
     var installing by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
+
+    /** Each install of our apps as its screen shows it ([InstallFlow]), by package. */
+    var flows by mutableStateOf<Map<String, InstallFlow>>(emptyMap())
+        private set
+
+    /** The app whose install screen is shown ([InstallScreen]), or null. */
+    var shownInstall by mutableStateOf<String?>(null)
+        private set
+
+    /** « Masquer »: the install goes on, its screen closes (the pills and cards still show it). */
+    fun hideInstall() {
+        shownInstall = null
+        Installer.onScreen = null
+    }
+
+    private fun showInstall(pkg: String) {
+        shownInstall = pkg
+        Installer.onScreen = pkg
+    }
+
+    /** One step of [pkg]'s install, for its screen. */
+    private fun flow(pkg: String, change: (InstallFlow) -> InstallFlow) {
+        flows[pkg]?.let { flows = flows + (pkg to change(it)) }
+    }
+
+    /** A new install of [pkg] for its screen: the version on the phone, the one coming, its announced size. */
+    private fun newFlow(pkg: String, release: Release?): InstallFlow {
+        val pm = getApplication<Application>().packageManager
+        val from = runCatching { pm.getPackageInfo(pkg, 0).versionName }.getOrNull()
+        return InstallFlow(pkg, nameOf(pkg), from, InstallFlow.version(release?.tag), total = release?.size ?: -1)
+    }
+
+    /** What Android is at for [pkg] once handed over (its window, the phone's scan…), for its screen. */
+    fun installStep(pkg: String): String = when (pkg) {
+        holding -> "La fenêtre d'Android s'ouvre dès que WuOS est seul à l'écran…"
+        unanswered -> "La fenêtre d'Android s'est fermée sans réponse."
+        asking, scanning -> askStep
+        else -> "Installation…"
+    }
+
+    /** A toast, unless [pkg]'s install screen is shown (it says it there). */
+    private fun say(pkg: String, text: String, long: Boolean = true) {
+        if (shownInstall != pkg) Toast.makeText(getApplication(), text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    }
+
+    /** « Réessayer » on the install screen: as « Réessayer » in the queue when it stopped there, else a new install. */
+    fun retryInstall(context: Context, pkg: String) {
+        if (stopped == pkg) {
+            flows = flows - pkg
+            showInstall(pkg)
+            retryStopped()
+        } else install(context, pkg)
+    }
 
     /** « Tout mettre à jour »: the apps waiting their turn, one installed after the other. */
     var waiting by mutableStateOf<List<String>>(emptyList())
@@ -369,10 +423,12 @@ class WuModel(app: Application) : AndroidViewModel(app) {
         if (unanswered == pkg) unanswered = null
         if (holding == pkg) holding = null
         if (!mine) return // installed elsewhere (an app's own « Mettre à jour »): its card says it
+        val why = Installer.reasons.remove(pkg)
         lastResultAt = System.currentTimeMillis()
         findUpdates()
         // Android said yes, yet the old version is still there: not done either.
         val done = ok && pkg !in updates
+        flow(pkg) { it.finished(done, why ?: if (ok) "Android a dit oui, mais l'ancienne version est toujours là." else null) }
         val app = getApplication<Application>()
         if (asked) {
             if (done) waitForScan(pkg)
@@ -382,10 +438,10 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             Journal.warn(app, "Mise à jour", "$pkg : pas installée (${if (ok) "version inchangée" else "annulée ou refusée"})")
             if (inRun) {
                 stopped = pkg
-                Toast.makeText(app, "${nameOf(pkg)} n'est pas installée. Dans Nos apps : Réessayer, ou Passer à la suite.", Toast.LENGTH_LONG).show()
+                say(pkg, "${nameOf(pkg)} n'est pas installée. Dans Nos apps : Réessayer, ou Passer à la suite.")
                 return
             }
-            Toast.makeText(app, "${nameOf(pkg)} n'est pas installée", Toast.LENGTH_SHORT).show()
+            say(pkg, "${nameOf(pkg)} n'est pas installée", long = false)
         }
         next()
     }
@@ -442,7 +498,7 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             waiting = waiting.drop(1)
             // An update, or one of ours not installed yet (« Tout installer »).
             if (releases[pkg] == null || (pkg !in updates && isInstalled(pkg))) return@launch next()
-            install(getApplication(), pkg)
+            install(getApplication(), pkg, show = shownInstall != null) // the screen follows the queue, if it is open
         }
     }
 
@@ -523,51 +579,72 @@ class WuModel(app: Application) : AndroidViewModel(app) {
      * installer. The first time, Android must allow WuOS to install apps:
      * its page opens, and the user taps again once allowed.
      */
-    fun install(context: Context, pkg: String, url: String? = releases[pkg]?.apkUrl) {
+    fun install(context: Context, pkg: String, url: String? = releases[pkg]?.apkUrl, show: Boolean = true) {
         if (url == null) return
         if ((installing[pkg] ?: 100) < 100) return // already downloading
         if (stopped == pkg) stopped = null
+        // One of ours (not WuOS itself, whose pill says it): its install screen ([InstallScreen]).
+        val screen = pkg != context.packageName
+        val expected = releases.values.firstOrNull { it.apkUrl == url } ?: UpdateCheck.lastRelease?.takeIf { it.apkUrl == url }
+        if (screen && (flows[pkg]?.ended != false || flows[pkg]?.phase == InstallFlow.Phase.ALLOW)) flows = flows + (pkg to newFlow(pkg, expected))
+        if (screen && show) showInstall(pkg)
         if (!Installer.allowed(context)) {
+            if (screen && show) {
+                // Said on the screen, in its words; it carries on by itself once allowed.
+                flow(pkg) { it.needsAllow() }
+                return
+            }
             Toast.makeText(context, "Autorise WuOS à installer des applications, puis reviens et touche à nouveau", Toast.LENGTH_LONG).show()
             Installed.start(context, Installer.allowIntent(context))
             return
         }
         installing = installing + (pkg to 0)
+        Installer.reasons.remove(pkg) // an old refusal's words, never this one's
         viewModelScope.launch {
             val file = File(context.cacheDir, "apk/$pkg.apk")
-            val ok = Installer.download(url, file) { p -> viewModelScope.launch { if (pkg in installing) installing = installing + (pkg to p.coerceAtMost(99)) } }
+            val ok = Installer.download(
+                url, file,
+                onBytes = { done, total -> viewModelScope.launch { flow(pkg) { it.downloaded(done, total, System.currentTimeMillis()) } } },
+            ) { p -> viewModelScope.launch { if (pkg in installing) installing = installing + (pkg to p.coerceAtMost(99)) } }
             if (!ok) {
                 installing = installing - pkg
                 Journal.warn(context, "Mise à jour", "$pkg : téléchargement impossible")
-                Toast.makeText(context, "Téléchargement impossible : vérifie la connexion et réessaie", Toast.LENGTH_LONG).show()
+                flow(pkg) { it.fail("Téléchargement impossible : vérifie la connexion et réessaie.") }
+                say(pkg, "Téléchargement impossible : vérifie la connexion et réessaie")
                 next()
                 return@launch
             }
+            flow(pkg) { it.verifying() }
             // Our server announced its fingerprint and size: a different file is not installed.
-            val expected = releases.values.firstOrNull { it.apkUrl == url } ?: UpdateCheck.lastRelease?.takeIf { it.apkUrl == url }
-            if (!Installer.matches(file, expected?.sha256, expected?.size)) {
+            val matches = withContext(Dispatchers.IO) { Installer.matches(file, expected?.sha256, expected?.size) }
+            if (!matches) {
                 file.delete()
                 installing = installing - pkg
                 Journal.error(context, "Mise à jour", "$pkg : fichier refusé (empreinte ou taille différente)")
-                Toast.makeText(context, "Fichier refusé : il ne correspond pas à la version annoncée", Toast.LENGTH_LONG).show()
+                flow(pkg) { it.checked(InstallFlow.Check.BAD, InstallFlow.Check.WAITING) }
+                say(pkg, "Fichier refusé : il ne correspond pas à la version annoncée")
                 next()
                 return@launch
             }
+            val sha = if (expected?.sha256 != null) InstallFlow.Check.OK else InstallFlow.Check.NONE
             // Signed by the family's registered key for this app (FamilyTrust), and really this app inside.
-            if (!app.wuos.apps.FamilyTrust.apkAllowed(context, pkg, file)) {
+            if (!withContext(Dispatchers.IO) { app.wuos.apps.FamilyTrust.apkAllowed(context, pkg, file) }) {
                 file.delete()
                 installing = installing - pkg
                 Journal.error(context, "Mise à jour", "$pkg : fichier refusé (signature ou appli différente)")
-                Toast.makeText(context, "Fichier refusé : il n'est pas signé par nous", Toast.LENGTH_LONG).show()
+                flow(pkg) { it.checked(sha, InstallFlow.Check.BAD) }
+                say(pkg, "Fichier refusé : il n'est pas signé par nous")
                 next()
                 return@launch
             }
+            flow(pkg) { it.checked(sha, if (pkg in app.wuos.apps.FamilyTrust.CERTS) InstallFlow.Check.OK else InstallFlow.Check.NONE).installing() }
             installing = installing + (pkg to 100)
             Journal.info(context, "Mise à jour", "$pkg : téléchargé, confié à Android")
             runCatching { Installer.install(context, pkg, file) }.onFailure {
                 Journal.error(context, "Mise à jour", "$pkg : installation impossible (${it.javaClass.simpleName})")
                 installing = installing - pkg
-                Toast.makeText(context, "Installation impossible", Toast.LENGTH_LONG).show()
+                flow(pkg) { f -> f.fail("Installation impossible : Android n'a pas pris le fichier.") }
+                say(pkg, "Installation impossible")
                 next()
             }
         }

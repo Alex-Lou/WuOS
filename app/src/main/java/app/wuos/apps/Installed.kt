@@ -1,6 +1,5 @@
 package app.wuos.apps
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,7 +16,6 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.net.Uri
-import android.provider.Settings
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -200,9 +198,11 @@ object Installed {
         return start(context, intent)
     }
 
-    /** Android's page for the app (storage, permissions, uninstall). */
-    fun details(context: Context, pkg: String) =
-        start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+    /**
+     * Android's page for the app (storage, permissions, uninstall), else its
+     * list of apps, else its settings ([AndroidPage]). False if none opened.
+     */
+    fun details(context: Context, pkg: String) = AndroidPage.showNow(context, pkg)
 
     /** Asks Android to uninstall the app (Android shows its own confirmation). */
     fun uninstall(context: Context, pkg: String) =
@@ -210,12 +210,14 @@ object Installed {
 
     fun openUrl(context: Context, url: String) = start(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
+    /**
+     * Starts [intent] in a task of its own. False if Android refused (no app
+     * for it, not allowed, or any other error of the phone's maker): never a crash.
+     */
     fun start(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
-    } catch (e: ActivityNotFoundException) {
-        false
-    } catch (e: SecurityException) {
+    } catch (e: RuntimeException) { // ActivityNotFoundException, SecurityException, a maker's own…
         false
     }
 }

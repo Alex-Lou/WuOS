@@ -46,11 +46,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import app.wuos.apps.AndroidPage
 import app.wuos.apps.AppDetails
+import app.wuos.apps.AppStop
+import app.wuos.apps.OwnApp
 import app.wuos.apps.Installed
 import app.wuos.apps.OurSettings
 import app.wuos.home.AppInfo
+import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -177,7 +183,7 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
     val use by produceState<AppDetails.Use?>(null, pkg, canSee) {
         if (canSee) value = withContext(Dispatchers.IO) { AppDetails.uses(context)[pkg] }
     }
-    val android: () -> Unit = { Installed.details(context, pkg) }
+    val android = rememberAndroidPage(model, pkg, app.label)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Header(app.label, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -190,9 +196,11 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (pkg != context.packageName) WideButton("Ouvrir", Modifier.weight(1f)) { Installed.launch(context, pkg) }
+                if (pkg != context.packageName) WideButton("Ouvrir", Modifier.weight(1f)) { model.open(context, pkg) }
                 WideButton("Page Android", Modifier.weight(1f), quiet = true) { android() }
             }
+            val installed = info != null
+            if (AppStop.canStop(pkg, context.packageName, installed, info?.persistent == true)) StopRow(pkg, app.label, android)
             if (pkg in model.ourPackages) OurSettingsCard(pkg)
 
             if (!canSee) UseAccessCard() else Card {
@@ -208,7 +216,7 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
                 val u = use
                 Line2("Temps passé", u?.let { duration(it.weekMs) } ?: "jamais")
                 Line2("Dernière fois", u?.lastAt?.takeIf { it > 0 }?.let(::ago) ?: "pas cette semaine")
-                Note("Vider le cache ou les données, forcer l'arrêt : seul Android le peut → « Page Android ».")
+                Note("Vider le cache ou les données : seul Android le peut → « Page Android ».")
             }
 
             info?.let { i ->
@@ -261,6 +269,46 @@ private fun AppPage(model: WuModel, pkg: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * « Page Android »: Android's page for the app, else its list of apps, else
+ * its settings ([AndroidPage]); a page counts once WuOS has left the screen
+ * (some phones drop the request without a word). Where it landed, said in one line.
+ */
+@Composable
+private fun rememberAndroidPage(model: WuModel, pkg: String, label: String): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    return {
+        if (!busy) scope.launch {
+            busy = true
+            val way = AndroidPage.show(context, pkg) { withTimeoutOrNull(2_500) { model.front.first { !it } } != null }
+            busy = false
+            AndroidPage.note(way, label)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        }
+    }
+}
+
+/**
+ * « Arrêter »: what WuOS may do ([AppStop]), then one line on what it was,
+ * and Android's own « Forcer l'arrêt » one touch away for a real app.
+ */
+@Composable
+private fun StopRow(pkg: String, label: String, openAndroid: () -> Unit) {
+    val context = LocalContext.current
+    var said by remember(pkg) { mutableStateOf<String?>(null) }
+    val window = OwnApp.ofPkg(pkg) != null
+    Card {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WideButton(if (window) "Fermer sa fenêtre" else "Arrêter", Modifier.weight(1f), quiet = true) {
+                said = AppStop.said(AppStop.stop(context, pkg), label)
+            }
+            if (!window) WideButton("Forcer l'arrêt (Android)", Modifier.weight(1f), quiet = true) { openAndroid() }
+        }
+        said?.let { Note(it) }
     }
 }
 

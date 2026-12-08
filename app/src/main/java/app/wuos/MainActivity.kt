@@ -270,6 +270,7 @@ class MainActivity : ComponentActivity() {
                         query = ""
                         sheet = null
                         panelOpen = false
+                        model.hideInstall() // it goes on behind, its pill still shows it
                     }
 
                     val becomeHome = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -506,6 +507,9 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { panelOpen = false; query = ""; screen = Screen.Settings },
                             curtain = panel,
                         )
+                        // Installing or updating one of our apps: its screen over everything (drawn in WuOS's window,
+                        // never a dialog: Android's window waits for WuOS to have the focus).
+                        model.shownInstall?.let { app.wuos.ui.InstallScreen(model, it) }
                     } }
             }
         }
