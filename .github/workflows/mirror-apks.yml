@@ -1,0 +1,114 @@
+name: Mirror WuTorrent and WuCiné
+
+# WuTorrent and WuCiné are private repositories: a phone cannot read their
+# releases. Every 15 minutes this copies each one's latest release APK to
+# our server, apps.memocat.fr/<folder>/, where WuOS looks for it
+# (Catalog.latestFromVps: <folder>/latest.json, then <folder>/<apk>), as
+# mirror-wulink.yml does for WuLink.
+#
+# Their CI publishes a GitHub release tagged build-<N> (N = the CI run
+# number, which only grows) with the signed APK <App>.apk. N is read from the
+# end of the tag and is the build number: WuTorrent-<N>.apk, latest.json
+# { "version": "0.1.<N>", "build": N, "apk", "sha256", "size" }.
+# A build not above the server's is never sent (no downgrade).
+#
+# Secrets: WULINK_READ_TOKEN (fine-grained token, Contents: read on WuLink,
+# WuTorrent and WuCine), and the same APPS_DEPLOY_KEY / APPS_HOST_KEY as the APK.
+# Without them, nothing is done (a warning only).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: WuTorrent, repo: WuTorrent, folder: wutorrent }
+          - { app: WuCine, repo: WuCine, folder: wucine }
+    concurrency:
+      group: mirror-apks-${{ matrix.folder }}
+      cancel-in-progress: false
+    steps:
+      - name: Copy ${{ matrix.app }}'s latest release to our server
+        env:
+          APP: ${{ matrix.app }}
+          REPO: ${{ matrix.repo }}
+          FOLDER: ${{ matrix.folder }}
+          TOKEN: ${{ secrets.WULINK_READ_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ]; then
+            echo "::warning::WULINK_READ_TOKEN, APPS_DEPLOY_KEY or APPS_HOST_KEY missing: $APP not mirrored"
+            exit 0
+          fi
+          api=https://api.github.com/repos/Alex-Lou/$REPO
+          gh_get() { curl -fsSL -H "Authorization: Bearer $TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+          # The latest release (drafts and pre-releases never are); 404 if there is none.
+          if ! gh_get -H "Accept: application/vnd.github+json" "$api/releases/latest" > release.json; then
+            echo "::warning::$APP has no release (or it cannot be read): nothing to mirror"
+            exit 0
+          fi
+          tag=$(jq -r '.tag_name' release.json)
+          apk_id=$(jq -r '[.assets[] | select(.name | endswith(".apk"))][0].id // empty' release.json)
+          if [ -z "$apk_id" ]; then
+            echo "::warning::$APP's latest release ($tag) has no APK: nothing to mirror"
+            exit 0
+          fi
+          # The build number: the digits at the end of the tag (build-12 -> 12).
+          n=$(printf '%s' "$tag" | sed -nE 's/.*[^0-9]([0-9]+)$/\1/p')
+          case "$n" in
+            ''|*[!0-9]*|0*) echo "::error::$APP: no build number at the end of tag « $tag »"; exit 1 ;;
+          esac
+          # What our server has now (404 the first time: nothing yet).
+          code=$(curl -sS -o server.json -w '%{http_code}' "https://apps.memocat.fr/$FOLDER/latest.json" || true)
+          have=""
+          if [ "$code" = 200 ]; then have=$(jq -r '.build // empty' server.json 2>/dev/null || true); fi
+          echo "GitHub: build $n ($tag), our server: ${have:-none} (HTTP $code)"
+          case "$have" in ''|*[!0-9]*) have=0 ;; esac
+          if [ "$have" -ge "$n" ]; then
+            echo "Already mirrored (or newer)"
+            exit 0
+          fi
+          gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$apk_id" -o "$APP.apk"
+          sha=$(sha256sum "$APP.apk" | cut -d' ' -f1)
+          size=$(stat -c%s "$APP.apk")
+          apk="$APP-$n.apk"
+          # <App>-<n>.apk (what WuOS downloads), <App>.apk (a fixed link, always the newest) and the icon.
+          mkdir -p out/apk
+          cp "$APP.apk" "out/apk/$apk"
+          cp "$APP.apk" "out/apk/$APP.apk"
+          if gh_get -H "Accept: application/vnd.github.raw" "$api/contents/icon.png" -o out/apk/icon.png; then :; else
+            echo "::warning::$APP: icon.png not read"; rm -f out/apk/icon.png
+          fi
+          printf '{ "version": "0.1.%s", "build": %s, "apk": "%s", "sha256": "%s", "size": %s }\n' "$n" "$n" "$apk" "$sha" "$size" > out/latest.json
+          cat out/latest.json
+
+          # Our server (apps.memocat.fr, MemoCat's VPS), as android.yml sends the APK.
+          # The deploy key only writes into /srv/apps (rrsync): relative paths.
+          # The APK first, then latest.json (a phone never sees a version whose
+          # file has not arrived). The last 3 numbered APKs are kept.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          to=deploy-apps@memocat.fr
+          rsync -e "$ssh_cmd" -r out/apk/ "$to:$FOLDER/"
+          rsync -e "$ssh_cmd" out/latest.json "$to:$FOLDER/latest.json"
+          old=$(rsync -e "$ssh_cmd" --list-only "$to:$FOLDER/" | awk '{print $NF}' | grep -E "^$APP-[0-9]+\.apk\$" | sort -t- -k2 -n | head -n -3 || true)
+          if [ -n "$old" ]; then
+            mkdir -p empty
+            args=()
+            for f in $old; do args+=(--include="$f"); done
+            rsync -e "$ssh_cmd" -r --delete "${args[@]}" --exclude='*' empty/ "$to:$FOLDER/" || echo "::warning::old APKs not removed: $old"
+          fi
+          rm -f ~/.ssh/apps
+          echo "$APP build $n mirrored"
