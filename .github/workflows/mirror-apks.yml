@@ -215,6 +215,8 @@ jobs:
             [ -n "$id" ] || { echo "::error::$name missing in $(printf '%s' "$rel" | jq -r .tag_name)"; exit 1; }
             gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "out/relay/$name"
           done
+          # Its systemd unit, from WuCiné's repository (read-only token), so the owner can download it with the binary.
+          gh_get -H "Accept: application/vnd.github.raw" "$api/contents/relay/deploy/wucine-relay.service" -o out/relay/wucine-relay.service
           # The binary must match its published checksum before it is sent anywhere.
           (cd out/relay && [ "$(sha256sum wucine-relay | cut -d' ' -f1)" = "$(cut -d' ' -f1 wucine-relay.sha256)" ]) || { echo "::error::relay checksum mismatch"; exit 1; }
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
