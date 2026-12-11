@@ -236,6 +236,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     /** At most one check of our apps every 10 min (each time the home comes back otherwise). */
     private val CHECK_PAUSE_MS = 10 * 60_000L
 
+    /** Our apps' updates: at most one look a minute (each return to the home, then every 2 min in front). */
+    private val UPDATES_PAUSE_MS = 60_000L
+
     /**
      * How long WuOS must stay in front without a break, after an install, before
      * the next one starts; and at least [MIN_GAP_MS] after Android's answer (a
@@ -363,14 +366,14 @@ class WuModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Reads the online list of our apps and their newest APKs on GitHub (at
-     * most every 10 min unless [force], once one reached anything; each app down the ladder of
+     * most every minute unless [force], once one reached anything; each app down the ladder of
      * [Catalog.latestRelease]): new apps of ours
      * show up, and those installed with a newer APK are marked to update.
      * [onDone] gets the number of updates, or null when GitHub could not be reached.
      */
     fun checkOurApps(force: Boolean = false, onDone: ((Int?) -> Unit)? = null) {
         val now = System.currentTimeMillis()
-        if (checking || (!force && now - checkedAt < CHECK_PAUSE_MS)) return
+        if (checking || (!force && now - checkedAt < UPDATES_PAUSE_MS)) return
         checking = true
         val app = getApplication<Application>()
         viewModelScope.launch {
@@ -796,6 +799,9 @@ class WuModel(app: Application) : AndroidViewModel(app) {
     fun isInstalled(pkg: String?) = pkg != null && apps.any { it.pkg == pkg }
 
     companion object {
+        /** While WuOS is in front, our apps' updates are looked for this often. */
+        const val UPDATES_EVERY_MS = 2 * 60_000L
+
         /** Kept for the whole run of WuOS's process: never cleared, like the home itself. */
         private val keeper = object : androidx.lifecycle.ViewModelStoreOwner {
             override val viewModelStore = androidx.lifecycle.ViewModelStore()

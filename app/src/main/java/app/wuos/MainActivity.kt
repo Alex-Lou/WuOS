@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import app.wuos.ui.CustomizeScreen
 import app.wuos.ui.QuickPanel
@@ -261,12 +262,20 @@ class MainActivity : ComponentActivity() {
 
                     // Whether WuOS is the phone's home screen: then Back on the home does nothing.
                     var isHome by rememberSaveable { mutableStateOf(false) }
+                    val updatesScope = rememberCoroutineScope()
                     LifecycleResumeEffect(Unit) {
                         isHome = Device.isHome(context)
                         model.away = false // opened again after "Quitter WuOS"
                         model.refreshIfOld()
-                        model.checkOurApps()
-                        onPauseOrDispose { }
+                        // Our apps' updates: looked for at once, then every 2 min while WuOS stays in
+                        // front; stopped as soon as it leaves the screen (nothing runs off screen).
+                        val updates = updatesScope.launch {
+                            while (true) {
+                                model.checkOurApps()
+                                kotlinx.coroutines.delay(WuModel.UPDATES_EVERY_MS)
+                            }
+                        }
+                        onPauseOrDispose { updates.cancel() }
                     }
                     LaunchedEffect(homePresses) {
                         if (homePresses == 0) return@LaunchedEffect
