@@ -877,8 +877,9 @@ private fun SnoozeCard(snooze: Device.Snooze, now: Long, h24: Boolean) {
     }
 }
 
-/** The phone's camera, ready to take a photo; its app if that fails. */
+/** WuOS's own camera; the phone's camera if that fails, then its app. */
 private fun openCamera(context: android.content.Context) {
+    if (Installed.start(context, app.wuos.OwnAppActivity.intent(context, app.wuos.apps.OwnApp.CAMERA))) return
     if (!Installed.start(context, Device.cameraIntent)) Device.camera(context)?.let { Installed.launch(context, it) }
 }
 

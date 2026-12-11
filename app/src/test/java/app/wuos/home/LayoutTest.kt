@@ -229,6 +229,16 @@ class LayoutTest {
         assertSame(full, dockCamera(full, "cam"))
     }
 
+    @Test fun wuCameraTakesTheMakersPlace() {
+        val docked = Layout(dock = listOf("a", "cam", "b"), favorites = listOf("wu"))
+        val l = useWuCamera(docked, "cam", "wu")
+        assertEquals(listOf("a", "wu", "b"), l.dock)
+        assertEquals(emptyList<String>(), l.favorites)
+        assertSame(l, useWuCamera(l, "cam", "wu"))
+        // No maker camera in the dock (or none on the phone): WuOS's joins it at the end.
+        assertEquals(listOf("a", "b", "wu"), useWuCamera(Layout(dock = listOf("a", "b")), null, "wu").dock)
+    }
+
     @Test fun freeZoneKeepsTheHoles() {
         // Into an empty cell: there; past the end: grows, empty cells kept between.
         var l = dropOnFree(Layout(), "a", 2)

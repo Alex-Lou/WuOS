@@ -30,6 +30,7 @@ import app.wuos.home.Layout
 import app.wuos.home.Prefs
 import app.wuos.home.DOCK_START
 import app.wuos.home.dockCamera
+import app.wuos.home.useWuCamera
 import app.wuos.home.placeNew
 import app.wuos.home.recordLaunch
 import app.wuos.look.LookProvider
@@ -356,6 +357,11 @@ class WuModel(app: Application) : AndroidViewModel(app) {
             if (!prefs.cameraDocked && camera != null && apps.any { it.pkg == camera }) {
                 update(dockCamera(layout, camera))
                 updatePrefs(prefs.copy(cameraDocked = true))
+            }
+            // Once: WuOS's own camera takes the maker's place in the dock (same spot), or joins it.
+            if (!prefs.wuCameraDocked) {
+                update(useWuCamera(layout, camera, Family.CAMERA))
+                updatePrefs(prefs.copy(wuCameraDocked = true))
             }
             ready = true
             findUpdates()

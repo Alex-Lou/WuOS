@@ -167,6 +167,15 @@ fun dockCamera(layout: Layout, camera: String): Layout {
     return layout.copy(dock = layout.dock + camera, favorites = layout.favorites - camera, free = layout.free.without(camera))
 }
 
+/** The maker's [camera] in the dock becomes WuOS's own [wuCamera], at the same spot; with none there, it is added. */
+fun useWuCamera(layout: Layout, camera: String?, wuCamera: String): Layout {
+    if (wuCamera in layout.dock) return layout
+    val at = if (camera == null) -1 else layout.dock.indexOf(camera)
+    if (at < 0) return dockCamera(layout, wuCamera)
+    val dock = layout.dock.toMutableList().also { it[at] = wuCamera }
+    return layout.copy(dock = dock, favorites = layout.favorites - wuCamera, free = layout.free.without(wuCamera))
+}
+
 /** Starts the sorting afresh (drawers rebuilt from the suggestions); dock, hidden apps and uses are kept. */
 fun resort(layout: Layout, installed: List<AppInfo>, ours: List<String>, dockSize: Int): Layout =
     placeNew(layout.copy(drawers = emptyList(), seen = emptySet()), installed, ours, dockSize).copy(dock = layout.dock)

@@ -24,6 +24,8 @@ data class Prefs(
     val showAgenda: Boolean = false,
     /** The camera was put in the dock once (taken out afterwards, it stays out). */
     val cameraDocked: Boolean = false,
+    /** Once: the phone maker's camera in the dock replaced by WuOS's own (taken out afterwards, it stays out). */
+    val wuCameraDocked: Boolean = false,
     val showFrequent: Boolean = true,
     /** The home's sections folded on one line (their small arrow): [Folds]' keys. All open by default. */
     val folded: Set<String> = emptySet(),
