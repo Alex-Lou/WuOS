@@ -146,7 +146,7 @@
             </intent-filter>
         </activity>
 
-        <!-- WuOS's own apps (Mail, Agenda, Calculatrice, Dictaphone, Galerie, Appareil photo, Dessins, Télécommande, Réglages),
+        <!-- WuOS's own apps (Mail, Agenda, Calculatrice, Dictaphone, Galerie, Dessins, Télécommande, Réglages),
              each in a window of its own: one entry each in Android's recent apps, with its name and
              icon. A « document » per address (wuos://app/mail): opened again, the same window comes
              back. Kept in the recent apps after Back. No icon in the app list (no intent filter).
@@ -158,6 +158,20 @@
             android:autoRemoveFromRecents="false"
             android:excludeFromRecents="false"
             android:taskAffinity="app.wuos.apps"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- « Appareil photo »: a window like the ones above, but in a process of its own, so that the
+             camera (and the phone maker's camera libraries, and full-size photos in memory) can never
+             take the home down. Turning the phone keeps the camera open (no rebuild of the window). -->
+        <activity
+            android:name=".CameraActivity"
+            android:exported="false"
+            android:process=":camera"
+            android:documentLaunchMode="intoExisting"
+            android:autoRemoveFromRecents="false"
+            android:excludeFromRecents="false"
+            android:taskAffinity="app.wuos.apps"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- « Assistant WuOS »: what the long press on Android's home button opens, once WuOS is chosen

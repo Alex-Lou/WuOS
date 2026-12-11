@@ -99,6 +99,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraX")
     implementation("androidx.camera:camera-video:$cameraX")
     implementation("androidx.camera:camera-view:$cameraX")
+    // The phone's own modes (Nuit, Portrait, HDR, Beauté), only where its maker offers them to CameraX.
+    implementation("androidx.camera:camera-extensions:$cameraX")
     // Its scanner: QR codes and barcodes read on the phone (pure Java, no network, no Play services).
     implementation("com.google.zxing:core:3.5.4")
 

@@ -31,7 +31,6 @@ import app.wuos.system.Safety
 import app.wuos.ui.AgendaScreen
 import app.wuos.ui.AppIcon
 import app.wuos.ui.CalcScreen
-import app.wuos.ui.CameraScreen
 import app.wuos.ui.DrawingsScreen
 import app.wuos.ui.GalleryScreen
 import app.wuos.ui.MailScreen
@@ -91,6 +90,12 @@ class OwnAppActivity : ComponentActivity() {
             finishAndRemoveTask()
             return
         }
+        // Appareil photo has its own window, in its own process (an old entry of the recent apps lands here).
+        if (asked == OwnApp.CAMERA) {
+            Installed.start(this, intent(this, OwnApp.CAMERA))
+            finishAndRemoveTask()
+            return
+        }
         own = asked
         describe()
         // From a notification (a mail to open), unless Android brings back the window from the recent apps
@@ -110,7 +115,7 @@ class OwnAppActivity : ComponentActivity() {
                         OwnApp.CALC -> CalcScreen(onBack = back)
                         OwnApp.VOICE -> VoiceScreen(onBack = back)
                         OwnApp.GALLERY -> GalleryScreen(onBack = back)
-                        OwnApp.CAMERA -> CameraScreen(onBack = back)
+                        OwnApp.CAMERA -> Unit // its own window: CameraActivity (see onCreate)
                         OwnApp.DRAWINGS -> DrawingsScreen(onBack = back)
                         OwnApp.REMOTE -> RemoteScreen(keep.remote, onBack = back)
                         OwnApp.STORE -> StoreScreen(keep.store, onBack = back, appIcon = { pkg, size -> AppIcon(pkg, size, badge = false) })
@@ -181,6 +186,11 @@ class OwnAppActivity : ComponentActivity() {
     private fun take(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (own == OwnApp.MAIL) app.wuos.mail.MailOpen.from(intent)
+        // A photo or video to show, asked by the camera (its own process: told through this intent).
+        if (own == OwnApp.GALLERY && intent.hasExtra(EXTRA_MEDIA)) {
+            val id = intent.getLongExtra(EXTRA_MEDIA, -1L)
+            if (id >= 0) runCatching { app.wuos.gallery.GalleryOpen.pending = app.wuos.gallery.GalleryOpen.Target(id, intent.getBooleanExtra(EXTRA_VIDEO, false)) }
+        }
     }
 
     /**
@@ -210,16 +220,24 @@ class OwnAppActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXTRA_MEDIA = "app.wuos.media"
+        private const val EXTRA_VIDEO = "app.wuos.media.video"
+
         /**
          * The window of [app]: Android's own document per address, so opening Mail twice brings back
-         * the same one (with its state), and each is its own entry in the recent apps.
+         * the same one (with its state), and each is its own entry in the recent apps. Appareil photo:
+         * [CameraActivity], in its own process.
          */
         fun intent(context: Context, app: OwnApp): Intent =
-            Intent(context, OwnAppActivity::class.java)
+            Intent(context, if (app == OwnApp.CAMERA) CameraActivity::class.java else OwnAppActivity::class.java)
                 .setData(Uri.parse(app.uri))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** Opens [app] in its window. False if Android refused (never a crash). */
         fun open(context: Context, app: OwnApp): Boolean = Installed.start(context, intent(context, app))
+
+        /** The Galerie showing the photo or video [id] of MediaStore (or just the Galerie when null). */
+        fun openMedia(context: Context, id: Long?, video: Boolean): Boolean =
+            Installed.start(context, intent(context, OwnApp.GALLERY).apply { if (id != null) putExtra(EXTRA_MEDIA, id).putExtra(EXTRA_VIDEO, video) })
     }
 }

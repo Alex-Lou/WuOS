@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import app.wuos.apps.OwnApp
+import app.wuos.gallery.GalleryOpen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +26,25 @@ class OwnAppActivityTest {
         assertEquals("wuos://app/mail", i.dataString)
         assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_DOCUMENT != 0)
         assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+    }
+
+    @Test
+    fun theCameraHasAWindowOfItsOwn() {
+        // In its own process (the manifest's « :camera »), still a document of its own.
+        val i = OwnAppActivity.intent(app, OwnApp.CAMERA)
+        assertEquals(CameraActivity::class.java.name, i.component?.className)
+        assertEquals("wuos://app/camera", i.dataString)
+        assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_DOCUMENT != 0)
+    }
+
+    @Test
+    fun theGalleryIsToldWhichPhotoToShow() {
+        GalleryOpen.pending = null
+        val intent = OwnAppActivity.intent(app, OwnApp.GALLERY).putExtra("app.wuos.media", 42L).putExtra("app.wuos.media.video", true)
+        val window = Robolectric.buildActivity(OwnAppActivity::class.java, intent).create()
+        assertEquals(GalleryOpen.Target(42L, true), GalleryOpen.pending)
+        GalleryOpen.pending = null
+        window.destroy()
     }
 
     @Test
