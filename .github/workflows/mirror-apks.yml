@@ -187,3 +187,39 @@ jobs:
           export to=deploy-apps@memocat.fr
           bash .github/scripts/versions.sh publish "$FOLDER" "$APP" apk "0.1.%s" || echo "::warning::$APP: versions.json not written"
           rm -f ~/.ssh/apps
+
+  # WuCiné's « Regarder ensemble » relay (a server program, not an app): its newest
+  # relay-<n> pre-release goes to wucine/relay/ so the owner can install it on the server.
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: mirror
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy WuCiné's relay to our server
+        env:
+          TOKEN: ${{ secrets.WULINK_READ_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.APPS_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.APPS_HOST_KEY }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$DEPLOY_KEY" ] || [ -z "$HOST_KEY" ]; then echo "::warning::secrets missing: relay not mirrored"; exit 0; fi
+          api=https://api.github.com/repos/Alex-Lou/WuCine
+          gh_get() { curl -fsSL -H "Authorization: Bearer $TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+          gh_get -H "Accept: application/vnd.github+json" "$api/releases?per_page=20" > releases.json
+          rel=$(jq -c '[.[] | select(.tag_name | startswith("relay-"))][0] // empty' releases.json)
+          [ -n "$rel" ] || { echo "::warning::no relay release yet"; exit 0; }
+          mkdir -p out/relay
+          for name in wucine-relay wucine-relay.sha256; do
+            id=$(printf '%s' "$rel" | jq -r --arg n "$name" '.assets[] | select(.name == $n) | .id')
+            [ -n "$id" ] || { echo "::error::$name missing in $(printf '%s' "$rel" | jq -r .tag_name)"; exit 1; }
+            gh_get -H "Accept: application/octet-stream" "$api/releases/assets/$id" -o "out/relay/$name"
+          done
+          # The binary must match its published checksum before it is sent anywhere.
+          (cd out/relay && [ "$(sha256sum wucine-relay | cut -d' ' -f1)" = "$(cut -d' ' -f1 wucine-relay.sha256)" ]) || { echo "::error::relay checksum mismatch"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/apps && chmod 600 ~/.ssh/apps
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          export ssh_cmd="ssh -i $HOME/.ssh/apps -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          bash .github/scripts/rsync-retry.sh -r out/relay/ "deploy-apps@memocat.fr:wucine/relay/"
+          rm -f ~/.ssh/apps
