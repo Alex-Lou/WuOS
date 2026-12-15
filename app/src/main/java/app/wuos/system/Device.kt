@@ -137,6 +137,29 @@ object Device {
     /** Android's "Applications par défaut" (browser, phone, SMS…). */
     val defaultAppsSettings get() = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
 
+    /** Where to choose the phone app again, said in words when nothing opens (or the wrong screen does). */
+    const val DEFAULT_PHONE_PATH = "Paramètres › Applis › Applis par défaut › Téléphone"
+
+    /**
+     * Opens where the default phone app is chosen: Android's « Applis par
+     * défaut », else Xiaomi's (HyperOS / MIUI, only if this phone has it), else
+     * WuOS's app info, else Android's settings. False if nothing opened. Never throws.
+     */
+    fun openDefaultApps(context: Context): Boolean {
+        // A maker's screen named by hand: only if this phone has it, and lets WuOS open it.
+        fun found(intent: Intent) = runCatching { context.packageManager.resolveActivity(intent, 0)?.activityInfo?.exported == true }.getOrDefault(false)
+        val xiaomi = Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")
+        val makers = if (!xiaomi) emptyList() else listOf(
+            ComponentName("com.android.settings", "com.android.settings.Settings\$PreferredListSettingsActivity"),
+            ComponentName("com.miui.securitycenter", "com.miui.appmanager.AppManagerMainActivity"),
+        ).map { Intent().setComponent(it) }.filter { found(it) }
+        val tries = listOf(defaultAppsSettings) + makers + listOf(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        return tries.any { app.wuos.apps.Installed.start(context, it) }
+    }
+
     /** May WuOS show over the other apps (plan B of the return on waking)? */
     fun canShowOver(context: Context) = Settings.canDrawOverlays(context)
 

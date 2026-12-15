@@ -329,6 +329,8 @@ private fun ThreadMenu(store: PhoneStore, ask: SimAsk, title: String) {
     val person = if (single) store.directory[PhoneText.key(number)] else null
     fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
     if (editing) ContactEditor(person?.id, if (person == null) number else null) { editing = false }
+    // Blocked or not, read again each time the menu opens.
+    var blockState by rememberBlockState(if (single) number else "", refresh = open)
 
     Box {
         Box(
@@ -349,9 +351,9 @@ private fun ThreadMenu(store: PhoneStore, ask: SimAsk, title: String) {
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Numéro", number))
                     say("Numéro copié")
                 }
-                item("Bloquer ce numéro") {
-                    if (app.wuos.phone.ContactWrite.block(context, number)) say(if (app.wuos.phone.ContactWrite.blockedHere) "Numéro bloqué" else "Numéro copié : collez-le dans « Numéros bloqués »")
-                    else say("Ce téléphone n'a pas de liste de numéros bloqués")
+                val before = blockState
+                item(app.wuos.phone.BlockSheet.label(before, long = true)) {
+                    if (before != null) scope.launch { blockState = toggleBlockAndSay(context, number, before) }
                 }
             }
             if (store.sims.size > 1) item("SIM d'envoi · " + (store.threadSim?.label?.substringBefore(" ·") ?: "demander")) { choosingSim = true }

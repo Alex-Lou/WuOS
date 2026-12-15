@@ -1,8 +1,6 @@
 package app.wuos.phone
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -15,7 +13,6 @@ import android.provider.ContactsContract.CommonDataKinds.Photo
 import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
-import android.telecom.TelecomManager
 import java.io.ByteArrayOutputStream
 
 /**
@@ -112,22 +109,6 @@ object ContactWrite {
         val sized = if (side > maxPx) Bitmap.createScaledBitmap(square, maxPx, maxPx, true) else square
         return ByteArrayOutputStream().use { out -> sized.compress(Bitmap.CompressFormat.JPEG, 90, out); out.toByteArray() }
     }
-
-    /**
-     * Blocking: the number copied, and Android's « blocked numbers » list
-     * opened (only the phone's default call app may block). False if there is none.
-     */
-    fun block(context: Context, number: String): Boolean {
-        // WuOS is the phone app: blocked here, at once.
-        if (Blocked.allowed(context)) return Blocked.block(context, number).also { if (it) blockedHere = true }
-        blockedHere = false
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Numéro", number))
-        val intent = context.getSystemService(TelecomManager::class.java)?.createManageBlockedNumbersIntent() ?: return false
-        return app.wuos.apps.Installed.start(context, intent)
-    }
-
-    /** The last [block] was done in WuOS itself (not Android's list). */
-    var blockedHere = false; private set
 
     /** The photo shown for a contact (its small one), to be read again once changed. */
     fun photoUri(id: Long): String = Uri.withAppendedPath(contactUri(id), Contacts.Photo.CONTENT_DIRECTORY).toString()

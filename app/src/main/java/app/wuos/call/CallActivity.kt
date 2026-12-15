@@ -61,6 +61,7 @@ import app.wuos.ui.WuBackground
 import app.wuos.ui.WuTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -250,6 +251,10 @@ private fun AfterCall(number: String, onClose: () -> Unit) {
     val context = LocalContext.current
     var creating by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
+    // Blocked or not, as Android says (WuOS is the phone app here).
+    var blockState by app.wuos.ui.rememberBlockState(number)
+    var blocking by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(creating) { if (!creating) { delay(12_000); onClose() } }
     if (creating) {
         app.wuos.ui.ContactEditor(null, number) { onClose() }
@@ -267,9 +272,17 @@ private fun AfterCall(number: String, onClose: () -> Unit) {
         Box(Modifier.weight(1f))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AfterButton("+  Créer le contact", Wu.teal) { creating = true }
-            AfterButton("Bloquer ce numéro", Wu.danger) {
-                said = if (!app.wuos.phone.ContactWrite.block(context, number)) "Impossible de bloquer ce numéro"
-                else if (app.wuos.phone.ContactWrite.blockedHere) "Numéro bloqué" else "Numéro copié : collez-le dans « Numéros bloqués »"
+            AfterButton(app.wuos.phone.BlockSheet.label(if (blocking) null else blockState, long = true), Wu.danger) {
+                val before = blockState
+                if (before != null && !blocking) {
+                    blocking = true
+                    scope.launch {
+                        val (after, text) = app.wuos.ui.toggleBlock(context, number, before)
+                        blockState = after
+                        said = text
+                        blocking = false
+                    }
+                }
             }
             AfterButton("Fermer", Wu.text2, onClose)
         }

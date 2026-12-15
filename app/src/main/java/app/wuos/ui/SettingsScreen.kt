@@ -663,36 +663,23 @@ private fun CallsSettings() {
     if (ours) {
         Note("Appels : WuOS est l'app de téléphone. Chaque appel s'affiche sur l'écran d'appel de WuOS ; Android sonne et garde le journal comme avant.")
         Line("Numéros bloqués : ${blocked.size}", color = Wu.text2) { showBlocked = true }
-        Line("Revenir à l'app de téléphone d'Android", color = Wu.text2) { Installed.start(context, Device.defaultAppsSettings) }
+        Line("Revenir à l'app de téléphone d'Android", color = Wu.text2) {
+            if (!Device.openDefaultApps(context)) Toast.makeText(context, "Impossible d'ouvrir les réglages : ${Device.DEFAULT_PHONE_PATH}", Toast.LENGTH_LONG).show()
+        }
+        Note("Sinon : ${Device.DEFAULT_PHONE_PATH}.")
     } else {
         Line("Appels : utiliser l'écran d'appel de WuOS", color = Wu.teal) {
             Device.becomeDialerIntent(context)?.let { runCatching { become.launch(it) } } ?: Installed.start(context, Device.defaultAppsSettings)
         }
         Note("Android demande une fois. Ensuite WuOS répond, raccroche, met en attente, bloque les numéros. Réversible à tout moment.")
+        Line("Numéros bloqués d'Android", color = Wu.text2) {
+            if (!app.wuos.phone.Blocked.openAndroidList(context)) Toast.makeText(context, "Impossible : ce téléphone n'ouvre pas sa liste de numéros bloqués", Toast.LENGTH_LONG).show()
+        }
     }
-    if (showBlocked) AlertDialog(
-        onDismissRequest = { showBlocked = false },
-        containerColor = Wu.elev1,
-        title = { Text("Numéros bloqués", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (blocked.isEmpty()) Text("Aucun. « Bloquer » sur la fiche d'un contact ou d'un numéro.", color = Wu.text2, fontFamily = Fonts.body)
-                blocked.forEach { (_, number) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(number, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        Text("Débloquer", color = Wu.teal, fontFamily = Fonts.body, fontSize = 14.sp,
-                            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { app.wuos.phone.Blocked.unblock(context, number) }
-                                    blocked = withContext(Dispatchers.IO) { app.wuos.phone.Blocked.list(context) }
-                                }
-                            }.padding(10.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { showBlocked = false }) { Text("Fermer", color = Wu.text, fontFamily = Fonts.body) } },
-    )
+    if (showBlocked) BlockedNumbersDialog {
+        showBlocked = false
+        scope.launch { blocked = withContext(Dispatchers.IO) { if (app.wuos.phone.Blocked.allowed(context)) app.wuos.phone.Blocked.list(context) else emptyList() } }
+    }
 }
 
 /**

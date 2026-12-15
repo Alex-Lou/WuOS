@@ -43,7 +43,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wuos.call.Paw
 import app.wuos.call.pawAnswer
+import app.wuos.phone.BlockSheet
 import app.wuos.phone.CallGroup
 import app.wuos.phone.ContactWrite
 import app.wuos.phone.Person
@@ -114,7 +118,7 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
     LaunchedEffect(store.dialing) { if (store.dialing != null) tab = Tab.PAD }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Header("Téléphone", onBack)
+        Header("Téléphone", onBack) { PhoneMenu() }
         if (!granted) {
             PermissionCard(
                 "Téléphone dans WuOS",
@@ -151,6 +155,38 @@ fun PhoneScreen(store: PhoneStore, onBack: () -> Unit, onMessage: (String) -> Un
         )
     }
     SimDialog(ask, store.sims, "Appeler avec")
+}
+
+/**
+ * ⋮ of the phone: the blocked numbers (WuOS's list when it is the phone app,
+ * else Android's), and back to Android's own phone app.
+ */
+@Composable
+private fun PhoneMenu() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var showBlocked by remember { mutableStateOf(false) }
+    val ours = remember(open) { open && runCatching { app.wuos.system.Device.defaultDialer(context) == context.packageName }.getOrDefault(false) }
+    Box {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Options") { open = true },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.MoreVert, contentDescription = "Options", tint = Wu.text) }
+        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = Wu.elev1) {
+            @Composable
+            fun item(text: String, action: () -> Unit) = DropdownMenuItem(
+                text = { Text(text, color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp) },
+                onClick = { open = false; action() },
+            )
+            item("Numéros bloqués") { scope.launch { openBlockedNumbers(context) { showBlocked = true } } }
+            if (ours) item("Revenir à l'app de téléphone d'Android") {
+                val opened = app.wuos.system.Device.openDefaultApps(context)
+                Toast.makeText(context, (if (opened) "" else "Impossible d'ouvrir les réglages. ") + app.wuos.system.Device.DEFAULT_PHONE_PATH, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    if (showBlocked) BlockedNumbersDialog { showBlocked = false }
 }
 
 /**
@@ -581,10 +617,19 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
         if (saved) onDeleted() // the sheet closes; the list shows the new name
     }
 
+    // Blocked or not, as Android says (not known when WuOS is not the phone app: its list is opened).
+    var blockState by rememberBlockState(number)
+    var blocking by remember { mutableStateOf(false) }
     fun block() {
-        if (ContactWrite.block(context, number)) say(if (ContactWrite.blockedHere) "Numéro bloqué" else "Numéro copié : collez-le dans « Numéros bloqués »")
-        else say("Ce téléphone n'a pas de liste de numéros bloqués")
+        val before = blockState ?: return
+        if (blocking) return
+        blocking = true
+        scope.launch {
+            blockState = toggleBlockAndSay(context, number, before)
+            blocking = false
+        }
     }
+    val blockLabel = BlockSheet.label(if (blocking) null else blockState)
 
     if (p != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -599,13 +644,13 @@ private fun ContactActions(who: Who, number: String, onPhoto: (String) -> Unit, 
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WideButton("Bloquer", Modifier.weight(1f), quiet = true) { block() }
+            WideButton(blockLabel, Modifier.weight(1f), quiet = true) { block() }
             WideButton("Supprimer", Modifier.weight(1f), quiet = true) { deleting = true }
         }
     } else if (who.number.isNotBlank()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WideButton("Ajouter aux contacts", Modifier.weight(1f), quiet = true) { adding = true }
-            WideButton("Bloquer", Modifier.weight(1f), quiet = true) { block() }
+            WideButton(blockLabel, Modifier.weight(1f), quiet = true) { block() }
         }
     }
 
