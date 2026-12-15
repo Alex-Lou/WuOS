@@ -157,7 +157,8 @@ object Device {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
             Intent(Settings.ACTION_SETTINGS),
         )
-        return tries.any { app.wuos.apps.Installed.start(context, it) }
+        // Started here (not through apps.Installed): this file is also built into WuPad, which has no apps package.
+        return tries.any { runCatching { context.startActivity(Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false) }
     }
 
     /** May WuOS show over the other apps (plan B of the return on waking)? */
