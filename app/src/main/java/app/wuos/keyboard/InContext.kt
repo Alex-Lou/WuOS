@@ -19,50 +19,69 @@ package app.wuos.keyboard
  *  - « ne … pas » with its « ne » one key away (« ça ke ser fera pas » → ça ne se fera pas), and « tout » one key
  *    away before what only « tout » goes before (« tour seul » → tout seul).
  * All of it as one change, so that one ⌫ puts back what was typed.
+ *
+ * « Corrections sûres » ([atEnd] with safe on: Réglages › Clavier, on even without « Correction des mots »): only
+ * what puts back accents and apostrophes that have one way, never a word changed for another (no slip one key away,
+ * no other verb form, no space or letter added): the hand list's accents and apostrophes, a lone letter before a
+ * vowel (« l heure » → l'heure, « mnenerve » → m'énerve), the accents with one way, « j'ai lance » → j'ai lancé,
+ * « a » or « à » in its sure cases, « dès que ».
  */
 object InContext {
 
     /**
      * The change to make at the end of [word] (the last word of [before], the text before the cursor,
      * as [lastWord] reads it), or null. [kept]: the word put back with ⌫ just before (not changed again).
-     * Without a dictionary ([speller] null): the hand list alone, as before.
+     * Without a dictionary ([speller] null): the hand list alone, as before. [safe]: « Corrections sûres » only
+     * (accents and apostrophes, see above).
      */
     fun atEnd(
         before: CharSequence, word: String?, speller: Speller?, learned: Learned?, kept: String?, grammar: Grammar? = null,
+        safe: Boolean = false,
     ): Corrector.Fix? {
         val text = before.toString()
         // « donne' » then a space or a mark: the apostrophe (just above the full stop) touched by mistake, dropped.
-        if (speller != null) strayApostrophe(text, speller, learned, kept)?.let { return it }
+        if (speller != null && !safe) strayApostrophe(text, speller, learned, kept)?.let { return it }
         var fix = Corrector.fixLast(text, kept)
         // « t en » → t'en, « qu,on » → qu'on: only when the word after the apostrophe is French (« j azerty » stays
-        // as typed), or, right after its subject, a verb one key away (« Je l actice » → l'active). The comma read as
-        // an apostrophe only with the dictionary there to check it.
-        if (fix != null && (' ' in fix.word || ',' in fix.word)) fix = when {
-            speller != null -> elisionChecked(text, fix, speller, learned, grammar)
-            ',' in fix.word -> null
-            else -> fix
+        // as typed), or, right after its subject, a verb one key away (« Je l actice » → l'active; not when safe:
+        // another word). The comma read as an apostrophe only with the dictionary there to check it.
+        val hand = fix
+        fix = when {
+            hand == null -> null
+            ' ' in hand.word || ',' in hand.word -> when {
+                speller != null -> elisionChecked(text, hand, speller, learned, if (safe) null else grammar)
+                ',' in hand.word -> null
+                else -> hand
+            }
+            // Safe: from the hand list only accents and apostrophes (not « cment » → comment, « parceque » → parce que).
+            safe && !onlyMarks(hand.word, hand.replacement) -> null
+            else -> hand
         }
+        // « mnenerve » → m'énerve, « jnai » → j'ai: the apostrophe's neighbour « n » touched for it.
+        if (fix == null && word != null && speller != null) fix = nForApostrophe(text, word, speller, learned, kept)
         // « n'yen » → n'y en: the space after « y » missed. Checked before the accents: « yen » is a word (the
         // currency) and would be left as it is, but never after « n' » or « il ».
-        if (fix == null && word != null && word.lowercase() != kept) fix = yGlued(text, word)
+        if (fix == null && word != null && word.lowercase() != kept && !safe) fix = yGlued(text, word)
         if (fix == null && word != null && word.lowercase() != kept && speller != null) {
             // After a subject, the verb's own form first (« Je t'appele » → appelle); and never the participle
             // the accents alone would make there (« appelé »): left to the proposals instead.
-            fix = grammar?.let { finiteVerb(text, word, speller, it) }?.let { Corrector.Fix(word, it) }
+            fix = (if (safe) null else grammar?.let { finiteVerb(text, word, speller, it) }?.let { Corrector.Fix(word, it) })
                 ?: speller.accents(word)?.takeUnless { participleAfterSubject(text, word, it) }?.let { Corrector.Fix(word, it) }
                 ?: Learned.wordBefore(text, word)?.let { prev -> speller.accentsAfter(word, prev, learned) }?.let { Corrector.Fix(word, it) }
+                ?: grammar?.let { participleAfterAux(text, word, speller, it) }?.let { Corrector.Fix(word, it) }
         }
         val now = fix?.let { text.dropLast(it.word.length) + it.replacement } ?: text
         // The words before the one just ended, read with it: a set phrase (« au fut et a mesure »), an infinitive after
         // « je vais » (« t'écrite » → t'écrire), a determiner one key away before a noun (« avec min clavier » → mon),
-        // a subject one key away before its verb (« ru vois » → tu vois).
-        val around = (if (speller != null) setPhrase(now) ?: toutFrame(now) else null)
-            ?: if (speller != null && grammar != null) {
+        // a subject one key away before its verb (« ru vois » → tu vois). Safe: only a set phrase missing its accents.
+        val around = (if (speller != null) setPhrase(now, slips = !safe) ?: (if (safe) null else toutFrame(now)) else null)
+            ?: if (speller != null && grammar != null && !safe) {
                 infinitiveAfterAller(now, speller, grammar) ?: determinerSlip(now, speller, grammar) ?: subjectSlip(now, text.length, speller, grammar)
                     ?: neFrame(now, speller, learned, grammar)
             } else null
         val base = around ?: now
-        val withA = accentOnA(base, text.length, grammar) ?: accentOnDes(base) ?: around ?: return fix
+        val withA = (accentOnA(base, text.length, grammar) ?: accentOnDes(base))?.let { aBeforeTout(it) ?: it }
+            ?: aBeforeTout(base) ?: around ?: return fix
         // One change from the start of the first word touched: the « a » before, or the word just ended.
         var start = 0
         while (start < text.length && start < withA.length && text[start] == withA[start]) start++
@@ -110,6 +129,7 @@ object InContext {
         val fixed = when {
             speller.isWord(next) || learned?.knows(next) == true -> next
             else -> speller.accents(next)
+                ?: verbAfterPronoun(head, next, speller)
                 ?: grammar?.let { verbOneKeyAway(text.dropLast(fix.word.length) + head, next, speller, it) }
                 ?: return null
         }
@@ -171,11 +191,14 @@ object InContext {
         return out
     }
 
-    /** [text] ends with one of [PHRASES], a few slips in it: the text with the phrase written right, else null. */
-    private fun setPhrase(text: String): String? {
+    /**
+     * [text] ends with one of [PHRASES], a few slips in it ([slips] false: its accents only): the text with the phrase
+     * written right, else null.
+     */
+    private fun setPhrase(text: String, slips: Boolean = true): String? {
         for (phrase in PHRASES) {
             val typed = lastWords(text, phrase.size) ?: continue
-            var slips = 0
+            var slipped = 0
             var differs = false
             var ok = true
             for ((k, pair) in typed.withIndex()) {
@@ -184,11 +207,11 @@ object InContext {
                 when {
                     t == p -> {}
                     Speller.fold(t) == Speller.fold(p) -> differs = true
-                    t.length >= 3 && oneKeyAway(t, p) -> { differs = true; slips++ }
+                    t.length >= 3 && oneKeyAway(t, p) -> { differs = true; slipped++ }
                     else -> ok = false
                 }
             }
-            if (!ok || !differs || slips > 2) continue
+            if (!ok || !differs || slipped > 2 || (!slips && slipped > 0)) continue
             val start = typed.first().first
             val written = typed.mapIndexed { k, (_, t) -> if (t.first().isUpperCase()) phrase[k].replaceFirstChar { it.uppercase() } else phrase[k] }
             return text.substring(0, start) + written.joinToString(" ")
@@ -671,6 +694,182 @@ object InContext {
 
     /** As much text before the cursor as the keyboard keeps ([WuKeyboard]): read this long, the field may start earlier. */
     private const val FIELD_KEPT = 48
+
+    /** The apostrophes that are always a pronoun's: a verb follows them, never its participle (« m'énerve », not m'énervé). */
+    private val PRONOUN_APOSTROPHE = setOf("m'", "t'", "s'")
+
+    /**
+     * [word] (not a word) right after « m' », « t' » or « s' » ([head]), its accents taking several ways (« enerve »:
+     * énerve, énervé): the one that is not a participle, when only one is left (a participle never comes there). Else null.
+     */
+    private fun verbAfterPronoun(head: String, word: String, speller: Speller): String? {
+        if (norm(head) !in PRONOUN_APOSTROPHE) return null
+        val forms = speller.spellings(word).filterNot { f -> val l = f.lowercase(); l.endsWith("é") || l.endsWith("ée") || l.endsWith("és") || l.endsWith("ées") }
+        return forms.singleOrNull()?.let { shapedAs(it, word) }
+    }
+
+    /** [typed] and [written] are the same letters, only accents, cedillas, œ and apostrophes apart (« ca » → ça, « jai » → j'ai). */
+    private fun onlyMarks(typed: String, written: String): Boolean {
+        fun bare(s: String) = Speller.fold(s.lowercase()).filter { it != '\'' && it != '’' }
+        return bare(typed) == bare(written)
+    }
+
+    /** The letters that lose their vowel, glued to the next word by the apostrophe's neighbour « n » (« mnenerve »). */
+    private val BEFORE_N_APOSTROPHE = listOf("qu", "c", "d", "j", "l", "m", "n", "s", "t")
+
+    /**
+     * [word] (just ended, at the end of [text]) is a letter that loses its vowel, « n » (the key just left of the
+     * apostrophe, touched for it), then a word starting with a vowel (« mnenerve », « jnai », « qunil »): that letter,
+     * its apostrophe and the word (its accents put back when they have one way: m'énerve), or null. Only when [word] is
+     * not a word (nor one of hers) and the rest is one: « snob », « snif » stay. Never « j'a », « c'a ».
+     */
+    private fun nForApostrophe(text: String, word: String, speller: Speller, learned: Learned?, kept: String?): Corrector.Fix? {
+        if (!text.endsWith(word) || word.length < 4 || norm(word) == kept || word.any { !it.isLetter() }) return null
+        val previous = text.getOrNull(text.length - word.length - 1)
+        if (previous != null && !previous.isWhitespace() && previous !in "(«\"“[") return null
+        if (speller.isWord(word) || learned?.knows(word) == true) return null
+        val lower = norm(word)
+        for (head in BEFORE_N_APOSTROPHE) {
+            if (!lower.startsWith(head + "n")) continue
+            val rest = word.substring(head.length + 1)
+            if (rest.length < 2 || !Speller.startsVowel(rest)) continue
+            // « mninuit »: a stray « n » in a word (minuit), not an apostrophe.
+            val without = word.substring(0, head.length) + rest
+            if (speller.isWord(without) || speller.accents(without) != null || learned?.knows(without) == true) continue
+            val fixed = if (speller.isWord(rest) || learned?.knows(rest) == true) rest
+                else speller.accents(rest) ?: verbAfterPronoun("$head'", rest, speller) ?: continue
+            // A common word only (« inuit », « ion » are not what comes after « m' », « l' »).
+            if (learned?.knows(rest) != true && speller.frequency(fixed) < N_APOSTROPHE_FREQ) continue
+            if (head in setOf("c", "d", "j", "s") && norm(fixed) in setOf("a", "à")) continue
+            return Corrector.Fix(word, word.substring(0, head.length) + "'" + fixed)
+        }
+        return null
+    }
+
+    /** What the word after « m' », « l' »… read from « n » must be at least as common (0 to 20). */
+    private const val N_APOSTROPHE_FREQ = 8
+
+    /** The forms of « avoir » a past participle follows (« j'ai lancé », « ça n'a pas marché »). */
+    private val AVOIR = setOf("ai", "as", "a", "avons", "avez", "ont")
+
+    /** What « avoir » has before it as its subject, for [participleAfterAux]. */
+    private val AUX_SUBJECT = setOf("je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ça", "cela", "qui", "rien", "personne", "tout")
+
+    /** Between that subject and « avoir »: « ne » and the object pronouns (« je ne l'ai pas »), never « y » (« il y a »). */
+    private val AUX_CLITIC = setOf("ne", "n'", "me", "m'", "te", "t'", "le", "la", "les", "l'", "lui", "leur", "en", "nous", "vous")
+
+    /** Between « avoir » and its participle: « pas », « jamais », « bien »… (two at most). */
+    private val AUX_ADVERB = setOf(
+        "pas", "plus", "jamais", "rien", "bien", "déjà", "deja", "tout", "toujours", "encore", "vraiment", "trop", "mal",
+        "beaucoup", "enfin", "aussi", "même", "juste", "presque", "souvent", "vite", "finalement", "point",
+        // « pas » as written quickly (« j'ai ps compris »).
+        "ps",
+    )
+
+    /**
+     * After « avoir », these are said as nouns (« j'ai envie », « j'ai hâte », « j'ai danse ce soir », « j'ai colle »):
+     * never made a participle, even when an -er verb has one (envié, hâté, dansé…).
+     */
+    private val NOT_PARTICIPLE = setOf(
+        "envie", "hate", "affaire", "classe", "greve", "garde", "danse", "pause", "charge", "trace", "cause", "marre", "boxe",
+        "fete", "colle", "visite", "controle", "escalade", "repete", "rage", "chance", "bourse", "carte", "peine", "honte",
+        "rendez", "tendance", "confiance", "coutume", "raison", "mine", "plage", "piscine", "messe", "sieste", "pratique",
+    ).map { Speller.fold(it) }.toSet()
+
+    /**
+     * [word] (at the end of [text], an -er verb's present: « lance », « marche ») right after « avoir » and its subject
+     * (« j'ai », « ça n'a pas », « il l'a », perhaps « pas », « jamais »… between): the past participle, its accent
+     * put back (« lancé », « marché »), or null. Only a participle that is a word, of a verb whose present [word]
+     * really is; never after « il y a », nor without a subject before « a » (« à »), nor the nouns said after
+     * « avoir » ([NOT_PARTICIPLE]: « j'ai envie »).
+     */
+    private fun participleAfterAux(text: String, word: String, speller: Speller, grammar: Grammar): String? {
+        if (!text.endsWith(word) || word.length < 3 || word.any { !it.isLetter() }) return null
+        val lower = norm(word)
+        if (!lower.endsWith("e") || Speller.fold(lower) in NOT_PARTICIPLE) return null
+        val participle = lower.dropLast(1) + "é"
+        if (!speller.isWord(participle) || !grammar.isInfinitive(lower.dropLast(1) + "er")) return null
+        if (!grammar.agrees(lower, "1s") && !grammar.agrees(lower, "3s")) return null
+        val words = Grammar.tokens(text.dropLast(word.length))
+        var i = words.size - 1
+        var adverbs = 0
+        while (i >= 0 && words[i] in AUX_ADVERB && adverbs < 2) { i--; adverbs++ }
+        if (i < 1 || words[i] !in AVOIR) return null
+        var j = i - 1
+        // « ne » as « n' » with the apostrophe missed and « n » touched one key away (« ça k a pas »): a lone letter beside n.
+        while (j >= 0 && (words[j] in AUX_CLITIC || (words[j].length == 1 && Speller.besideKey(words[j][0], 'n')))) j--
+        if (j < 0 || words[j] !in AUX_SUBJECT) return null
+        return shapedAs(participle, word)
+    }
+
+    /** What « à tout à l'heure » is said after, its « a » then always « à » (« Bisous a tout à l'heure »). */
+    private val SIGN_OFF = setOf(
+        "bisous", "bisou", "bises", "bise", "merci", "salut", "allez", "ok", "okay", "bon", "bonne", "bref", "ciao", "bye",
+        "voilà", "voila", "alors", "super", "parfait", "génial", "cool", "top", "ouais", "oui", "non", "d'accord", "biz",
+    )
+
+    /**
+     * [text] ends with « a tout à l'heure » (the second « a » already made « à »): the first is « à » too when it opens
+     * the sentence or follows a word one says goodbye with ([SIGN_OFF]: « Bisous a tout à l'heure »). After anything
+     * else (« il a tout à l'heure… ») it is left. The text rewritten, or null.
+     */
+    private fun aBeforeTout(text: String): String? {
+        val ws = lastWords(text, 4) ?: return null
+        if (norm(ws[0].second) != "a" || norm(ws[1].second) != "tout" || norm(ws[2].second) != "à" || norm(ws[3].second) != "l'heure") return null
+        val at = ws[0].first
+        val head = text.substring(0, at)
+        // The word before (« Bisous », « Bisous, »): a comma alone between them is no other sentence here.
+        val upTo = head.trimEnd().removeSuffix(",").trimEnd()
+        val prev = norm(upTo.takeLastWhile { it.isLetter() || it == '\'' || it == '’' })
+        val opens = head.isBlank() || head.trimEnd().lastOrNull()?.let { it in SENTENCE } == true
+        if (!opens && prev !in SIGN_OFF) return null
+        return head + grave(text[at]) + text.substring(at + 1)
+    }
+
+    /** Letters after which a « q » is the shift (just below it) touched: no word goes on with them (not u, a vowel, w, q). */
+    private const val AFTER_SHIFT_Q = "bcdfghjklmnprstvxzyç"
+
+    /** How low on « q » (in key heights below its middle) a touch must land to be read as the shift just below. */
+    const val Q_LOW = 0.15f
+
+    /**
+     * ⇧ is just below « q »: aiming at it, a thumb lands on the bottom of « q », and a capital comes out as « q » then
+     * the small letter (« qyoutube », « qlumo », mid-word « patotqtube »). At [word]'s end (just typed, [taps] its touches),
+     * such a « q »: dropped, the next letter in capital (« Youtube », « Lumo », « PatotTube »). Only when sure:
+     *  - its touch is known and low on the key ([Q_LOW]); a « q » touched in its middle or higher stays;
+     *  - the letter after it is one no word has after « q » ([AFTER_SHIFT_Q]: never qu, qa, qi, qo, q', qw, qq);
+     *  - at least three letters follow it before another « q », a vowel among them (« qcm », « qdm », « qlq » stay);
+     *  - [word] is not a word, nor one of hers, and no word starts as it does ([speller], [learned]).
+     * The word rewritten, or null.
+     */
+    fun shiftForQ(word: String, taps: TouchTrail.Taps?, speller: Speller?, learned: Learned?): String? {
+        if (word.length < 4 || taps == null || speller == null || !taps.matches(word.lowercase())) return null
+        if (word.any { !it.isLetter() } || speller.isWord(word) || learned?.knows(word) == true) return null
+        val out = StringBuilder(word.length)
+        var changed = false
+        var i = 0
+        while (i < word.length) {
+            val c = word[i]
+            val next = word.getOrNull(i + 1)
+            if ((c == 'q' || c == 'Q') && next != null && next.lowercaseChar() in AFTER_SHIFT_Q) {
+                val segment = word.substring(i + 1).takeWhile { it != 'q' && it != 'Q' }
+                val low = (taps.dy(i) ?: 0f) >= Q_LOW
+                val sounds = segment.length >= 3 && segment.any { Speller.fold(it.lowercaseChar().toString()).firstOrNull()?.let { v -> v in "aeiouy" } == true }
+                val start = word.substring(0, i + 2).lowercase()
+                val noWord = !speller.startsAWord(start) && learned?.starts(start) != true
+                if (low && sounds && noWord) {
+                    // Only the « q » goes: every other letter typed stays (« patotqtube » → PatotTube).
+                    out.append(next.uppercaseChar())
+                    i += 2
+                    changed = true
+                    continue
+                }
+            }
+            out.append(c)
+            i++
+        }
+        return if (changed) out.toString() else null
+    }
 
     private fun grave(a: Char) = if (a.isUpperCase()) 'À' else 'à'
 

@@ -44,6 +44,13 @@ data class Prefs(
     val backOnWake: Boolean = true,
     /** WuOS Clavier's light French corrector (accents, cedillas, apostrophes: [app.wuos.keyboard.Corrector]). */
     val keyboardCorrect: Boolean = false,
+    /**
+     * WuOS Clavier's « Corrections sûres »: only the accents and apostrophes that have one way (ça, déjà, j'ai, l'heure,
+     * « j'ai lancé », « à tout à l'heure »), never a word changed for another; on even with [keyboardCorrect] off.
+     */
+    val keyboardSafe: Boolean = true,
+    /** WuOS Clavier: how tall its keys are (« Taille des touches »). */
+    val keyboardKeySize: KeySize = KeySize.NORMAL,
     /** WuOS Clavier: a no-break space put before ? ! : ; typed right after a word, as French writes them ([app.wuos.keyboard.FrenchSpaces]). */
     val keyboardFrenchSpaces: Boolean = true,
     /** MemoChat's kaomoji (and Cybwuji in MemoChat and MemoCat) proposed above the keys: Ilya's phone only, off elsewhere. */
@@ -150,6 +157,9 @@ data class Prefs(
     enum class DialStyle { CLASSIC, HALO, NEON, PASTEL, MINIMAL, LIQUID, ORBITS, INK, GLASS }
 
     enum class TextSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), BIG(1.15f), HUGE(1.3f) }
+
+    /** WuOS Clavier's keys: their height as a share of the usual (Normal: as always). */
+    enum class KeySize(val scale: Float, val label: String) { SMALL(0.9f, "Petit"), NORMAL(1f, "Normal"), BIG(1.1f, "Grand"), HUGE(1.2f, "Très grand") }
 
     /** [NATURAL]: the app's own icon, as it is. Otherwise the shape, behind the app's drawing. */
     enum class Shape { NATURAL, ROUND, SQUARE, DROP, PAW, HEART, STAR, FLOWER, CLOUD, DUCK, HEN }

@@ -430,8 +430,11 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
         if (on) {
             Line("Langues : français, espagnol ou les deux") { Installed.start(context, Device.keyboardLanguages(context)) }
             Note("Avec les deux, la touche 🌐 du clavier passe de l'une à l'autre. Appui long sur 🌐 : choisir un autre clavier, comme Gboard.")
-            Toggle("Correcteur léger (français)", model.prefs.keyboardCorrect) { model.updatePrefs(model.prefs.copy(keyboardCorrect = it)) }
-            Note("À l'espace, remet accents et apostrophes oubliés : ca → ça, deja → déjà, jai → j'ai. Un mot mal tapé (femle) : le bon mot (femme) est proposé au-dessus des touches, jamais écrit sans le toucher, et disparaît à la lettre suivante. Jamais dans les mots de passe ni les adresses. ⌫ juste après annule. Tout reste sur le téléphone.")
+            KeySizeSetting(model)
+            Toggle("Corrections sûres (accents, apostrophes)", model.prefs.keyboardSafe) { model.updatePrefs(model.prefs.copy(keyboardSafe = it)) }
+            Note("Seulement le sûr, à l'espace : ca → ça, deja → déjà, l heure → l'heure, j'ai lance → j'ai lancé, a tout a l heure → à tout à l'heure. Jamais un mot remplacé par un autre (wsh, jsp, mdr restent). Le mot tel que tapé est proposé en premier au-dessus des touches, entre guillemets : un toucher le garde, comme ⌫ juste après.")
+            Toggle("Correction des mots", model.prefs.keyboardCorrect) { model.updatePrefs(model.prefs.copy(keyboardCorrect = it)) }
+            Note("En plus : un mot mal tapé (femle) : le bon mot (femme) est proposé au-dessus des touches, et écrit seul quand c'est presque certain. Jamais dans les mots de passe ni les adresses. ⌫ juste après annule. Tout reste sur le téléphone.")
             Note("Dictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0.")
             Toggle("Espace avant ? ! : ;", model.prefs.keyboardFrenchSpaces) { model.updatePrefs(model.prefs.copy(keyboardFrenchSpaces = it)) }
             Note("« quoi? » devient « quoi ? », comme on l'écrit en français (une espace insécable). Jamais après un chiffre (12:30), dans un lien ou une adresse, ni dans un smiley :) ;-)")
@@ -554,6 +557,29 @@ internal fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
             ),
         )
     }
+}
+
+/**
+ * « Taille des touches »: Petit, Normal (as always), Grand, Très grand; the keys just under, at the size chosen,
+ * to try (what is typed stays here). The keyboard takes it the next time it opens.
+ */
+@Composable
+private fun KeySizeSetting(model: WuModel) {
+    val size = model.prefs.keyboardKeySize
+    Text("Taille des touches", color = Wu.text, fontFamily = Fonts.body, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(Wu.elev1).padding(3.dp)) {
+        Prefs.KeySize.entries.forEach { s ->
+            val on = s == size
+            Text(
+                s.label, color = if (on) Wu.text else Wu.text2, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                textAlign = TextAlign.Center, maxLines = 1,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if (on) Wu.elev2 else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton) { model.updatePrefs(model.prefs.copy(keyboardKeySize = s)) }
+                    .padding(vertical = 9.dp),
+            )
+        }
+    }
+    app.wuos.keyboard.KeySizePreview(size.scale, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp))
 }
 
 /**

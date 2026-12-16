@@ -146,8 +146,14 @@ interface Typist {
  * it ([end]: the space or mark typed after), or for the word the cursor was
  * put in ([touched]: [typed] is its part before the cursor, [after] the rest).
  * Never written without a tap; gone at the next letter.
+ * [revert]: just after a change made by itself (an accent, an apostrophe put back), [typed] is what it wrote and
+ * the first of [words] is the word as it was typed, shown first, in quotes: one tap puts it back and keeps it
+ * (as ⌫ right after does).
  */
-class Proposal(val typed: String, val words: List<String>, val end: String?, val after: String = "", val touched: Boolean = false) {
+class Proposal(
+    val typed: String, val words: List<String>, val end: String?, val after: String = "", val touched: Boolean = false,
+    val revert: Boolean = false,
+) {
     val word: String get() = words.first()
 }
 
@@ -186,6 +192,8 @@ class KeyboardState {
     var enterIsAction by mutableStateOf(false)
     /** The corrector is on for this field. */
     var suggesting by mutableStateOf(false)
+    /** « Taille des touches » (Réglages › Clavier): the keys' height as a share of the usual. */
+    var keyScale by mutableFloatStateOf(1f)
     var proposal by mutableStateOf<Proposal?>(null)
     /** MemoChat's kaomoji for what was just typed (Réglages › Clavier › « Kaomoji »). */
     var kaomoji by mutableStateOf<Kaomoji.Offer?>(null)
@@ -264,13 +272,15 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
     val proposal = state.proposal
     val clips = state.clips
     val showing = !state.tuning && !state.emojis && (proposal != null || state.kaomoji != null || clips.isNotEmpty())
-    val dims = Sizing.of(cfg.screenWidthDp > cfg.screenHeightDp, cfg.screenHeightDp.toFloat(), rowCount, showing)
+    val dims = Sizing.of(cfg.screenWidthDp > cfg.screenHeightDp, cfg.screenHeightDp.toFloat(), rowCount, showing, state.keyScale)
     val band = dims.band.dp
+    // The more air between the second row and the third (not on the pad of numbers alone).
+    val split = if (rowCount == 4 && state.page != Page.PAD) dims.split.dp else 0.dp
     androidx.compose.runtime.CompositionLocalProvider(LocalDims provides dims) {
     Column(Modifier.fillMaxWidth().drawBehind { keyboardBackground(look) }.navigationBarsPadding().padding(horizontal = 3.dp).padding(top = (dims.pad * 0.6f).dp, bottom = (dims.pad * 0.4f).dp)) {
         when {
             // The settings take the band's and the keys' place, at their height: the app never jumps.
-            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(band + dims.reach.dp + dims.row.dp * rowCount))
+            state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(band + dims.reach.dp + dims.row.dp * rowCount + split))
             state.emojis -> {}
             proposal != null -> ProposalBar(proposal, typist)
             state.kaomoji != null -> KaomojiBar(state.kaomoji!!, typist)
@@ -283,9 +293,15 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
     }
 }
 
-/** The real keys, to try a look (Personnaliser, the settings held on the space bar): what they type goes to [typist], never to an app. */
+/**
+ * The real keys, to try a look (Personnaliser, the settings held on the space bar) or a size (Réglages › Clavier,
+ * [scale]: « Taille des touches »): what they type goes to [typist], never to an app.
+ */
 @Composable
-internal fun TryKeys(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null) = KeysArea(typist, state, only)
+internal fun TryKeys(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null, scale: Float? = null) {
+    if (scale == null) KeysArea(typist, state, only)
+    else androidx.compose.runtime.CompositionLocalProvider(LocalDims provides Sizing.of(false, 0f, 4, true, scale)) { KeysArea(typist, state, only) }
+}
 
 @Composable
 private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.Key>>? = null, reach: androidx.compose.ui.unit.Dp = 0.dp) {
@@ -297,7 +313,14 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     val ROW = LocalDims.current.row.dp
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW.toPx() }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val placed = remember(rows, size) { if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx) }
+    // More air between the second row and the third (q above ⇧, k above n), and the third row's touch reaching up
+    // over it (a thumb going for n, c, v lands a little high): letters, numbers and signs, not the pad of numbers alone.
+    val split = if (rows.size == 4 && state.page != Page.PAD) LocalDims.current.split.dp else 0.dp
+    val splitPx = with(density) { split.toPx() }
+    val bottomReachPx = if (split > 0.dp) rowPx * Sizing.BOTTOM_REACH else 0f
+    val placed = remember(rows, size, splitPx, bottomReachPx) {
+        if (size.width == 0) emptyList() else Keys.place(rows, size.width.toFloat(), rowPx, splitPx, bottomReachPx)
+    }
     // A letter's usual width, worked out once per layout (not at each touch).
     val unit = remember(placed) { Keys.unitOf(placed.filter { it.key.kind == Kind.CHAR }) }
     // The touch is read a little higher than the finger (lift, below): the same for what TouchModel learns.
@@ -455,7 +478,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
         if (isPressed) fill = lerp(fill, Wu.text, 0.16f)
         // Pressed: the glass sinks a little.
         val sink = if (isPressed) 1.dp.toPx() else 0f
-        val tl = Offset(k.left + gx + sink, k.top + gy + sink)
+        val tl = Offset(k.left + gx + sink, k.drawTop + gy + sink)
         val sz = Size(k.width - 2 * gx - 2 * sink, k.height - 2 * gy - 2 * sink)
         // Patounes: the letter keys are round bubbles with a paw in them.
         val paw = look.pad != null && key.kind == Kind.CHAR
@@ -552,7 +575,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
     Box(
         Modifier
             .fillMaxWidth()
-            .height(ROW * rows.size + reach)
+            .height(ROW * rows.size + split + reach)
             .pointerInput(placed, reachPx) {
                 val lift = 5.dp.toPx()
                 // A thumb drifting on the space bar while typing fast is still a space: the cursor only past most of a key.
@@ -723,7 +746,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                                                 // The first accent right above the key, the key's own just left of it.
                                                 val left = Keys.popupLeft(k.centerX, cell, choices.size, size.width.toFloat())
                                                 val h = k.height * 0.95f
-                                                popup = Popup(choices, left, maxOf(0f, k.top - h), cell, h, t.lastPopX)
+                                                popup = Popup(choices, left, maxOf(0f, k.drawTop - h), cell, h, t.lastPopX)
                                             }
                                         }
                                         else -> {}
@@ -767,7 +790,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                 }
             },
     ) {
-        Box(Modifier.padding(top = reach).fillMaxWidth().height(ROW * rows.size).onSizeChanged { size = it }) {
+        Box(Modifier.padding(top = reach).fillMaxWidth().height(ROW * rows.size + split).onSizeChanged { size = it }) {
             // Each key in a layer of its own, redrawn only when it changes itself (pressed, lifted, its label):
             // a touch redraws one key, not the whole keyboard. Nothing here is redrawn by the drops and particles.
             for (k in placed) androidx.compose.runtime.key(k) {
@@ -787,7 +810,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
             if (q > 0f) for (d in drops) {
                 val k = d.key
                 if (look.tap == Tap.DROP || k == null) drawDrop(d, now, strength)
-                else tapEffect(look, d, now, Offset(k.left + gx, k.top + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
+                else tapEffect(look, d, now, Offset(k.left + gx, k.drawTop + gy), Size(k.width - 2 * gx, k.height - 2 * gy),
                     CornerRadius((look.corner?.dp ?: RADIUS).toPx()), if (upper) k.key.label.uppercase() else k.key.label, measurer, strength)
             }
 
@@ -799,7 +822,7 @@ private fun KeysArea(typist: Typist, state: KeyboardState, only: List<List<Keys.
                 val w = maxOf(k.width * 1.35f, 46.dp.toPx())
                 val h = k.height * 1.05f
                 val left = (k.centerX - w / 2).coerceIn(0f, size.width - w)
-                val top = maxOf(0f, k.top - h + gy)
+                val top = maxOf(0f, k.drawTop - h + gy)
                 bubble(left, top, w, h)
                 val text = measurer.measure(label, TextStyle(color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 30.sp))
                 drawText(text, topLeft = Offset(left + (w - text.size.width) / 2, top + (h - text.size.height) / 2))
@@ -957,7 +980,7 @@ private fun EmojiPanel(typist: Typist, state: KeyboardState) {
     val halo = mine?.get(1) ?: Wu.cyan
     val dims = LocalDims.current
     val ROW = dims.row.dp
-    val flat = dims !== Sizing.PORTRAIT
+    val flat = dims.flat
     val tabs = if (flat) 30.dp else 40.dp
     Column {
         Row(Modifier.fillMaxWidth().height(tabs).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1623,13 +1646,15 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         p.words.forEachIndexed { i, word ->
+            // The word as typed, after a change made by itself: in quotes, first, one tap keeps it.
+            val asTyped = p.revert && i == 0
             Box(
                 Modifier
                     .weight(1f, fill = p.words.size > 1)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(20.dp))
                     .background(Wu.teal.copy(alpha = if (i == 0) 0.2f else 0.08f))
-                    .clickable(onClickLabel = "Écrire $word au lieu de $typed") {
+                    .clickable(onClickLabel = if (asTyped) "Garder $word comme tapé" else "Écrire $word au lieu de $typed") {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         typist.accept(word)
                     }
@@ -1637,7 +1662,7 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    word, color = if (i == 0) Wu.teal else Wu.text, fontFamily = Fonts.body,
+                    if (asTyped) "«\u202F$word\u202F»" else word, color = if (i == 0) Wu.teal else Wu.text, fontFamily = Fonts.body,
                     fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal, fontSize = 17.sp,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )

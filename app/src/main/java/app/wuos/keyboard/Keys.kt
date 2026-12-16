@@ -18,12 +18,18 @@ object Keys {
 
     private fun chars(s: String) = s.split(" ").map { Key(Kind.CHAR, it) }
 
-    // As on an iPhone in French: AZERTY, the apostrophe next to N, delete on the right.
+    // As on an iPhone in French: AZERTY, the apostrophe next to N, delete on the right. The shift a little wider
+    // (a thumb going for it and landing on « q » above), the apostrophe too (a slip from it lost an elision).
     private val azerty = listOf(
         chars("a z e r t y u i o p"),
         chars("q s d f g h j k l m"),
-        listOf(Key(Kind.SHIFT, label = "⇧", width = 1.5f)) + chars("w x c v b n '") + Key(Kind.DELETE, label = "⌫", width = 1.5f),
+        listOf(Key(Kind.SHIFT, label = "⇧", width = SHIFT_WIDTH)) + chars("w x c v b n") + Key(Kind.CHAR, "'", width = APOSTROPHE_WIDTH) +
+            Key(Kind.DELETE, label = "⌫", width = 10f - SHIFT_WIDTH - 6f - APOSTROPHE_WIDTH),
     )
+
+    /** AZERTY's shift and apostrophe, in key units (⌫ takes what is left of the row's ten). */
+    const val SHIFT_WIDTH = 1.6f
+    const val APOSTROPHE_WIDTH = 1.2f
 
     // As on an iPhone in Spanish: QWERTY, Ñ at the end of the second row.
     private val qwertyEs = listOf(
@@ -122,12 +128,19 @@ object Keys {
         return Math.floor(((x - left) / cell).toDouble()).toInt().coerceIn(0, count - 1)
     }
 
-    /** A key placed on the keyboard: the band of the keyboard it answers to (gaps included). */
-    data class Placed(val key: Key, val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    /**
+     * A key placed on the keyboard: the band of the keyboard it answers to ([top] to [bottom], gaps included),
+     * and the band it is drawn in ([drawTop] to [drawBottom], the same unless the row reaches over the gap above
+     * it, see [place]). Its middle and height are the drawn key's: where the eye aims.
+     */
+    data class Placed(
+        val key: Key, val left: Float, val top: Float, val right: Float, val bottom: Float,
+        val drawTop: Float = top, val drawBottom: Float = bottom,
+    ) {
         val centerX get() = (left + right) / 2
-        val centerY get() = (top + bottom) / 2
+        val centerY get() = (drawTop + drawBottom) / 2
         val width get() = right - left
-        val height get() = bottom - top
+        val height get() = drawBottom - drawTop
     }
 
     /**
@@ -135,22 +148,61 @@ object Keys {
      * than 10 units (the second row of an iPhone, here never) is centred.
      * The bands touch each other: a finger between two keys always hits one,
      * never nothing.
+     * On a page of four rows, [split] more air between the second row and the third (q above ⇧, k above n), and
+     * the third row's band reaching [reach] above the middle of that gap: a thumb going for n, c, v or ⇧ lands a
+     * little high, and there it still is n, c, v or ⇧ (the keys are drawn where they always were, only the border
+     * between the two bands moves up, never past the middle of the row above).
      */
-    fun place(rows: List<List<Key>>, width: Float, rowHeight: Float): List<Placed> {
+    fun place(rows: List<List<Key>>, width: Float, rowHeight: Float, split: Float = 0f, reach: Float = 0f): List<Placed> {
         val placed = mutableListOf<Placed>()
+        val apart = rows.size == 4
+        val gap = if (apart) split.coerceAtLeast(0f) else 0f
+        // Where the second row's band ends and the third's starts.
+        val border = 2 * rowHeight + gap / 2 - (if (apart) reach.coerceIn(0f, rowHeight * MAX_REACH) else 0f)
         rows.forEachIndexed { r, row ->
             val units = row.sumOf { it.width.toDouble() }.toFloat()
             val unit = width / maxOf(units, 10f)
             var x = (width - units * unit) / 2
+            val drawTop = r * rowHeight + if (r >= 2) gap else 0f
+            val drawBottom = drawTop + rowHeight
+            val top = if (apart && r == 2) border else drawTop
+            val bottom = if (apart && r == 1) border else drawBottom
             row.forEachIndexed { i, key ->
                 // The first and last keys stretch to the edges (touchable right to the border).
                 val left = if (i == 0) 0f else x
                 val right = if (i == row.lastIndex) width else x + key.width * unit
-                placed += Placed(key, left, r * rowHeight, right, (r + 1) * rowHeight)
+                placed += Placed(key, left, top, right, bottom, drawTop, drawBottom)
                 x += key.width * unit
             }
         }
         return placed
+    }
+
+    /** The third row's band reaches at most this share of a row over the gap above it (never into the row's middle). */
+    const val MAX_REACH = 0.3f
+
+    /**
+     * [ay] (a touch's height) read for the word pull of [aim]: between the middles of two rows whose bands meet
+     * higher or lower than halfway (the third row reaching up, see [place]), stretched so that the border of the
+     * bands reads as halfway. A touch the bands give to the lower key is then nearer that key for the pull too,
+     * which only takes it to the key above when the words really ask for it. Elsewhere [ay] as it is.
+     */
+    fun warped(placed: List<Placed>, ay: Float): Float {
+        var up: Placed? = null
+        var down: Placed? = null
+        for (p in placed) {
+            if (p.key.kind != Kind.CHAR) continue
+            if (p.centerY <= ay && (up == null || p.centerY > up.centerY)) up = p
+            if (p.centerY > ay && (down == null || p.centerY < down.centerY)) down = p
+        }
+        val u = up ?: return ay
+        val d = down ?: return ay
+        if (Math.abs(u.bottom - d.top) > 0.5f) return ay
+        val b = d.top
+        val m = (u.centerY + d.centerY) / 2
+        if (b <= u.centerY || b >= d.centerY || Math.abs(b - m) < 0.01f) return ay
+        return if (ay < b) u.centerY + (ay - u.centerY) * (m - u.centerY) / (b - u.centerY)
+        else d.centerY - (d.centerY - ay) * (d.centerY - m) / (d.centerY - b)
     }
 
     /**
@@ -192,11 +244,13 @@ object Keys {
         val weights = near.associateWith { k -> k.key.text.firstOrNull()?.let(likely) }
         val habit = near.any { k -> k.key.text.firstOrNull()?.let(offset)?.let { it != NO_OFFSET } == true }
         if (weights.values.distinct().size <= 1 && !habit) return drawn // nothing tells them apart: the key drawn
+        // Between two rows whose bands do not meet halfway (the third row reaching up): read as the bands say.
+        val wy = warped(placed, ay)
         fun score(k: Placed): Double {
             // How spread this person's touches on it are (half a key while unknown).
             val (sx, sy) = k.key.text.firstOrNull()?.let(spread) ?: Pair(0.5f, 0.5f)
             val dx = (Math.abs(x - cx(k)) - (k.width - unit) / 2).coerceAtLeast(0f) / (unit * sx)
-            val dy = Math.abs(ay - cy(k)) / (k.height * sy)
+            val dy = Math.abs(wy - cy(k)) / (k.height * sy)
             val near1 = Math.exp(-0.5 * (dx * dx + dy * dy))
             val word = when (val w = weights[k]) { null -> 1.0; -1 -> 0.3; else -> 1.0 + w / 10.0 }
             return near1 * word
@@ -223,6 +277,8 @@ object Keys {
         val drawn = under(placed, x, y, lift) ?: return null
         val c = drawn.key.text.singleOrNull()
         if (drawn.key.kind != Kind.CHAR || c == null) return null
+        // Never the apostrophe: low on it is an apostrophe all the same (« t' », « l' », « m' » were lost as spaces).
+        if (c == '\'' || c == '’') return null
         // Only the row that touches the space bar's row from above.
         if (Math.abs(drawn.bottom - space.top) > 0.5f) return null
         val depth = spaceDepth(drawn, y - lift, offset(c).second)

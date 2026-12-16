@@ -44,6 +44,11 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     /** The light corrector, for this field (Réglages → Clavier; never in passwords, addresses, numbers). */
     private var correct = false
+    /**
+     * « Corrections sûres » for this field (Réglages → Clavier, on by default; never in passwords, addresses, numbers):
+     * only accents and apostrophes with one way, even with [correct] off ([InContext.atEnd] safe).
+     */
+    private var safe = false
     /** A no-break space before ? ! : ; typed right after a word ([FrenchSpaces]), for this field (never in passwords, addresses, numbers). */
     private var frenchSpaces = false
     /**
@@ -94,7 +99,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val ends = text.firstOrNull()?.let { it in Corrector.ENDS } == true
             noteTouch(text, ends)
             // Each question to the app waits for it (slow when it is busy): the selection is known from onUpdateSelection.
-            val french = correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
+            // The words read for the corrections: all of them (« Correction des mots »), or the sure ones only.
+            val french = (correct || safe) && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
+            // Proposals and the words written for a slip: only with « Correction des mots » on.
+            val proposing = french && correct
             val spacing = frenchSpaces && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
             // The text before the cursor is kept for the corrections, and wherever a capital may start a sentence
             // (else the capitals asked the app again at each letter, and again when it told the cursor moved).
@@ -133,8 +141,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val word = if (french) lastWord(if (ends) before else "$before$text") else null
             // A word the person uses (learned): never corrected.
             val known = word != null && learned.knows(word)
+            // ⇧ touched as the « q » just above it (« qlumo » → Lumo): only from where the finger landed (InContext.shiftForQ).
+            val shifted = if (french && ends && !known && word != null && word.lowercase() != kept) {
+                InContext.shiftForQ(word, trail.forWord(word), speller, learned)?.let { Corrector.Fix(word, it) }
+            } else null
             // With the words around it: « t ecris » → t'écris, « des pates » → pâtes, « merci a » → à (InContext).
-            val fix = if (french && ends && !known) InContext.atEnd(before, word, speller, learned, kept, grammar) else null
+            val fix = shifted ?: if (french && ends && !known) InContext.atEnd(before, word, speller, learned, kept, grammar, safe = !correct) else null
             val prev = word?.let { Learned.wordBefore(if (ends) before else "$before$text", it) }
             val wasKept = kept
             if (ends) kept = null
@@ -146,6 +158,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 ownEdit(end.length)
                 // An app that did not answer (null): nothing is assumed, it is asked again next time.
                 justBefore = read?.let { "$it$end".takeLast(KEPT) }
+                if (!proposing) return
                 // Words joined by a full stop (the key beside the space bar): spaces proposed.
                 val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
@@ -171,6 +184,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             ownEdit(done.replacement.length + end.length - done.word.length)
             justBefore = read?.let { rewritten(it, done.word.length, done.replacement + end) }
             undo = Undo(done.word, done.replacement + end, done.word + end)
+            // Above the keys, the word as typed, first, in quotes: one tap puts it back (as ⌫ right after).
+            state.proposal = Proposal(done.replacement, listOf(done.word), end, revert = true)
         }
 
         // A letter written as its finger came down, then changed: an accent chosen by holding it,
@@ -198,6 +213,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun accept(word: String) {
             val p = state.proposal ?: return
+            // The word as typed, after a change made by itself: put back as ⌫ just after does.
+            if (p.revert) { forgetProposal(); putBack(); state.refreshCaps(this); return }
             forgetProposal()
             trail.clear()
             val ic = currentInputConnection ?: return
@@ -267,30 +284,38 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             copies.firstOrNull { it.at == id }?.let { forget(it) }
         }
 
-        // A key event, not "delete one char": the app removes a whole emoji, or the selection.
-        // Just after a correction: the word as it was typed comes back instead.
-        override fun delete() {
+        /**
+         * Just after a correction: the word as it was typed comes back instead (and is not corrected again at the next
+         * space). False when there is none, or the text is no longer as it left it.
+         */
+        private fun putBack(): Boolean {
             val was = justBefore
-            justBefore = null
-            forgetProposal()
             val u = undo
             undo = null
             val ic = currentInputConnection
             val now = if (u == null) null else was?.takeIf { it.length >= u.written.length }?.takeLast(u.written.length) ?: ic?.getTextBeforeCursor(u.written.length, 0)?.toString()
-            if (u != null && ic != null && now == u.written) {
-                trail.clear()
-                ic.beginBatchEdit()
-                ic.deleteSurroundingText(u.written.length, 0)
-                ic.commitText(u.restore, 1)
-                ic.endBatchEdit()
-                ownEdit(u.restore.length - u.written.length)
-                // Still known without asking the app: the text kept, the word put back in it.
-                justBefore = was?.takeIf { it.endsWith(u.written) }?.let { rewritten(it, u.written.length, u.restore) }
-                kept = u.word.lowercase()
-                if (correct) learned.kept(u.word)
-                own = true
-                return
-            }
+            if (u == null || ic == null || now != u.written) return false
+            trail.clear()
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(u.written.length, 0)
+            ic.commitText(u.restore, 1)
+            ic.endBatchEdit()
+            ownEdit(u.restore.length - u.written.length)
+            // Still known without asking the app: the text kept, the word put back in it.
+            justBefore = was?.takeIf { it.endsWith(u.written) }?.let { rewritten(it, u.written.length, u.restore) }
+            kept = u.word.lowercase()
+            if (correct || safe) learned.kept(u.word)
+            own = true
+            return true
+        }
+
+        // A key event, not "delete one char": the app removes a whole emoji, or the selection.
+        // Just after a correction: the word as it was typed comes back instead.
+        override fun delete() {
+            forgetProposal()
+            if (putBack()) return
+            val was = justBefore
+            justBefore = null
             // A key event: the app removes a whole emoji, or the selection (by how much is not known here).
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             // A plain letter, sign or space before the cursor: the app takes exactly that one, so the text stays
@@ -310,12 +335,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
          * slower search for a slip, and no ⌫ to put it back (the message may be gone already).
          */
         private fun fixAtEnter() {
-            if (!correct || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return
+            if (!(correct || safe) || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return
             val ic = currentInputConnection ?: return
             val before = justBefore ?: ic.getTextBeforeCursor(KEPT, 0)?.toString() ?: return
             val word = lastWord(before) ?: return
             if (learned.knows(word)) return
-            val fix = InContext.atEnd(before, word, speller, learned, kept, grammar) ?: return
+            val fix = InContext.atEnd(before, word, speller, learned, kept, grammar, safe = !correct) ?: return
             if (!before.endsWith(fix.word)) return
             own = true
             ic.beginBatchEdit()
@@ -354,6 +379,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         override fun likely(start: String): Int? {
             val s = speller ?: return null
+            // The apostrophe after « m », « l », « qu »…: as likely as the commonest word (« m'… » is never pulled to « mn… »).
+            if (start.endsWith("'")) return s.goesOn(start).takeIf { it >= 0 } ?: s.prefixWeight(start)
             val dictionary = s.prefixWeight(start)
             // The person's own words count as common ones (as in Speller's proposals), not as the commonest:
             // a slip learned by mistake no longer pulls every touch near it towards itself.
@@ -641,6 +668,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 // ⌫ just after: what was typed comes back (and stays); the word alone is the one kept.
                 val written = writtenRun + if (end!!.last().isWhitespace()) end else "$end "
                 undo = Undo(word, written, typedRun + end)
+                // Above the keys, the word as typed, first, in quotes: one tap puts it back (as ⌫ right after).
+                state.proposal = Proposal(writtenRun, listOf(typedRun), written.substring(writtenRun.length), revert = true)
                 return@launch
             }
             if (found.isEmpty() || ahead.isNotEmpty()) return@launch
@@ -873,6 +902,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // Its style and colours (in the theme's hues, or its own: see keyLook).
         val choice = KeyboardChoice.load(this)
         applyLook(prefs)
+        state.keyScale = prefs.keyboardKeySize.scale
         state.style = choice.style
         state.particles = choice.particles
         state.vibration = choice.vibration
@@ -903,6 +933,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         // The app asks for no suggestions (a code, a name to type exactly): no correction either.
         val noSuggestions = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         correct = prefs.keyboardCorrect && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
+        safe = prefs.keyboardSafe && cls == InputType.TYPE_CLASS_TEXT && !noCaps && !noSuggestions
         // French spaces: text only, never in a link, an address, a password (those are noCaps), nor a number.
         frenchSpaces = prefs.keyboardFrenchSpaces && cls == InputType.TYPE_CLASS_TEXT && !noCaps
         val password = variation in setOf(
@@ -925,7 +956,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         editor = info.packageName.orEmpty()
         forgetProposal()
         state.suggesting = correct
-        if (correct) { readWords(); readLearned() }
+        if (correct || safe) { readWords(); readLearned() }
         if (!restarting) {
             state.emojis = false
             state.shift = KeyboardState.Shift.OFF

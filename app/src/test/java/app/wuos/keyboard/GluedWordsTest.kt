@@ -31,7 +31,7 @@ class GluedWordsTest {
         assertEquals(Keys.Kind.SPACE, spaceAt("n", 0.2f, "vite")?.key?.kind) // « vitence » → vite ce
         assertNotNull(spaceAt("n", 0.2f, "rentrer"))
         assertNotNull(spaceAt("b", 0.2f, "il"))                 // « ilb… »: no word
-        assertNotNull(spaceAt("'", 0.2f, "on"))                 // « on'mange »
+        assertNull(spaceAt("'", 0.45f, "on"))                   // never the apostrophe: low on it is still « ' » (t', l', m' were lost)
         assertNotNull(spaceAt("n", 0.2f, "ecris"))              // typed without its accent: écris is finished all the same
     }
 

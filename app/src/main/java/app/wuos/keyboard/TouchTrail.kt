@@ -50,6 +50,9 @@ class TouchTrail(private val capacity: Int = 48) {
     class Taps(private val keys: CharArray, private val dx: FloatArray, private val dy: FloatArray) {
         val size get() = keys.size
 
+        /** How far below its key's middle the [i]-th touch landed (key heights; up is negative), or null. */
+        fun dy(i: Int): Float? = if (i in dy.indices) dy[i] else null
+
         /** These touches are those of [w] (lower case): one per letter, the same plain letters. */
         fun matches(w: String): Boolean {
             if (w.length != keys.size) return false

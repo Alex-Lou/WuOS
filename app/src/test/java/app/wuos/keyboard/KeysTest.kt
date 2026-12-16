@@ -122,4 +122,70 @@ class KeysTest {
             assertEquals(k, Keys.under(placed, x, k.centerY + 5f, lift = 5f))
         }
     }
+
+    // ——— The shift, the apostrophe, the bottom row reaching up ———
+
+    @Test fun theShiftAndTheApostropheAreWiderAndTheRowStillTen() {
+        val third = Keys.rows(Page.LETTERS)[2]
+        assertEquals(10f, third.sumOf { it.width.toDouble() }.toFloat(), 0.001f)
+        assertTrue(third.first().width > 1.5f)
+        assertTrue(third.first { it.text == "'" }.width > 1f)
+        assertEquals("wxcvbn'", third.filter { it.kind == Kind.CHAR }.joinToString("") { it.text })
+    }
+
+    /** The letters page with 10 px more air between the second row and the third, the third reaching 16 px up. */
+    private val split = Keys.place(Keys.rows(Page.LETTERS), width, rowHeight, split = 10f, reach = 16f)
+    private fun key(c: String) = split.first { it.key.text == c }
+
+    @Test fun theThirdRowIsDrawnLowerAndAnswersHigher() {
+        val n = key("n")
+        val k = key("k")
+        assertEquals(210f, n.drawTop, 0.01f)       // drawn 10 px lower
+        assertEquals(310f, n.drawBottom, 0.01f)
+        assertEquals(200f + 5f - 16f, n.top, 0.01f) // answers from the gap's middle less 16 px
+        assertEquals(n.top, k.bottom, 0.01f)        // the bands still meet
+        assertEquals(200f, k.drawBottom, 0.01f)     // the row above is drawn where it was
+        assertEquals(260f, n.centerY, 0.01f)
+        // A touch in the gap, or on the very bottom edge of k: n. In k's lower part above that: k.
+        assertEquals("n", Keys.under(split, n.centerX, 204f)!!.key.text)
+        assertEquals("n", Keys.under(split, n.centerX, 192f)!!.key.text)
+        assertEquals("k", Keys.under(split, n.centerX, 185f)!!.key.text)
+        // The shift too, below q.
+        assertEquals(Kind.SHIFT, Keys.under(split, 20f, 192f)!!.key.kind)
+        assertEquals("q", Keys.under(split, 20f, 170f)!!.key.text)
+    }
+
+    @Test fun withTheSplitAFingerStillAlwaysHitsAKeyAndEveryKeyItsWholeSelf() {
+        for (x in 0 until 1000 step 7) for (y in 0 until 410 step 11) {
+            assertTrue("nothing at $x,$y", Keys.under(split, x.toFloat(), y.toFloat()) != null)
+        }
+        for (k in split.filter { it.key.kind == Kind.CHAR }) for (x in listOf(k.left + 1f, k.centerX, k.right - 1f)) {
+            assertEquals(k, Keys.under(split, x, k.centerY))
+        }
+        // Without the split, as always (the pad of numbers alone, the other pages).
+        assertEquals(Keys.place(Keys.rows(Page.LETTERS), width, rowHeight), Keys.place(Keys.rows(Page.LETTERS), width, rowHeight, 0f, 0f))
+    }
+
+    @Test fun theWordPullReadsTheBordersAsTheBandsSay() {
+        val n = key("n")
+        // Both letters about as likely: a touch the bands give to n stays n (the pull does not take it back up to k).
+        val near: (Char) -> Int? = { if (it == 'k') 11 else 10 }
+        assertEquals("n", Keys.aim(split, n.centerX + 20f, 195f, 0f, near)!!.key.text)
+        assertEquals("k", Keys.aim(split, n.centerX + 20f, 170f, 0f, near)!!.key.text)
+        // Only a word that really wants k there takes it.
+        assertEquals("k", Keys.aim(split, n.centerX + 20f, 195f, 0f, { if (it == 'k') 20 else -1 })!!.key.text)
+        // Elsewhere nothing moves: the warp is the touch itself away from a moved border.
+        assertEquals(50f, Keys.warped(split, 50f), 0.001f)
+        assertEquals(350f, Keys.warped(split, 350f), 0.001f)
+        // The border of the bands reads as halfway between the two rows' middles.
+        assertEquals((key("k").centerY + n.centerY) / 2, Keys.warped(split, n.top), 0.01f)
+    }
+
+    @Test fun herHabitStillMovesTheAimOnTop() {
+        val n = key("n")
+        // She touches n a third of a key high: a touch there, even inside k's band, is n.
+        val habit: (Char) -> Pair<Float, Float> = { if (it == 'n') Pair(0f, -0.33f) else Keys.NO_OFFSET }
+        assertEquals("n", Keys.aim(split, n.centerX + 20f, 182f, 0f, { 10 }, offset = habit)!!.key.text)
+        assertEquals("k", Keys.aim(split, n.centerX + 20f, 182f, 0f, { 10 })!!.key.text)
+    }
 }

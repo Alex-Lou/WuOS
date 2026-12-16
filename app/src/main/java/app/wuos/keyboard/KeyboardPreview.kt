@@ -172,18 +172,42 @@ internal fun TryKeyboard(choice: KeyboardChoice, onNextStyle: () -> Unit, modifi
     val state = rememberTryState(choice)
     val look = keyLook(choice.style, Wu.palette, choice.colours, choice.own)
     Column(modifier.clip(RoundedCornerShape(16.dp)).drawBehind { keyboardBackground(look) }.padding(horizontal = 3.dp, vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            val empty = typist.text.isEmpty()
-            Text(
-                if (empty) "Touche les lettres pour essayer" else typist.text.takeLast(34), color = look.text.copy(alpha = if (empty) 0.55f else 1f),
-                fontFamily = Fonts.body, fontSize = 15.sp, maxLines = 1, modifier = Modifier.weight(1f),
-            )
-            if (!empty) Text(
-                "Effacer", color = look.text.copy(alpha = 0.7f), fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { typist.text = "" }.padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-        }
+        // 30 dp: with the more air between the second row and the third, the keys still fit their 266 dp.
+        TriedText(typist, look)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) { TryKeys(typist, state) }
+    }
+}
+
+/**
+ * Réglages › Clavier › « Taille des touches »: the real keys at the height chosen ([scale]), in the look worn, with
+ * the band where what is typed shows (never sent anywhere). As tall as the keys make it: the size is seen at once.
+ */
+@Composable
+internal fun KeySizePreview(scale: Float, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val choice = remember { KeyboardChoice.load(context) }
+    val typist = remember { TryTypist() }
+    val state = rememberTryState(choice)
+    val look = keyLook(choice.style, Wu.palette, choice.colours, choice.own)
+    Column(modifier.clip(RoundedCornerShape(16.dp)).drawBehind { keyboardBackground(look) }.padding(horizontal = 3.dp, vertical = 4.dp)) {
+        TriedText(typist, look)
+        TryKeys(typist, state, scale = scale)
+    }
+}
+
+/** Above the keys to try: what was typed on them, and « Effacer ». */
+@Composable
+private fun TriedText(typist: TryTypist, look: KeyLook) {
+    Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val empty = typist.text.isEmpty()
+        Text(
+            if (empty) "Touche les lettres pour essayer" else typist.text.takeLast(34), color = look.text.copy(alpha = if (empty) 0.55f else 1f),
+            fontFamily = Fonts.body, fontSize = 15.sp, maxLines = 1, modifier = Modifier.weight(1f),
+        )
+        if (!empty) Text(
+            "Effacer", color = look.text.copy(alpha = 0.7f), fontFamily = Fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { typist.text = "" }.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 

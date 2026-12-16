@@ -37,4 +37,20 @@ class SizingTest {
             assertEquals(Keys.aim(big, fx * 1000f, fy * 100f, 0f, likely)?.key?.text, Keys.aim(small, fx * 1000f, fy * 100f * k, 0f, likely)?.key?.text)
         }
     }
+
+    @Test fun keySizeMakesTheKeysTallerOrShorterOnly() {
+        // « Taille des touches »: Normal is as always; the others scale the keys' height, the band stays.
+        assertTrue(Sizing.of(false, 900f, 4, true, 1f) === Sizing.PORTRAIT)
+        val huge = Sizing.of(false, 900f, 4, true, app.wuos.home.Prefs.KeySize.HUGE.scale)
+        assertEquals(55.5f * 1.2f, huge.row, 0.01f)
+        assertEquals(40f, huge.band, 0f)
+        assertEquals(55.5f * 0.9f, Sizing.of(false, 900f, 4, true, app.wuos.home.Prefs.KeySize.SMALL.scale).row, 0.01f)
+        // The more air between the second row and the third counts in the keyboard's height, only with four rows.
+        assertEquals(Sizing.PORTRAIT.total(4) - Sizing.SPLIT, Sizing.PORTRAIT.pad + Sizing.PORTRAIT.band + Sizing.PORTRAIT.reach + 55.5f * 4, 0.01f)
+        // In landscape, a bigger size never takes more of the screen.
+        val h = 355f
+        val big = Sizing.of(true, h, 4, true, 1.2f)
+        assertTrue(big.total(4) <= h * 0.47f)
+        assertTrue(big.flat && !huge.flat)
+    }
 }
