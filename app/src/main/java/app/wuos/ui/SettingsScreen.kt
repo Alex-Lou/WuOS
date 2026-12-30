@@ -610,7 +610,7 @@ private fun LearnedWords() {
         scope.launch(Dispatchers.IO) { l.save(file) }
     }
     Line("Mots appris : ${words.size}", color = Wu.text2) { sure = false; open = true }
-    Note("Tes mots hors dictionnaire (tapés 3 fois sans correction, ou remis 2 fois avec ⌫) ne sont plus corrigés, et les mots que tu mets à la suite aident à choisir (comme cz → comme ça). Sur le téléphone seulement.")
+    Note("Seulement ceux que tu choisis : un mot inconnu s'affiche au-dessus des touches avec un « + », touche-le pour le garder. Il n'est plus jamais corrigé. Les mots que tu mets à la suite aident à choisir (comme cz → comme ça). Sur le téléphone seulement.")
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         containerColor = Wu.elev1,

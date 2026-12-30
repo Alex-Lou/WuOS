@@ -55,4 +55,17 @@ class LearnedTest {
         assertEquals(listOf("Android"), back.words())
         assertEquals(0, back.follows("mon", "lumo"))
     }
+
+    @Test fun aWordChosenIsKeptAtOnceAndComesBackFromTheFile() {
+        val l = Learned()
+        l.choose("wsh")
+        assertTrue(l.knows("wsh"))
+        assertEquals(listOf("wsh"), l.words())
+        assertTrue(Learned.read(l.write()).knows("Wsh"))
+        l.slip("wsh") // a word chosen is not lost to a proposal taken
+        assertTrue(l.knows("wsh"))
+        l.forget("wsh")
+        assertFalse(l.knows("wsh"))
+        assertEquals(listOf(true, true, true, false, false, false, false), listOf("jsp", "Fold-Up", "aujourd'hui", "l heure", "20h", "a", "mot'").map(Learned::choosable))
+    }
 }

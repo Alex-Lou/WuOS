@@ -5,7 +5,8 @@ import java.io.File
 /**
  * What the keyboard learns of the person, on the phone only (a file of WuOS,
  * never sent, never in passwords: only where the corrector is on):
- *  - their words that are not in the dictionary (« Android », « Lumo »): learned once
+ *  - in WuOS, the words they choose ([choose]: « + wsh » touched above the keys), and only those;
+ *  - in WuPad, their words that are not in the dictionary (« Android », « Lumo »): learned once
  *    typed the same way three times with no correction found, or put back twice with ⌫
  *    after a correction (or once and typed once more). Then never
  *    corrected, and proposed (zndroid → Android);
@@ -65,6 +66,16 @@ class Learned {
         val s = seen.getOrPut(key(word)) { Seen(word, 0) }
         s.form = word
         s.count = maxOf(s.count + 1, LEARNED - 1)
+        trim()
+        learnedSorted = null
+        dirty = true
+    }
+
+    /** « + [word] » touched above the keys: kept at once, as written. */
+    @Synchronized fun choose(word: String) {
+        val s = seen.getOrPut(key(word)) { Seen(word, 0) }
+        s.form = word
+        s.count = maxOf(s.count, LEARNED)
         trim()
         learnedSorted = null
         dirty = true
@@ -146,6 +157,10 @@ class Learned {
             // Also choose the accents of a word typed without them (« des pates » → pâtes, not pâtés): Speller.accentsAfter.
             "des pâtes", "les pâtes", "de pâtes",
         )
+
+        /** May « + [word] » be offered: one word of two letters or more (not « l heure », not « 20h »). */
+        fun choosable(word: String) = word.length >= 2 && word.first().isLetter() && word.last().isLetter() &&
+            word.all { it.isLetter() || it == '\'' || it == '’' || it == '-' }
 
         private fun key(word: String) = word.lowercase().replace('’', '\'')
 

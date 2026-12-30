@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -111,6 +112,8 @@ interface Typist {
     fun wordWeight(word: String): Int? = null
     /** As [likely], accents not needed (« ecri » goes on: écrire); null when the keyboard can't tell. */
     fun goesOn(start: String): Int? = null
+    /** « + [word] » touched: one of the person's words from now on, never corrected. */
+    fun keep(word: String) {}
     /** Writes [choice] (a kaomoji or a Cybwuji code of the bar) instead of what it answers to. */
     fun pickKaomoji(choice: String) {}
     /** Where this person really touches the letters (learned as they type); null: not learned here (a preview). */
@@ -149,13 +152,13 @@ interface Typist {
  * [revert]: just after a change made by itself (an accent, an apostrophe put back), [typed] is what it wrote and
  * the first of [words] is the word as it was typed, shown first, in quotes: one tap puts it back and keeps it
  * (as ⌫ right after does).
+ * [keep]: a word the keyboard does not know, « + word » first: one tap keeps it among the person's words
+ * ([Typist.keep]); [kept]: just done, « ✓ word ». [words] may then be empty.
  */
 class Proposal(
     val typed: String, val words: List<String>, val end: String?, val after: String = "", val touched: Boolean = false,
-    val revert: Boolean = false,
-) {
-    val word: String get() = words.first()
-}
+    val revert: Boolean = false, val keep: String? = null, val kept: Boolean = false,
+)
 
 /** The keyboard's state while one types: the page, the shift, the emojis, the accents held. */
 class KeyboardState {
@@ -282,7 +285,8 @@ fun KeyboardUi(typist: Typist, state: KeyboardState) {
             // The settings take the band's and the keys' place, at their height: the app never jumps.
             state.tuning -> TunePanel(typist, state, look, Modifier.fillMaxWidth().height(band + dims.reach.dp + dims.row.dp * rowCount + split))
             state.emojis -> {}
-            proposal != null -> ProposalBar(proposal, typist)
+            // « + word » alone leaves the band to the kaomoji of that word (« mdr »), when they are on.
+            proposal != null && (proposal.words.isNotEmpty() || state.kaomoji == null) -> ProposalBar(proposal, typist)
             state.kaomoji != null -> KaomojiBar(state.kaomoji!!, typist)
             clips.isNotEmpty() -> ClipBar(clips, typist)
             // Nothing to show: the band stays (empty; none at all in landscape), so the keyboard never changes height while typing.
@@ -1645,6 +1649,24 @@ private fun ProposalBar(p: Proposal, typist: Typist) {
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (p.keep != null) Box(
+            Modifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Wu.text.copy(alpha = 0.08f))
+                .clickable(enabled = !p.kept, onClickLabel = "Garder ${p.keep} dans mes mots") {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    typist.keep(p.keep)
+                }
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                (if (p.kept) "✓ " else "+ ") + p.keep, color = if (p.kept) Wu.teal else Wu.text2, fontFamily = Fonts.body, fontSize = 17.sp,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.sizeIn(maxWidth = 150.dp),
+            )
+        }
         p.words.forEachIndexed { i, word ->
             // The word as typed, after a change made by itself: in quotes, first, one tap keeps it.
             val asTyped = p.revert && i == 0

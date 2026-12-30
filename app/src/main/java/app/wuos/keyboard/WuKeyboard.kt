@@ -68,7 +68,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 if (text.firstOrNull()?.let { it in Corrector.ENDS } == true) trail.clear()
                 slow("Une touche", started, 40)
             }
-            if (kaoHere && state.proposal == null) lookKaomoji()
+            if (kaoHere && state.proposal?.words.isNullOrEmpty()) lookKaomoji()
         }
 
         override fun aimed(dx: Float, dy: Float) { aimX = dx; aimY = dy; aimSet = true }
@@ -163,7 +163,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 ownEdit(end.length)
                 // An app that did not answer (null): nothing is assumed, it is asked again next time.
                 justBefore = read?.let { "$it$end".takeLast(KEPT) }
-                if (!proposing) return
+                if (!proposing) {
+                    if (ends && word != null && unknown(word)) state.proposal = Proposal(word, emptyList(), end, keep = word)
+                    return
+                }
                 // Words joined by a full stop (the key beside the space bar): spaces proposed.
                 val run = if (french && ends) before.toString().takeLastWhile { it.isLetter() || it == '.' } else ""
                 val spaced = if ('.' in run.trimStart('.')) speller?.spaces(run.trimStart('.')) else null
@@ -258,6 +261,12 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             state.refreshCaps(this)
         }
 
+        override fun keep(word: String) {
+            learned.choose(word)
+            saveLearned()
+            state.proposal = Proposal(word, emptyList(), null, keep = word, kept = true)
+        }
+
         override fun stop() {
             trail.clear()
             own = true
@@ -309,7 +318,10 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // Still known without asking the app: the text kept, the word put back in it.
             justBefore = was?.takeIf { it.endsWith(u.written) }?.let { rewritten(it, u.written.length, u.restore) }
             kept = u.word.lowercase()
-            if (correct || safe) learned.kept(u.word)
+            // Not learned by itself: « + word » offered (even a word of the dictionary: « lance », never made « lancé » again).
+            if (choosing) {
+                if ((correct || safe) && Learned.choosable(u.word) && !learned.knows(u.word)) state.proposal = Proposal(u.word, emptyList(), null, keep = u.word)
+            } else if (correct || safe) learned.kept(u.word)
             own = true
             return true
         }
@@ -664,7 +676,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             // Left as typed (no sure correction), not a dictionary word: counted towards learning it. Not when its
             // letters are a word with accents (« pates »: pâtes, pâtés): that is a word typed without them, not one of
             // hers, and once learned it would never get its accents again (« des pates » → pâtes, InContext).
-            if (end != null && sure == null && !s.isWord(word) && !learned.knows(word) && s.otherAccents(word).isEmpty()) learned.typed(word)
+            // In WuOS, only the words chosen (« + word », below).
+            if (!choosing && end != null && sure == null && !s.isWord(word) && !learned.knows(word) && s.otherAccents(word).isEmpty()) learned.typed(word)
             // Letters of the next word typed meanwhile (only those: no other space, no cursor moved).
             val ahead = if (end != null) typedSince(word + end) ?: return@launch else ""
             sure?.let { fixed ->
@@ -683,8 +696,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 state.proposal = Proposal(writtenRun, listOf(typedRun), written.substring(writtenRun.length), revert = true)
                 return@launch
             }
-            if (found.isEmpty() || ahead.isNotEmpty()) return@launch
-            state.proposal = Proposal(word, found, end)
+            val keep = word.takeIf { end != null && unknown(it) }
+            if ((found.isEmpty() && keep == null) || ahead.isNotEmpty()) return@launch
+            state.proposal = Proposal(word, if (keep != null) found.take(2) else found, end, keep = keep)
         }
         if (end != null) ending = job else proposing = job
     }
@@ -757,9 +771,19 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
                 if (!s.isWord(word)) s.proposals(word, Learned.wordBefore(rest + word, word), learned, 3) { isActive }
                 else (listOfNotNull(g?.fix(rest, word)) + s.otherAccents(word)).distinct().take(3)
             }
-            if (found.isEmpty() || state.proposal != null) return@launch
-            state.proposal = Proposal(head, found, null, tail, touched = true)
+            val keep = word.takeIf { unknown(it) }
+            if ((found.isEmpty() && keep == null) || state.proposal != null) return@launch
+            state.proposal = Proposal(head, if (keep != null) found.take(2) else found, null, tail, touched = true, keep = keep)
         }
+    }
+
+    /** WuOS keeps only the words chosen; WuPad, the keyboard on its own, still learns them as they are typed. */
+    private val choosing by lazy { packageName == "app.wuos" }
+
+    /** [word] is in no list, French or hers: « + word » may be offered. */
+    private fun unknown(word: String): Boolean {
+        val s = speller ?: return false
+        return choosing && Learned.choosable(word) && !s.isWord(word) && !learned.knows(word)
     }
 
     /** See [InContext.apostropheGlued]. */
