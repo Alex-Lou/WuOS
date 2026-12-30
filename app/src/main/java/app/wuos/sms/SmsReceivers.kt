@@ -18,6 +18,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
+                Sms.keepWaiting(context)
                 // A long SMS comes in several parts: one message per sender.
                 parts.groupBy { it.displayOriginatingAddress.orEmpty() }.forEach { (address, list) ->
                     val body = list.joinToString("") { it.displayMessageBody.orEmpty() }

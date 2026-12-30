@@ -63,15 +63,30 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
     fun archive(threadId: Long, on: Boolean) =
         change(choices.copy(archived = if (on) choices.archived + (threadId to System.currentTimeMillis()) else choices.archived - threadId))
 
-    /** Erases the conversation open (SMS and MMS): WuOS must be the SMS app. False if Android refused. */
-    suspend fun deleteThread(): Boolean {
-        val id = thread ?: return false
+    /** Erases a conversation (SMS and MMS; the one open unless told): WuOS must be the SMS app. False if Android refused. */
+    suspend fun deleteThread(which: Long? = thread): Boolean {
+        val id = which ?: return false
         val ok = withContext(Dispatchers.IO) {
             runCatching { app.contentResolver.delete(android.net.Uri.parse("content://mms-sms/conversations/$id"), null, null) > 0 }.getOrDefault(false)
         }
-        if (ok) { archive(id, false); close(); soon() }
+        if (ok) { archive(id, false); if (thread == id) close(); soon() }
         return ok
     }
+
+    /** Erases one message: WuOS must be the SMS app. False if Android refused. */
+    suspend fun delete(m: Message): Boolean = withContext(Dispatchers.IO) { Sms.delete(app, m.id) }.also { soon() }
+
+    /** An SMS « Non envoyé », sent again on its SIM; the failed one goes only once Android took the new one. */
+    suspend fun sendAgain(m: Message): Boolean {
+        val to = m.address ?: threadWith.singleOrNull() ?: return false
+        val ok = withContext(Dispatchers.IO) {
+            PhoneData.send(app, to, m.text, sims.firstOrNull { it.subId == m.subId } ?: threadSim).also { if (it) Sms.delete(app, m.id) }
+        }
+        soon()
+        return ok
+    }
+
+    fun markRead(threadId: Long) { scope.launch { withContext(Dispatchers.IO) { Sms.markRead(app, threadId) }; soon() } }
 
     private var watchers = 0
     private var again: Job? = null
@@ -98,6 +113,9 @@ class PhoneStore(context: Context, private val scope: CoroutineScope) {
     fun reload() {
         scope.launch {
             val read = withContext(Dispatchers.IO) {
+                Sms.keepWaiting(app)
+                // A message arrived in the conversation being looked at: read, too.
+                thread?.takeIf { watchers > 0 && messages.isNotEmpty() }?.let { Sms.markRead(app, it) }
                 val p = PhoneData.people(app)
                 Snapshot(p, PhoneText.directory(p), PhoneText.groupCalls(PhoneData.calls(app)), PhoneData.sims(app), PhoneData.conversations(app),
                     thread?.let { PhoneData.messages(app, it) })

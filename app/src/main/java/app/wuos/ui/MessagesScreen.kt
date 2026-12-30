@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,12 +93,13 @@ fun MessagesScreen(store: PhoneStore, onBack: () -> Unit) {
             Header("Messages", onBack)
             PermissionCard(
                 "Messages dans WuOS",
-                "Pour afficher tes conversations et envoyer des SMS d'ici, WuOS a besoin de les lire. L'app SMS d'Android continue de les recevoir ; tout reste sur le téléphone.",
+                "Pour afficher tes conversations et envoyer des SMS d'ici, WuOS a besoin de les lire. Tout reste sur le téléphone.",
                 PhoneData.MESSAGES,
             ) { granted = PhoneData.hasAll(context, PhoneData.MESSAGES); store.reload() }
             return@Column
         }
-        if (store.threadWith.isEmpty()) Conversations(store, onBack) else Thread(store, ask)
+        val role = rememberSmsRole()
+        if (store.threadWith.isEmpty()) Conversations(store, role, onBack) else Thread(store, role, ask)
     }
     SimDialog(ask, store.sims, "Envoyer avec")
 }
@@ -105,7 +107,7 @@ fun MessagesScreen(store: PhoneStore, onBack: () -> Unit) {
 // ------------------------------------------------------------------ the list
 
 @Composable
-private fun Conversations(store: PhoneStore, onBack: () -> Unit) {
+private fun Conversations(store: PhoneStore, role: SmsRole, onBack: () -> Unit) {
     var writing by remember { mutableStateOf(false) }
     val now = remember(store.conversations) { Instant.now() }
     Header("Messages", onBack) {
@@ -114,6 +116,7 @@ private fun Conversations(store: PhoneStore, onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, contentDescription = null, tint = Wu.onTeal) }
     }
+    SmsRoleCard(role)
     var query by rememberSaveable { mutableStateOf("") }
     // The archived ones apart: « Archivées (n) » opens them, back returns.
     var archivedView by rememberSaveable { mutableStateOf(false) }
@@ -136,17 +139,28 @@ private fun Conversations(store: PhoneStore, onBack: () -> Unit) {
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             )
         }
-        items(found, key = { it.threadId }) { c -> ConversationRow(store, c, now) { store.open(c) } }
+        items(found, key = { it.threadId }) { c -> ConversationRow(store, role, c, now) { store.open(c) } }
     }
     if (writing) NewMessage(store, onDismiss = { writing = false }) { writing = false; store.openWith(it) }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ConversationRow(store: PhoneStore, c: Conversation, now: Instant, onClick: () -> Unit) {
+private fun ConversationRow(store: PhoneStore, role: SmsRole, c: Conversation, now: Instant, onClick: () -> Unit) {
     val title = PhoneText.title(c.addresses, store.directory)
+    var menu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteThread(store, c.threadId, title) { deleting = false }
+    // Held down: what can be done with it, without opening it.
+    DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Wu.elev1) {
+        if (c.unread && role.ours) MenuLine("Marquer comme lu") { menu = false; store.markRead(c.threadId) }
+        val archived = store.choices.archived.containsKey(c.threadId)
+        MenuLine(if (archived) "Désarchiver" else "Archiver") { menu = false; store.archive(c.threadId, !archived) }
+        MenuLine("Supprimer la conversation", Wu.danger) { menu = false; if (role.ours) deleting = true else role.ask() }
+    }
     val person = c.addresses.singleOrNull()?.let { store.directory[PhoneText.key(it)] }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Ouvrir la conversation avec $title", onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onClickLabel = "Ouvrir la conversation avec $title", onLongClickLabel = "Options", onLongClick = { menu = true }, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -204,7 +218,7 @@ private fun NewMessage(store: PhoneStore, onDismiss: () -> Unit, onTo: (String) 
 // ------------------------------------------------------------------ one conversation
 
 @Composable
-private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
+private fun ColumnScope.Thread(store: PhoneStore, role: SmsRole, ask: SimAsk) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     BackHandler { store.close() }
@@ -234,7 +248,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
                 .clickable(role = Role.Button, onClickLabel = "Appeler $title") { store.callWith(ask, with[0]) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Call, contentDescription = null, tint = Color(0xFF34C759), modifier = Modifier.size(22.dp)) }
-        ThreadMenu(store, ask, title)
+        ThreadMenu(store, role, ask, title)
     }
 
     val zone = remember { ZoneId.systemDefault() }
@@ -246,7 +260,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
             item(key = m.id) {
                 // With two SIMs, which one each message used.
                 val sim = if (store.sims.size < 2) null else store.sims.firstOrNull { it.subId == m.subId }?.label?.substringBefore(" ·")
-                Bubble(m, if (group && !m.mine) m.address?.let { PhoneText.title(listOf(it), store.directory) } else null, sim) { zoom = it }
+                Bubble(m, if (group && !m.mine) m.address?.let { PhoneText.title(listOf(it), store.directory) } else null, sim, store, role) { zoom = it }
             }
             val day = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate()
             val before = list.getOrNull(i - 1)?.let { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
@@ -262,7 +276,7 @@ private fun ColumnScope.Thread(store: PhoneStore, ask: SimAsk) {
         Box(
             Modifier.size(46.dp).clip(CircleShape).background(Wu.surface).clickable(role = Role.Button, onClickLabel = "Envoyer une photo") {
                 // WuOS is the SMS app: it sends the MMS itself; else Android's SMS app does.
-                if (app.wuos.sms.Sms.isDefault(context)) pickPhoto.launch(app.wuos.apps.FoldUp.pick(context, "image/*"))
+                if (role.ours) pickPhoto.launch(app.wuos.apps.FoldUp.pick(context, "image/*"))
                 else PhoneData.openInSmsApp(context, with)
             },
             contentAlignment = Alignment.Center,
@@ -316,7 +330,7 @@ private fun withSim(store: PhoneStore, ask: SimAsk, then: (app.wuos.phone.Sim?) 
  * block it, the SIM its messages go out with, archive, delete (asked first).
  */
 @Composable
-private fun ThreadMenu(store: PhoneStore, ask: SimAsk, title: String) {
+private fun ThreadMenu(store: PhoneStore, role: SmsRole, ask: SimAsk, title: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
@@ -363,7 +377,7 @@ private fun ThreadMenu(store: PhoneStore, ask: SimAsk, title: String) {
                     store.archive(id, !archived)
                     if (!archived) store.close()
                 }
-                item("Supprimer la conversation", Wu.danger) { deleting = true }
+                item("Supprimer la conversation", Wu.danger) { if (role.ours) deleting = true else role.ask() }
             }
         }
     }
@@ -398,19 +412,33 @@ private fun ThreadMenu(store: PhoneStore, ask: SimAsk, title: String) {
         confirmButton = { TextButton(onClick = { choosingSim = false }) { Text("Fermer", color = Wu.text, fontFamily = Fonts.body) } },
     )
 
-    if (deleting) AlertDialog(
-        onDismissRequest = { deleting = false },
+    if (deleting) store.thread?.let { DeleteThread(store, it, title) { deleting = false } }
+}
+
+@Composable
+private fun MenuLine(text: String, color: Color = Wu.text, action: () -> Unit) =
+    DropdownMenuItem(text = { Text(text, color = color, fontFamily = Fonts.body, fontSize = 15.sp) }, onClick = action)
+
+/** Erasing a conversation, asked first. */
+@Composable
+private fun DeleteThread(store: PhoneStore, thread: Long, title: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    // Not the screen's own scope: the conversation erased leaves the screen, its answer is still to say.
+    val scope = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate) }
+    AlertDialog(
+        onDismissRequest = onClose,
         containerColor = Wu.elev1,
         title = { Text("Supprimer la conversation avec $title ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
         text = { Text("Tous les messages et photos de cette conversation sont effacés du téléphone. On ne peut pas revenir en arrière.", color = Wu.text2, fontFamily = Fonts.body) },
         confirmButton = {
             TextButton(onClick = {
-                deleting = false
-                if (!app.wuos.sms.Sms.isDefault(context)) say("Pour effacer, WuOS doit être l'app SMS du téléphone")
-                else scope.launch { if (!store.deleteThread()) say("Android n'a pas effacé cette conversation") }
+                onClose()
+                scope.launch {
+                    if (!store.deleteThread(thread)) android.widget.Toast.makeText(context, "Android n'a pas effacé cette conversation", android.widget.Toast.LENGTH_LONG).show()
+                }
             }) { Text("Supprimer", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
     )
 }
 
@@ -429,20 +457,55 @@ private fun PictureFull(uri: String, onClose: () -> Unit) {
     }
 }
 
+/** What can be done with one message (held down): copied, sent again when it did not leave, erased (asked first). */
 @Composable
-private fun Bubble(m: Message, from: String?, sim: String?, onPicture: (String) -> Unit) {
+private fun MessageMenu(m: Message, open: Boolean, store: PhoneStore, role: SmsRole, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var deleting by remember { mutableStateOf(false) }
+    fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+    DropdownMenu(open, onDismissRequest = onClose, containerColor = Wu.elev1) {
+        if (m.text.isNotBlank()) MenuLine("Copier") {
+            onClose()
+            context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Message", m.text))
+        }
+        if (m.failed && m.images.isEmpty() && m.id.startsWith("s")) MenuLine("Renvoyer", Wu.teal) {
+            onClose()
+            scope.launch { if (!store.sendAgain(m)) say("Le SMS n'est pas parti : vérifie le réseau") }
+        }
+        MenuLine("Supprimer", Wu.danger) { onClose(); if (role.ours) deleting = true else role.ask() }
+    }
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        containerColor = Wu.elev1,
+        title = { Text("Supprimer ce message ?", color = Wu.text, fontFamily = Fonts.body, fontWeight = FontWeight.Bold) },
+        text = { Text("Il est effacé du téléphone, pour toutes les applis. On ne peut pas revenir en arrière.", color = Wu.text2, fontFamily = Fonts.body) },
+        confirmButton = {
+            TextButton(onClick = { deleting = false; scope.launch { if (!store.delete(m)) say("Android n'a pas effacé ce message") } }) {
+                Text("Supprimer", color = Wu.danger, fontFamily = Fonts.body, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Annuler", color = Wu.text, fontFamily = Fonts.body) } },
+    )
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(m: Message, from: String?, sim: String?, store: PhoneStore, role: SmsRole, onPicture: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     val time = remember(m.at) { Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalTime().let { "%d:%02d".format(it.hour, it.minute) } }
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         if (from != null) Text(from, color = Wu.text2, fontFamily = Fonts.body, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
         val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (m.mine) 20.dp else 6.dp, bottomEnd = if (m.mine) 6.dp else 20.dp)
         Column(
-            Modifier.widthIn(max = 300.dp).clip(shape).background(if (m.mine) Wu.teal else Wu.surface),
+            Modifier.widthIn(max = 300.dp).clip(shape).background(if (m.mine) Wu.teal else Wu.surface)
+                .combinedClickable(onLongClickLabel = "Options du message", onLongClick = { menu = true }) { if (m.failed) menu = true },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             m.images.forEach { uri ->
                 val picture = rememberPicture(uri, 720)
                 if (picture != null) Image(picture, contentDescription = "Photo", contentScale = ContentScale.FillWidth, modifier = Modifier.padding(4.dp).widthIn(max = 292.dp).clip(RoundedCornerShape(16.dp))
-                    .clickable(onClickLabel = "Voir la photo en grand") { onPicture(uri) })
+                    .combinedClickable(onClickLabel = "Voir la photo en grand", onLongClickLabel = "Options du message", onLongClick = { menu = true }) { onPicture(uri) })
                 else Box(Modifier.padding(4.dp).size(200.dp).clip(RoundedCornerShape(16.dp)).background(Wu.elev2))
             }
             if (m.text.isNotBlank()) Text(
@@ -450,7 +513,8 @@ private fun Bubble(m: Message, from: String?, sim: String?, onPicture: (String) 
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             )
         }
-        val status = when { m.failed -> "Non envoyé"; m.pending -> "Envoi…"; else -> null }
+        MessageMenu(m, menu, store, role) { menu = false }
+        val status = when { m.failed -> "Non envoyé · touche pour renvoyer"; m.pending -> "Envoi…"; else -> null }
         Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(listOfNotNull(time, status).joinToString(" · "), color = if (m.failed) Wu.danger else Wu.muted, fontFamily = Fonts.body, fontSize = 11.sp)
             sim?.let { Spacer(Modifier.width(6.dp)); SimChip(it) }

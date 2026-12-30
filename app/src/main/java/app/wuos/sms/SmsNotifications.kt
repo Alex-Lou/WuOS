@@ -80,6 +80,26 @@ object SmsNotifications {
         runCatching { m.notify(4999, n) }
     }
 
+    /** An SMS that did not leave, even when Messages is closed: a touch opens its conversation (« Renvoyer » is there). */
+    fun notSent(context: Context, message: android.net.Uri) {
+        if (!allowed(context)) return
+        val m = manager(context) ?: return
+        val address = runCatching {
+            context.contentResolver.query(message, arrayOf("address"), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: return
+        val id = 6000 + (message.hashCode() and 0xFFFF)
+        val open = PendingIntent.getActivity(context, id, Intent(context, app.wuos.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(OpenThread.EXTRA, address), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle("SMS non envoyé")
+            .setContentText("À ${CallerCache.lookup(context, address).name ?: address}. Touche pour le renvoyer.")
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { m.notify(id, n) }
+    }
+
     fun cancelMmsFailed(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancel(4999)
     }

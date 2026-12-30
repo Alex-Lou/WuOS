@@ -210,6 +210,7 @@ object PhoneData {
     @Suppress("DEPRECATION")
     fun send(context: Context, address: String, text: String, sim: Sim?): Boolean {
         if (!has(context, Manifest.permission.SEND_SMS)) return false
+        var written: Uri? = null
         return runCatching {
             val manager = when {
                 sim == null -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
@@ -219,11 +220,13 @@ object PhoneData {
             val parts = manager.divideMessage(text)
             // WuOS is the SMS app: Android no longer keeps what is sent, WuOS does (outbox, then sent or failed).
             val kept = if (app.wuos.sms.Sms.isDefault(context)) app.wuos.sms.Sms.keepSending(context, address, text, sim?.subId) else null
+            written = kept
             val sent = kept?.let { app.wuos.sms.Sms.sentIntent(context, it) }
-            if (parts.size > 1) manager.sendMultipartTextMessage(address, null, parts, sent?.let { s -> ArrayList(parts.indices.map { i -> if (i == parts.lastIndex) s else null }) }, null)
+            // Android's answer for every part: one that does not leave makes the whole « Non envoyé ».
+            if (parts.size > 1) manager.sendMultipartTextMessage(address, null, parts, sent?.let { s -> ArrayList(parts.map { s }) }, null)
             else manager.sendTextMessage(address, null, text, sent, null)
             true
-        }.getOrDefault(false)
+        }.getOrElse { written?.let { app.wuos.sms.Sms.notSent(context, it) }; false }
     }
 
     /** Hands over to Android's SMS app, in this conversation (to send a photo). */

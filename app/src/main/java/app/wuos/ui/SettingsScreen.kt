@@ -709,24 +709,18 @@ private fun CallsSettings() {
 }
 
 /**
- * WuOS as the SMS app (Android asks): it receives the SMS, keeps them and shows
- * them; MMS not yet (a notification says so). The app before is remembered, to go back.
+ * WuOS as the SMS app (Android asks): it receives the SMS and MMS, keeps them and
+ * shows them. The app before is remembered, to go back.
  */
 @Composable
 private fun SmsSettings() {
     val context = LocalContext.current
     val store = remember { context.getSharedPreferences("wuos", android.content.Context.MODE_PRIVATE) }
-    var ours by remember { mutableStateOf(Device.defaultSms(context) == context.packageName) }
-    LifecycleResumeEffect(Unit) { ours = Device.defaultSms(context) == context.packageName; onPauseOrDispose { } }
-    val notifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    val become = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
-        ours = Device.defaultSms(context) == context.packageName
-        if (ours && android.os.Build.VERSION.SDK_INT >= 33) notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-    }
+    val role = rememberSmsRole()
     val before = store.getString("smsBefore", null)
-    val beforeName = before?.let { pkg -> runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() }
-    if (ours) {
-        Note("Messages : WuOS est l'app SMS. Il reçoit, garde et affiche les SMS. Les MMS (photos, groupes) ne sont pas encore téléchargés : une notification le dit à chaque fois.")
+    val beforeName = before?.let { appName(context, it) }
+    if (role.ours) {
+        Note("Messages : WuOS est l'app SMS. Il reçoit, garde et affiche les SMS et les MMS (les MMS passent par les données mobiles, même en Wi-Fi).")
         Line("Revenir à " + (beforeName ?: "l'ancienne app SMS"), color = Wu.text2) {
             val back = if (android.os.Build.VERSION.SDK_INT < 29 && before != null)
                 Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, before)
@@ -734,10 +728,7 @@ private fun SmsSettings() {
             Installed.start(context, back)
         }
     } else {
-        Line("Messages : recevoir les SMS dans WuOS", color = Wu.teal) {
-            Device.defaultSms(context)?.let { store.edit().putString("smsBefore", it).apply() }
-            Device.becomeSmsIntent(context)?.let { runCatching { become.launch(it) } } ?: Installed.start(context, Device.defaultAppsSettings)
-        }
-        Note("Android demande une fois. Attention : tant que WuOS ne télécharge pas les MMS, garde l'ancienne app si tu reçois souvent des photos par SMS. Réversible à tout moment.")
+        Line("Messages : recevoir les SMS dans WuOS", color = Wu.teal, onClick = role.ask)
+        Note("Aujourd'hui, ils arrivent dans ${role.holder ?: "une autre appli"}. Pour Android, l'appli SMS se choisit à part de l'appli Téléphone. Tes messages restent sur le téléphone, rien n'est déplacé. Réversible à tout moment.")
     }
 }

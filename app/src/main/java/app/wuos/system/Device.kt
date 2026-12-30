@@ -88,7 +88,7 @@ object Device {
     }
 
     /** The phone's own call and SMS apps (whatever the brand), for the dock. Null if there is none. */
-    fun defaultDialer(context: Context): String? =
+    fun defaultDialer(context: Context): String? = if (holds(context, "android.app.role.DIALER")) context.packageName else
         runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
 
     /** Android's question « WuOS as the phone app? » (null if WuOS already is, or it cannot be asked). */
@@ -112,7 +112,15 @@ object Device {
         return Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
     }
 
-    fun defaultSms(context: Context): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+    fun defaultSms(context: Context): String? = if (holds(context, "android.app.role.SMS")) context.packageName else
+        runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+
+    /**
+     * WuOS holds this role (Android 10+), as Android itself decides it: asked first, the older questions (the name of
+     * the default app) can answer nothing or late on some phones, and WuOS then took itself for a guest.
+     */
+    private fun holds(context: Context, role: String): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        runCatching { context.getSystemService(RoleManager::class.java)?.isRoleHeld(role) == true }.getOrDefault(false)
 
     /** The phone's camera app (whatever the brand), or null if there is none. */
     fun camera(context: Context): String? = runCatching {
@@ -139,6 +147,7 @@ object Device {
 
     /** Where to choose the phone app again, said in words when nothing opens (or the wrong screen does). */
     const val DEFAULT_PHONE_PATH = "Paramètres › Applis › Applis par défaut › Téléphone"
+    const val DEFAULT_SMS_PATH = "Paramètres › Applis › Applis par défaut › SMS"
 
     /**
      * Opens where the default phone app is chosen: Android's « Applis par
