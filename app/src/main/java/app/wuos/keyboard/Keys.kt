@@ -215,7 +215,13 @@ object Keys {
         if (placed.isEmpty()) return null
         val ay = (y - lift).coerceIn(placed.minOf { it.top }, placed.maxOf { it.bottom } - 0.01f)
         val row = placed.filter { ay >= it.top && ay < it.bottom }
-        return row.firstOrNull { x >= it.left && x < it.right } ?: row.minByOrNull { minOf(Math.abs(x - it.left), Math.abs(x - it.right)) }
+        val hit = row.firstOrNull { x >= it.left && x < it.right } ?: row.minByOrNull { minOf(Math.abs(x - it.left), Math.abs(x - it.right)) }
+        // ⌫ never reaches over the gap above it, unlike the letters beside it (see [place]): it sits right under « m »,
+        // and a letter missed is worse erased. Above where it is drawn, the key over it.
+        if (hit != null && hit.key.kind == Kind.DELETE && ay < hit.drawTop) {
+            return placed.filter { it.bottom <= hit.top + 0.5f && x >= it.left && x < it.right }.maxByOrNull { it.bottom } ?: hit
+        }
+        return hit
     }
 
     /**

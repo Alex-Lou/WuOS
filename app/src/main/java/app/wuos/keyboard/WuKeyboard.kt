@@ -100,16 +100,21 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             noteTouch(text, ends)
             // Each question to the app waits for it (slow when it is busy): the selection is known from onUpdateSelection.
             // The words read for the corrections: all of them (« Correction des mots »), or the sure ones only.
-            val french = (correct || safe) && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
-            // Proposals and the words written for a slip: only with « Correction des mots » on.
-            val proposing = french && correct
-            val spacing = frenchSpaces && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
+            val reading = (correct || safe) && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
+            val spaces = frenchSpaces && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting
             // The text before the cursor is kept for the corrections, and wherever a capital may start a sentence
             // (else the capitals asked the app again at each letter, and again when it told the cursor moved).
             // Never in a password, an address, a number: those are not read at all.
-            val keep = !selecting && (french || state.autoCap || spacing)
+            val keep = !selecting && (reading || state.autoCap || spaces)
             // Known from our own last letter (nothing else moved the cursor since), else asked once.
             val read = if (keep) justBefore ?: ic.getTextBeforeCursor(KEPT, 0)?.toString() else null
+            // A word ended: the language it and the ones before are in. Spanish or English: everything French below
+            // (corrections, proposals, spaces, words learned) leaves the text alone.
+            if (ends && read != null && (reading || spaces)) speaking = languages?.of(read) ?: Spoken.FRENCH
+            val french = reading && speaking == Spoken.FRENCH
+            val spacing = spaces && speaking == Spoken.FRENCH
+            // Proposals and the words written for a slip: only with « Correction des mots » on.
+            val proposing = french && correct
             // « ok :) », « http :/ »: the space put before « : » or « ; » goes, the face or the link going on.
             val face = if (spacing && !ends && read != null) FrenchSpaces.undone(read, text) else null
             if (face != null && read != null) {
@@ -338,6 +343,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             if (!(correct || safe) || state.layout != Prefs.KeyboardLayout.AZERTY || selecting) return
             val ic = currentInputConnection ?: return
             val before = justBefore ?: ic.getTextBeforeCursor(KEPT, 0)?.toString() ?: return
+            if ((languages?.of(before) ?: Spoken.FRENCH) != Spoken.FRENCH) return
             val word = lastWord(before) ?: return
             if (learned.knows(word)) return
             val fix = InContext.atEnd(before, word, speller, learned, kept, grammar, safe = !correct) ?: return
@@ -367,7 +373,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
         // The word being typed (French AZERTY with the corrector on, as for the corrections): "" otherwise.
         override fun wordSoFar(): String {
-            if (!(correct && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting)) return ""
+            if (!(correct && speaking == Spoken.FRENCH && state.layout == Prefs.KeyboardLayout.AZERTY && !selecting)) return ""
             // Asked at each key down otherwise (the letter waits for the app's answer): kept once asked.
             val before = justBefore ?: currentInputConnection?.getTextBeforeCursor(KEPT, 0)?.toString()?.also { justBefore = it } ?: return ""
             return lastWord(before) ?: ""
@@ -445,6 +451,9 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     /** The agreements (« ils mange » → mangent), read with the words. */
     @Volatile private var grammar: Grammar? = null
     private var reading = false
+    /** Tells the language written (read with the words), and the one the last words were in: French until told otherwise. */
+    @Volatile private var languages: Languages? = null
+    private var speaking = Spoken.FRENCH
     private var proposing: kotlinx.coroutines.Job? = null
 
     /** Text is selected in the field (told by onUpdateSelection: not asked at each letter). */
@@ -514,6 +523,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         if (speller != null || reading) return
         reading = true
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Before the French words: no correction is made without knowing the language.
+            languages = runCatching { assets.open(Languages.FILE).bufferedReader().use { Languages.read(it) } }.getOrNull()
             speller = runCatching { assets.open("fr_words.txt").bufferedReader().use { Speller.read(it) } }.getOrNull()
             grammar = runCatching { assets.open("fr_forms.txt").bufferedReader().use { Grammar.read(it) } }.getOrNull()
             reading = false
@@ -738,6 +749,8 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
             val tail = after.takeWhile { it.isLetter() || it == '-' }
             val word = (head + tail).trim('-')
             if (word.length < 2 || word != head + tail || !word.first().isLetter()) return@launch
+            // French words for a French text only.
+            if ((languages?.of(before + tail) ?: Spoken.FRENCH) != Spoken.FRENCH) return@launch
             val rest = before.dropLast(head.length)
             val g = grammar
             val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -956,6 +969,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         editor = info.packageName.orEmpty()
         forgetProposal()
         state.suggesting = correct
+        speaking = Spoken.FRENCH // another field: told again by its first word
         if (correct || safe) { readWords(); readLearned() }
         if (!restarting) {
             state.emojis = false

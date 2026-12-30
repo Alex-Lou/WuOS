@@ -435,7 +435,7 @@ private fun KeyboardSettings(model: WuModel, fold: Fold) {
             Note("Seulement le sûr, à l'espace : ca → ça, deja → déjà, l heure → l'heure, j'ai lance → j'ai lancé, a tout a l heure → à tout à l'heure. Jamais un mot remplacé par un autre (wsh, jsp, mdr restent). Le mot tel que tapé est proposé en premier au-dessus des touches, entre guillemets : un toucher le garde, comme ⌫ juste après.")
             Toggle("Correction des mots", model.prefs.keyboardCorrect) { model.updatePrefs(model.prefs.copy(keyboardCorrect = it)) }
             Note("En plus : un mot mal tapé (femle) : le bon mot (femme) est proposé au-dessus des touches, et écrit seul quand c'est presque certain. Jamais dans les mots de passe ni les adresses. ⌫ juste après annule. Tout reste sur le téléphone.")
-            Note("Dictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0.")
+            Note("Dictionnaire : Lexique 3.83 (B. New, C. Pallier, lexique.org), licence CC BY-SA 4.0. Langues : wordfreq 3.1 (R. Speer), licence CC BY-SA 4.0.")
             Toggle("Espace avant ? ! : ;", model.prefs.keyboardFrenchSpaces) { model.updatePrefs(model.prefs.copy(keyboardFrenchSpaces = it)) }
             Note("« quoi? » devient « quoi ? », comme on l'écrit en français (une espace insécable). Jamais après un chiffre (12:30), dans un lien ou une adresse, ni dans un smiley :) ;-)")
             Toggle("Kaomoji de MemoChat", model.prefs.keyboardKaomoji) { model.updatePrefs(model.prefs.copy(keyboardKaomoji = it)) }

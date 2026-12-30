@@ -155,6 +155,23 @@ class KeysTest {
         assertEquals("q", Keys.under(split, 20f, 170f)!!.key.text)
     }
 
+    /** « m » is right above ⌫: low on it, or in the gap, a letter was erased instead of written. */
+    @Test fun lowOnMIsNeverDelete() {
+        val m = key("m")
+        val delete = split.first { it.key.kind == Kind.DELETE }
+        for (y in listOf(185f, 192f, 199f, 204f, 209f)) {
+            assertEquals("at $y", "m", Keys.under(split, m.centerX, y)!!.key.text)
+            assertEquals("at $y", "m", Keys.aim(split, m.centerX, y, 0f, { null })!!.key.text)
+        }
+        // ⌫ itself, from where it is drawn; its corner under « l » gives l above.
+        for (y in listOf(210f, 215f, 260f, 305f)) assertEquals(Kind.DELETE, Keys.under(split, m.centerX, y)!!.key.kind)
+        assertEquals("l", Keys.under(split, delete.left + 2f, 200f)!!.key.text)
+        // The letters beside it still reach up, and the pad's ⌫ (nothing above it) is as it was.
+        assertEquals("n", Keys.under(split, key("n").centerX, 192f)!!.key.text)
+        val pad = Keys.place(Keys.rows(Page.PAD), width, rowHeight, split = 10f, reach = 16f)
+        assertEquals(Kind.DELETE, Keys.under(pad, 990f, 1f)!!.key.kind)
+    }
+
     @Test fun withTheSplitAFingerStillAlwaysHitsAKeyAndEveryKeyItsWholeSelf() {
         for (x in 0 until 1000 step 7) for (y in 0 until 410 step 11) {
             assertTrue("nothing at $x,$y", Keys.under(split, x.toFloat(), y.toFloat()) != null)
