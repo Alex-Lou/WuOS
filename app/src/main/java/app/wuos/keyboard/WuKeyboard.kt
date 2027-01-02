@@ -895,10 +895,19 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         super.onCreate()
         savedState.performRestore(null)
         clipboard()?.addPrimaryClipChangedListener(clipListener)
+        stopListening = runCatching {
+            KeyboardAway.listen(this) { askedAt -> if (isInputViewShown && KeyboardAway.goes(openedAt, askedAt)) requestHideSelf(0) }
+        }.getOrNull()
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
+    /** See [KeyboardAway]. */
+    private var stopListening: (() -> Unit)? = null
+    /** When it was last shown for a field. */
+    private var openedAt = 0L
+
     override fun onDestroy() {
+        stopListening?.invoke()
         clipboard()?.removePrimaryClipChangedListener(clipListener)
         if (learned.dirty) learned.save(learnedFile())
         touch.settle(); if (touch.dirty) touch.save(touchFile())
@@ -953,6 +962,7 @@ class WuKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        openedAt = android.os.SystemClock.uptimeMillis()
         readLook()
         readTouch()
         takeCopy()

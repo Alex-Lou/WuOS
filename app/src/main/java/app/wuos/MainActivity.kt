@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         app.wuos.system.Watchdog.stop(WHO)
+        // An app opened from the search, or WuOS left: not until that app's window is ready.
+        app.wuos.keyboard.KeyboardAway.from(this)
         super.onPause()
     }
 
@@ -138,6 +140,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back from another app: its keyboard with it, before the home is even drawn.
+        app.wuos.keyboard.KeyboardAway.everywhere(this)
         if (rescue) return
         // WuOS's screen in front: watched, so that a frozen WuOS gives the phone back to Android (Watchdog).
         app.wuos.system.Watchdog.start(WHO)
@@ -376,7 +380,11 @@ class MainActivity : ComponentActivity() {
                     }
                     val panel = remember { app.wuos.ui.Curtain(curtainScope, opensDown = true, open = false) { panelOpen = it } }
                     val homeCurtains = remember { app.wuos.ui.HomeCurtains(drawers, panel) }
+                    val focus = androidx.compose.ui.platform.LocalFocusManager.current
                     LaunchedEffect(screen) {
+                        // Before anything else: the keyboard goes as the drawers start to close (their field lives until
+                        // their effect has played), and as any screen is left.
+                        if (screen != Screen.Drawers) { focus.clearFocus(force = true); app.wuos.keyboard.KeyboardAway.from(this@MainActivity) }
                         when {
                             screen == Screen.Drawers -> drawers.settle(true)
                             screen == Screen.Home -> drawers.settle(false) // also when an app is carried out: it glides down as before
@@ -522,7 +530,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (rescue) { if (intent.hasCategory(Intent.CATEGORY_HOME)) androidHome(); return }
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) { homePresses++; app.wuos.keyboard.KeyboardAway.from(this) }
         intent.getStringExtra(app.wuos.sms.OpenThread.EXTRA)?.let { app.wuos.sms.OpenThread.pending = it }
         app.wuos.mail.MailOpen.from(intent)
         if (intent.hasExtra(app.wuos.mail.MailWatch.EXTRA_OPEN)) openMail = true
